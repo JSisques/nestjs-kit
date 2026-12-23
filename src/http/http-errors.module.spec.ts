@@ -72,27 +72,31 @@ const asNumber = schema((value) => (Number.isNaN(Number(value)) ? [{ message: 'n
 
 const criteriaOptions: IParseCriteriaOptions = { fields: new FilterFieldRegistry({ name: ['eq'] }), maxPageSize: 50 };
 
-const raised: Record<string, () => unknown> = {
-  domain: () => new PlantNotFound(),
-  application: () => new PlantTaken(),
-  transport: () => new UnauthenticatedException(),
-  override: () => new ForbiddenException(),
-  unregistered: () => new Unregistered(),
-  'not-found': () => new NotFoundException('No such thing'),
-  messages: () => new BadRequestException(['first', 'second']),
-  internal: () => new InternalServerErrorException(['s3cret one', 's3cret two']),
-  teapot: () => new HttpException('s3cret', 503),
-  redirect: () => new HttpException('moved', 302),
-  unknown: () => new Error('s3cret message'),
-  'status-code': () => Object.assign(new Error('s3cret message'), { statusCode: 404 }),
-  string: () => 's3cret string',
-};
+const raised = new Map<string, () => unknown>(
+  Object.entries({
+    domain: () => new PlantNotFound(),
+    application: () => new PlantTaken(),
+    transport: () => new UnauthenticatedException(),
+    override: () => new ForbiddenException(),
+    unregistered: () => new Unregistered(),
+    'not-found': () => new NotFoundException('No such thing'),
+    messages: () => new BadRequestException(['first', 'second']),
+    internal: () => new InternalServerErrorException(['s3cret one', 's3cret two']),
+    teapot: () => new HttpException('s3cret', 503),
+    redirect: () => new HttpException('moved', 302),
+    unknown: () => new Error('s3cret message'),
+    'status-code': () => Object.assign(new Error('s3cret message'), { statusCode: 404 }),
+    string: () => 's3cret string',
+  }),
+);
 
 @Controller()
 class PlantController {
   @Get('raise/:what')
   raise(@Param('what') what: string): never {
-    throw raised[what]?.();
+    const build = raised.get(what);
+    if (typeof build !== 'function') throw new Error('unknown case');
+    throw build();
   }
 
   @Get('partial')
