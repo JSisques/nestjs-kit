@@ -176,7 +176,7 @@ class AppModule implements NestModule {
 
 const adapters = [
   ['Express', () => new ExpressAdapter()],
-  ['Fastify', () => new FastifyAdapter()],
+  ['Fastify', () => new FastifyAdapter({ bodyLimit: 102_400 })],
 ] as const;
 
 const start = async (module: object, adapter: () => ExpressAdapter | FastifyAdapter) => {
@@ -298,7 +298,8 @@ describe.each(adapters)('HttpErrorsModule on %s', (_name, adapter) => {
   });
 
   it('should answer a body that is too large with 413', async () => {
-    const response = await post('/body', JSON.stringify({ a: 'x'.repeat(2_000_000) }));
+    // Just over the 100 kB of both adapters: the server closes early, and a client still sending would get a reset.
+    const response = await post('/body', JSON.stringify({ a: 'x'.repeat(103_000) }));
 
     expect(response.status).toBe(413);
     expect(response.type).toContain('application/problem+json');
