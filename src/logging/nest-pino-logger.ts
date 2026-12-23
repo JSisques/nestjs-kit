@@ -1,6 +1,7 @@
 import type { LoggerService } from '@nestjs/common';
 import { pino, type Level, type Logger } from 'pino';
 
+import { summarizeHttp } from './summarize-http.js';
 import { write } from './write.js';
 
 // How V8 starts each frame of a stack, which tells a stack from a context.
@@ -47,7 +48,7 @@ export class NestPinoLogger implements LoggerService {
         write(this.logger, level, value.message, () => ({ stack: pino.stdSerializers.err(value).stack, ...base }));
       } else if (typeof value === 'object' && value !== null) {
         // The properties of a logged object become fields, so the redact paths reach them.
-        write(this.logger, level, '', () => ({ ...value, ...base }));
+        write(this.logger, level, '', () => ({ ...(summarizeHttp(value) as object), ...base }));
       } else {
         write(this.logger, level, String(value), () => base);
       }
