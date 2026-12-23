@@ -187,9 +187,10 @@ describe.each(adapters)('MetricsModule on %s', (_name, adapter) => {
     first.get<IMetrics>(METRICS).increment('logins');
     await start({ token: TOKEN });
 
-    const { lines } = await scrape();
+    const { status, lines } = await scrape();
     await first.close();
 
+    expect(status).toBe(200);
     expect(lines).not.toContain('logins_total 1');
   });
 });

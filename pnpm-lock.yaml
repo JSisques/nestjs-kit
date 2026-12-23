@@ -219,7 +219,7 @@ importers:
         specifier: ^12.7.6
         version: 12.7.6(@nestjs/common@12.7.6(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.7.6)(@nestjs/platform-express@12.7.6)
       '@opentelemetry/api':
-        specifier: ^1.10.0
+        specifier: ~1.10.0
         version: 1.10.0
       '@opentelemetry/exporter-prometheus':
         specifier: ^0.303.0
