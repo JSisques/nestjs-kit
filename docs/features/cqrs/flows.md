@@ -37,7 +37,7 @@ sequenceDiagram
     Note over N,B: Any error here stops the start
 ```
 
-The hooks of global modules run first, so the buses are ready for the rest of the application. The README promises them from `onApplicationBootstrap`.
+Use the buses from `onApplicationBootstrap`: that is what the README promises. NestJS runs the hooks of global modules first, so they are usually ready in the `onModuleInit` of other modules too, but do not rely on it.
 
 ## Dispatch a command
 
@@ -56,13 +56,15 @@ sequenceDiagram
     B->>O: handle
     O->>M: next()
     M->>H: execute(command)
+    H-->>M: Result or error
+    M-->>O: Result or error
     alt success
-        H-->>C: Result
-        O->>O: Log info, record metrics
-    else the handler or a middleware fails
-        H-->>C: The same error, unchanged
-        O->>O: Log error, record metrics
+        O->>O: Record metrics, log info
+    else the handler or a middleware failed
+        O->>O: Record metrics, log error
     end
+    O-->>B: The same result or error
+    B-->>C: The same result or error
 ```
 
 - Without a current context, the bus creates one with a new correlation id.

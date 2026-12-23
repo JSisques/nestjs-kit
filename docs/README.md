@@ -30,4 +30,4 @@ The [index of ADRs](decisions/README.md) lists every decision with its status.
 
 ## Keeping this current
 
-Every document lists the code it describes (`sources`) and the commit it was last checked at (`verified`). Run `/skill:architecture-docs check` to see what changed since, and `/skill:architecture-docs update` to bring it up to date.
+Every document but this index lists the code it describes (`sources`) and the commit it was last checked at (`verified`). Run `/skill:architecture-docs check` to see what changed since, and `/skill:architecture-docs update` to bring it up to date.
