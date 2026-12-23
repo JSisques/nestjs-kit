@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, metrics. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, and `/mcp` needs `@modelcontextprotocol/sdk`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/mcp` needs `@modelcontextprotocol/sdk`, and `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -38,6 +38,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox and the inbox | `0.2.0` |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
+| `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 
 ## `/context`
 
@@ -130,7 +131,7 @@ The handlers are registered when the application starts and can be used from `on
 | `queryMiddlewares` | none | The same for every `ask` |
 | `eventMiddlewares` | none | The same for every `publish`, around the whole batch |
 
-Observability is the outermost middleware. It writes one `info` entry per message, or `error` for any failure, with the message name, correlation id, outcome and duration, and never the content of the message. It writes through the `ILogger` under `LOGGER`, which `LoggingModule` provides; an application with its own logger provides that token, also exported by `/cqrs`. Without one it uses the `ConsoleLogger` of ddd-kit, so pino is not needed. To record metrics, provide an `IMetrics` under `METRICS`; without it none are recorded.
+Observability is the outermost middleware. It writes one `info` entry per message, or `error` for any failure, with the message name, correlation id, outcome and duration, and never the content of the message. It writes through the `ILogger` under `LOGGER`, which `LoggingModule` provides; an application with its own logger provides that token, also exported by `/cqrs`. Without one it uses the `ConsoleLogger` of ddd-kit, so pino is not needed. To record metrics, import [`MetricsModule`](#metrics) or provide your own `IMetrics` under `METRICS`; without it none are recorded.
 
 ## `/http`
 
@@ -455,6 +456,64 @@ Without an authenticator the application does not start, unless `allowAnonymous`
 
 A tool that fails answers a result with `isError` and the `code`, `status` and `message` of the exception. The statuses are those of `HttpErrorsModule`, or of ddd-kit without it. An exception without a declared status counts as 500: the message is then generic, and the error is logged as `MCP tool failed` through the `ILogger` under `LOGGER` (also exported by `/mcp`) or else the `ConsoleLogger` of ddd-kit.
 
+## `/metrics`
+
+It records metrics with [OpenTelemetry](https://opentelemetry.io) and serves them to [Prometheus](https://prometheus.io). It works on Express and Fastify. The application installs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`.
+
+```ts
+import { MetricsModule } from '@jsisques/nestjs-kit/metrics';
+
+@Module({
+  imports: [ContextModule, CqrsModule.forRoot(), MetricsModule.forRoot({ token: process.env.METRICS_TOKEN })],
+})
+export class AppModule {}
+```
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `token` | required | The bearer token that Prometheus sends |
+| `allowAnonymous` | `false` | Without a `token`, serves the metrics to anyone |
+| `path` | `/metrics` | Path of the endpoint |
+
+Without a `token`, or with an empty one, the application does not start, unless `allowAnonymous` says that anyone may read the metrics. Any other token answers 401. Use a long random one, and give it to Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: shop
+    authorization:
+      credentials: <METRICS_TOKEN>
+    static_configs:
+      - targets: ['shop:3000']
+```
+
+The route belongs to the HTTP adapter, as those of [`/health`](#health): the global prefix, the versioning, and the global guards, interceptors and pipes do not apply to it.
+
+### What it records
+
+With the observability of `CqrsModule`, every command, query and batch of events:
+
+| Metric | Type | Labels |
+|---|---|---|
+| `bus_message_total` | Counter | `message`, `outcome` (`success` or `error`) |
+| `bus_message_duration` | Histogram, in milliseconds | The same |
+
+A batch of several events is one message, whose `message` joins their names with commas.
+
+For your own metrics, inject `METRICS`, also exported by `/cqrs`:
+
+```ts
+constructor(@Inject(METRICS) private readonly metrics: IMetrics) {}
+
+this.metrics.increment('orders.placed', { country: 'es' }); // orders_placed_total
+this.metrics.observe('payment.duration', 120); // payment_duration
+```
+
+- Name metrics and tags with letters, digits, `.` and `_`, starting with a letter. Prometheus gets each `.` as `_`, so `a.b` and `a_b` collide.
+- The buckets of a histogram go from 0 to 10000, meant for milliseconds.
+- Use tags with few values, never ids: OpenTelemetry keeps up to 2000 combinations per metric and groups the rest under `otel_metric_overflow`.
+- Metrics live in the memory of each instance and start from zero with it, so Prometheus has to scrape every instance.
+- It does not record metrics of the process, such as CPU or memory, or of HTTP requests.
+
 ## Requirements
 
 - NestJS 12.7 or later
@@ -462,6 +521,7 @@ A tool that fails answers a result with `isError` and the `code`, `status` and `
 - An ESM project
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
+- For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
 
 ## Documentation
 

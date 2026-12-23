@@ -11,6 +11,7 @@ import {
 import { ForbiddenException, Inject, UnauthorizedException, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 
+import { bearerToken } from '../shared/bearer-token.js';
 import { findProvider } from '../shared/find-provider.js';
 import { OPTIONS, type IMcpOptions } from './options.js';
 import { AUTHENTICATOR } from './tokens.js';
@@ -48,7 +49,7 @@ export class McpEndpoint implements OnModuleInit {
   private async authenticate(authorization: string | undefined, challenge: (value: string) => void): Promise<IPrincipal | undefined> {
     if (this.options.allowAnonymous && (authorization === undefined || !this.authenticator)) return undefined;
 
-    const token = authorization?.match(/^Bearer +(\S+)$/i)?.[1];
+    const token = bearerToken(authorization);
     try {
       if (!this.authenticator || token === undefined) throw new UnauthenticatedException();
       const principal = (await this.authenticator.authenticate(token)) as Partial<IPrincipal> | null | undefined;

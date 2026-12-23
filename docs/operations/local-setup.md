@@ -27,7 +27,7 @@ pnpm install
 pnpm check
 ```
 
-Without Docker the tests fail. On a Node.js older than 22.17, which MikroORM needs, the tests of `src/mikro-orm` are left out with a message ([ADR-0011](../decisions/0011-mikro-orm-comes-first-as-an-optional-peer.md)).
+Without Docker the tests fail. On a Node.js older than 22.17, which MikroORM needs, the tests of `src/mikro-orm` are left out with a message ([ADR-0011](../decisions/0011-mikro-orm-comes-first-as-an-optional-peer.md)). The same happens to `src/metrics` below 22.15 ([ADR-0014](../decisions/0014-metrics-use-opentelemetry-behind-a-token.md)).
 
 `pnpm check` is what CI runs. It chains these scripts and stops at the first failure:
 

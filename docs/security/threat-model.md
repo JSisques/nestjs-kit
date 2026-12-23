@@ -8,6 +8,7 @@ sources:
   - src/health/**
   - src/mikro-orm/**
   - src/mcp/**
+  - src/metrics/**
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
@@ -17,13 +18,13 @@ status: current
 
 # Threat model
 
-The kit runs inside an application, so it covers only what its own modules receive and reveal. Only `/mcp` authenticates, with the `IAuthenticator` of the application, and nothing authorizes: `/auth` is on the [roadmap](../../ROADMAP.md), and until then the application does the rest.
+The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own, and nothing authorizes: `/auth` is on the [roadmap](../../ROADMAP.md), and until then the application does the rest.
 
 ```mermaid
 flowchart LR
     client(["Client"])
     subgraph app["Application with the kit"]
-        modules["/context, /http, /health, /mcp"]
+        modules["/context, /http, /health, /mcp, /metrics"]
         logging["/logging"]
         persistence["/mikro-orm"]
     end
@@ -95,6 +96,16 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Information disclosure | The error of a tool reveals a host | From 500 on the message is generic (`toMcpErrorResult`), and the cause goes to the log | Below 500 the message is sent as it is |
 | Denial of service | Many calls, or one batch with up to the limit of the SDK | The body limit of NestJS | No rate limit: add a guard |
 | Elevation of privilege | A user calls a tool that they may not run | None: every tool is listed and callable by any authenticated user | Check permissions in the handlers |
+
+## 6. Prometheus → application
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Information disclosure | Anyone reads which commands exist and how often they fail | 401 without the token, and the application does not start without one | `allowAnonymous` turns this off on purpose: use it only on a private network |
+| Information disclosure | The token is guessed from the time of the answer | It is compared in constant time | None for a weak token: use a long random one |
+| Information disclosure | Personal data in a tag | None: tags are served as they are | Do not put user data in tags |
+| Denial of service | A tag with an id creates one series per value | OpenTelemetry limits each metric to 2000 combinations of tags and groups the rest | Use tags with few values |
+| Denial of service | Repeated scrapes | Without the token nothing is serialized | No rate limit, and global guards do not apply |
 
 ## Open questions
 

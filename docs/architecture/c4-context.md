@@ -25,11 +25,13 @@ flowchart LR
         pino["pino<br/>(optional)"]
         mikro["MikroORM 7<br/>(optional)"]
         mcpsdk["MCP SDK<br/>(optional)"]
+        otel["OpenTelemetry<br/>(optional)"]
     end
     db[("PostgreSQL")]
     npm["npm registry"]
     client -->|"Sends HTTP requests to"| app
     ai(["MCP client"]) -->|"Calls the tools of"| app
+    prometheus(["Prometheus"]) -->|"Reads the metrics of"| app
     orchestrator -->|"Probes liveness and readiness of"| app
     app -->|"Imports the modules of"| kit
     kit -->|"Implements and wires the ports of"| ddd
@@ -37,6 +39,7 @@ flowchart LR
     kit -->|"Writes logs with"| pino
     kit -->|"Stores data with"| mikro
     kit -->|"Answers MCP messages with"| mcpsdk
+    kit -->|"Records metrics with"| otel
     mikro -->|"Reads and writes"| db
     npm -->|"Delivers the package to"| app
 ```
@@ -49,6 +52,8 @@ flowchart LR
 | `pino` | Writes the entries of `/logging` | Optional peer |
 | `@mikro-orm/core`, `@mikro-orm/postgresql` | Run the persistence of `/mikro-orm`; the application configures them, with `@mikro-orm/nestjs` | Optional peers |
 | `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
+| `@opentelemetry/api`, `@opentelemetry/sdk-metrics`, `@opentelemetry/exporter-prometheus` | Record and serialize the metrics of `/metrics` | Optional peers |
+| Prometheus | Reads `/metrics` with its bearer token | HTTP |
 | PostgreSQL | Stores the data, the outbox and the inbox | Through the MikroORM of the application |
 | npm registry | Distributes the package; see [release and publish](../operations/release-and-publish.md) | Trusted publishing (OIDC) |
 
@@ -67,6 +72,7 @@ flowchart TB
     health["/health"]
     mikroorm["/mikro-orm"]
     mcp["/mcp"]
+    metrics["/metrics"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
     shared["src/shared<br/>(internal)"]
     logging --> token
@@ -76,6 +82,8 @@ flowchart TB
     mcp --> token
     mcp -->|"Bus tokens"| cqrs
     mcp -->|"Statuses"| http
+    metrics -->|"METRICS token"| cqrs
+    metrics --> shared
     cqrs --> shared
     http --> shared
     health --> shared
@@ -84,4 +92,4 @@ flowchart TB
 
 The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm` and `/mcp` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/mcp` loads the MCP SDK. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp` and `/metrics` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, and that only `/metrics` loads OpenTelemetry. The root entry point, `src/index.ts`, exports nothing.
