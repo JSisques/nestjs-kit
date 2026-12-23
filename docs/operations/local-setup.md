@@ -1,0 +1,33 @@
+# Local setup
+
+## Prerequisites
+
+| Tool | Version | Source |
+|---|---|---|
+| Node.js | `^20.19.0 \|\| ^22.13.0 \|\| >=24` (CI uses 26, and the lowest version of each line) | `package.json:engines`, `.github/workflows/ci.yml` |
+| pnpm | `12.30.1` | `package.json:packageManager` |
+
+## Install and check
+
+```sh
+pnpm install
+pnpm check
+```
+
+`pnpm check` is what CI runs. It chains these scripts and stops at the first failure:
+
+| Script | Does |
+|---|---|
+| `typecheck` | Type-checks `src`, `tests` and `vitest.config.ts` |
+| `lint` | Lints with `@jsisques/eslint-config`; any warning fails |
+| `test` | Runs every test once |
+| `build` | Compiles `src` without specs to `dist`. It does not empty `dist` first |
+
+CI repeats it on the lowest version of each Node.js line in `engines`. Change the matrix of `ci.yml` when `engines` changes, and add every new job to the `needs` of `ci-ok`, the job that the branch protection of `main` requires.
+
+## Add a module
+
+1. Create `src/<module>/` with an `index.ts` that exports its public API, and put the tests next to the code (`*.spec.ts`).
+2. Add the subpath to `exports` in `package.json`.
+3. Add its third-party libraries to `peerDependencies`, marked as optional in `peerDependenciesMeta`, and to `devDependencies` ([ADR-0003](../decisions/0003-one-package-with-a-subpath-per-module.md)).
+4. Update the module table of the [README](../../README.md) and the [roadmap](../../ROADMAP.md).
