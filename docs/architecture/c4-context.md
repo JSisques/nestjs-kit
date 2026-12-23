@@ -32,6 +32,7 @@ flowchart LR
     client -->|"Sends HTTP requests to"| app
     ai(["MCP client"]) -->|"Calls the tools of"| app
     prometheus(["Prometheus"]) -->|"Reads the metrics of"| app
+    app -->|"Sends metrics to"| collector(["Other metric destinations<br/>(optional)"])
     orchestrator -->|"Probes liveness and readiness of"| app
     app -->|"Imports the modules of"| kit
     kit -->|"Implements and wires the ports of"| ddd
@@ -54,6 +55,7 @@ flowchart LR
 | `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
 | `@opentelemetry/api`, `@opentelemetry/sdk-metrics`, `@opentelemetry/exporter-prometheus` | Record and serialize the metrics of `/metrics` | Optional peers |
 | Prometheus | Reads `/metrics` with its bearer token | HTTP |
+| Other metric destinations | Receive the metrics, such as an OpenTelemetry collector | The `readers` that the application passes to `/metrics` |
 | PostgreSQL | Stores the data, the outbox and the inbox | Through the MikroORM of the application |
 | npm registry | Distributes the package; see [release and publish](../operations/release-and-publish.md) | Trusted publishing (OIDC) |
 

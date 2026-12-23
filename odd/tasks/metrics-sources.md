@@ -24,13 +24,13 @@ From the issues and the owner's answers. "Las dos activas": "Como la observabili
   - A client that leaves before the answer is recorded without a status.
   - `/health` and `/metrics` are recorded as any other route; a query leaves them out by `http_route`.
 - **Process.** Observable instruments, read when a reader collects: `process.cpu.time` (`cpu.mode`: `user`, `system`; `s`), `process.memory.usage` (`By`), `v8js.memory.heap.used` (per `v8js.heap.space.name`; `By`) and `nodejs.eventloop.time` (`nodejs.eventloop.state`: `active`, `idle`; `s`). All are absolute or cumulative readings: nothing is reset, so several readers do not disturb each other, and there is no timer to stop.
-- **Readers.** `readers?: IMetricReader[]`, passed to the `MeterProvider`. Without `token` and `allowAnonymous`, at least one reader is needed to start, and no route is registered. `onApplicationShutdown` shuts the provider down, which flushes; a failure is logged as a warning through `LOGGER` or else the `ConsoleLogger` of ddd-kit, and never rejects the close.
+- **Readers.** `readers?: IMetricReader[]`, passed to the `MeterProvider`. Without `token` and `allowAnonymous`, at least one reader is needed to start, and no route is registered. `onApplicationShutdown` shuts the provider down, which flushes; a shutdown that rejects is logged as a warning through `LOGGER` or else the `ConsoleLogger` of ddd-kit, and never rejects the close.
 
 ## Tasks
 
 - [x] T1 (S1-S3) HTTP. Branch `feat/metrics-http`, on `feat/metrics`. Worker (context backstop). Risk: none.
 - [x] T2 (S4-S5) Process. Branch `feat/metrics-process`, on T1. Worker. Risk: none.
-- [ ] T3 (S6-S8) Readers. Branch `feat/metrics-readers`, on T2. Worker. Risk: item 2 (the start check of the token changes).
+- [x] T3 (S6-S8) Readers. Branch `feat/metrics-readers`, on T2. Worker. Risk: item 2 (the start check of the token changes).
 
 ## Log
 
@@ -41,3 +41,6 @@ From the issues and the owner's answers. "Las dos activas": "Como la observabili
 - L5 (found, not fixed here): `ContextModule` throws an uncaught error in an application context, because `init$` emits there with no adapter. It is in 0.1.0. Reproduced; it needs its own issue.
 - L6 (review): the native review approved 2da6601. Its two lenses found that a stream closed by its client lost the status already sent; fixed, with a test that failed before. A middleware of Express that answers by itself keeps its pattern as the route: documented, since it is bounded.
 - L7 (T2 evidence): RED, 5 of 7 new tests failed; the two of `process: false` passed, since nothing was recorded. GREEN: `pnpm check` passes. S4 and S5 are proved by `src/metrics/process-metrics.spec.ts`. The queries of the README ran against a real Prometheus, with an application that blocks its event loop half of the time: utilization 0.54.
+- L8 (T2 review): the native review approved bea4e80 without findings.
+- L9 (T3 evidence): RED, 22 tests failed. GREEN: `pnpm check` passes. S6 to S8 are proved by `src/metrics/readers.spec.ts`. The first version also logged a failed export, by wrapping a private field of the reader; removed, because S7 only asks that the close does not break, and OpenTelemetry reports it to its own diagnostic logger. A real OpenTelemetry collector got every metric after a `SIGTERM`; with the destination down the application closed too, after 9 seconds of retries of the exporter.
+- L10 (T3 verification and review): the independent verifier found S1 to S8 met, without blockers, in 280 combinations of token, `allowAnonymous` and readers. The native review approved f366763; its warning that a failing reader could cut the others short does not hold, because the SDK waits for all of them, which the tests also show. Corrected: the README said less than how long the close can wait, and `readers` accepts `undefined`, as `token` does. An exporter whose shutdown never settles hangs the close: left to the exporter.

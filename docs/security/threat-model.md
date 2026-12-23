@@ -101,12 +101,13 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
-| Information disclosure | Anyone reads which commands exist and how often they fail | 401 without the token, and the application does not start without one | `allowAnonymous` turns this off on purpose: use it only on a private network |
+| Information disclosure | Anyone reads which commands exist and how often they fail | 401 without the token. Without one there is no route, and without `readers` either the application does not start | `allowAnonymous` turns this off on purpose: use it only on a private network |
 | Information disclosure | The token is guessed from the time of the answer | It is compared in constant time | None for a weak token: use a long random one |
 | Information disclosure | Anyone reads which routes exist and how they are used | Behind the same token. The route is the template, never the URL | `http: false` leaves them out |
 | Information disclosure | Anyone reads the CPU, memory and load of the process | Behind the same token | `process: false` leaves them out |
 | Information disclosure | Personal data in a tag | None: tags are served as they are | Do not put user data in tags |
 | Denial of service | A tag with an id creates one series per value | OpenTelemetry limits each metric to 2000 combinations of tags and groups the rest | Use tags with few values |
+| Information disclosure | The metrics leave to the destination of a reader | Only the `readers` that the application passes; none by default | The kit does not protect that connection: use TLS and the credentials of the destination in the exporter |
 | Denial of service | Repeated scrapes | Without the token nothing is serialized | No rate limit, and global guards do not apply |
 
 ## Open questions

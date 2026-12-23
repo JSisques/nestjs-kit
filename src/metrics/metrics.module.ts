@@ -1,10 +1,14 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
-import { HttpAdapterHost } from '@nestjs/core';
+import type { ILogger } from '@jsisques/ddd-kit/application';
+import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
+import { Inject, Module, type DynamicModule, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { HttpAdapterHost, ModuleRef } from '@nestjs/core';
 
 import { METRICS } from '../cqrs/tokens.js';
+import { LOGGER } from '../logging/logger.token.js';
 import { bearerToken } from '../shared/bearer-token.js';
+import { findProvider } from '../shared/find-provider.js';
 import { toRoute } from '../shared/to-route.js';
 import { recordHttpRequests } from './http-metrics.js';
 import { OpenTelemetryMetrics } from './open-telemetry-metrics.js';
@@ -14,13 +18,14 @@ import { observeProcess } from './process-metrics.js';
 // timingSafeEqual needs both sides of one length.
 const hash = (token: string): Buffer => createHash('sha256').update(token).digest();
 
-/** Provides `METRICS` to the whole application and serves what it records to Prometheus. Import `forRoot` once, in the root module. */
+/** Provides `METRICS` to the whole application, serves what it records to Prometheus and sends it to the `readers`. Import `forRoot` once, in the root module. */
 @Module({})
-export class MetricsModule implements OnModuleInit {
+export class MetricsModule implements OnModuleInit, OnApplicationShutdown {
   constructor(
     @Inject(OPTIONS) private readonly options: IMetricsOptions,
     @Inject(METRICS) private readonly metrics: OpenTelemetryMetrics,
     @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
   ) {
     if (options.process !== false) observeProcess(metrics.meter);
 
@@ -38,7 +43,7 @@ export class MetricsModule implements OnModuleInit {
       global: true,
       providers: [
         { provide: OPTIONS, useValue: options },
-        { provide: METRICS, useFactory: () => new OpenTelemetryMetrics() },
+        { provide: METRICS, useFactory: () => new OpenTelemetryMetrics(options.readers) },
       ],
       exports: [METRICS],
     };
@@ -47,15 +52,16 @@ export class MetricsModule implements OnModuleInit {
   // Not later: after the init hooks NestJS adds its not-found handler, and Express never gets past it.
   onModuleInit(): void {
     const { token, allowAnonymous, path = '/metrics' } = this.options;
-    if (!token && !allowAnonymous) {
-      throw new Error('MetricsModule: set a token, or set allowAnonymous to serve the metrics to anyone.');
+    const served = Boolean(token) || allowAnonymous;
+    if (!served && !this.options.readers?.length) {
+      throw new Error('MetricsModule: set a token or readers, or set allowAnonymous to serve the metrics to anyone.');
     }
     // Such as the final line break of a secret file: every scrape would answer 401.
     if (token && /\s/.test(token)) throw new Error('MetricsModule: the token cannot contain whitespace.');
 
-    // An application context without HTTP has no adapter.
+    // An application context without HTTP has no adapter. Without a token there may be readers only: no route.
     const adapter = this.host.httpAdapter;
-    if (!adapter) return;
+    if (!adapter || !served) return;
 
     const expected = token ? hash(token) : undefined;
 
@@ -70,5 +76,15 @@ export class MetricsModule implements OnModuleInit {
       adapter.setHeader(response, 'Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
       return adapter.reply(response, body, 200);
     });
+  }
+
+  // After the server has closed, so the last requests are sent too.
+  async onApplicationShutdown(): Promise<void> {
+    try {
+      await this.metrics.shutdown();
+    } catch (error) {
+      const logger = findProvider<ILogger>(this.moduleRef, LOGGER) ?? new ConsoleLogger();
+      logger.log('warn', 'Metric readers could not be shut down', { error });
+    }
   }
 }

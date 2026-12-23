@@ -156,7 +156,7 @@ describe.each(adapters)('MetricsModule on %s', (_name, adapter) => {
     ['with an undefined token', { token: undefined }],
     ['with an empty token', { token: '' }],
   ])('should not start %s', async (_case, options) => {
-    await expect(start(options)).rejects.toThrow('MetricsModule: set a token, or set allowAnonymous to serve the metrics to anyone.');
+    await expect(start(options)).rejects.toThrow('MetricsModule: set a token or readers, or set allowAnonymous to serve the metrics to anyone.');
   });
 
   it('should not start with a token that no header can carry', async () => {
