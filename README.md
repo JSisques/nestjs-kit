@@ -475,6 +475,7 @@ export class AppModule {}
 | `allowAnonymous` | `false` | Without a `token`, serves the metrics to anyone |
 | `path` | `/metrics` | Path of the endpoint |
 | `http` | `true` | Records the duration of every HTTP request |
+| `process` | `true` | Records the CPU, memory and event loop of the process |
 
 Without a `token`, or with an empty one, the application does not start, unless `allowAnonymous` says that anyone may read the metrics. Any other token answers 401. Use a long random one, and give it to Prometheus:
 
@@ -518,6 +519,28 @@ Every HTTP request, unless `http` is `false`, with the names of the OpenTelemetr
 sum(rate(http_server_request_duration_count{http_route!~".*/(health|metrics)(/.*)?"}[5m]))
 ```
 
+The process, unless `process` is `false`, with the names of the OpenTelemetry conventions, read from Node.js on each scrape:
+
+| Metric | Type | Labels |
+|---|---|---|
+| `process_cpu_time_total` | Counter, in seconds | `cpu_mode` (`user` or `system`) |
+| `process_memory_usage` | Gauge, the resident memory in bytes | None |
+| `v8js_memory_heap_used` | Gauge, in bytes | `v8js_heap_space_name` |
+| `nodejs_eventloop_time_total` | Counter, in seconds | `nodejs_eventloop_state` (`active` or `idle`) |
+
+The CPU use, in cores:
+
+```promql
+sum without (cpu_mode) (rate(process_cpu_time_total[5m]))
+```
+
+The utilization of the event loop, from 0 to 1:
+
+```promql
+rate(nodejs_eventloop_time_total{nodejs_eventloop_state="active"}[5m])
+  / ignoring (nodejs_eventloop_state) sum without (nodejs_eventloop_state) (rate(nodejs_eventloop_time_total[5m]))
+```
+
 For your own metrics, inject `METRICS`, also exported by `/cqrs`:
 
 ```ts
@@ -531,7 +554,6 @@ this.metrics.observe('payment.duration', 120); // payment_duration
 - The buckets of your histograms go from 0 to 10000, meant for milliseconds.
 - Use tags with few values, never ids: OpenTelemetry keeps up to 2000 combinations per metric and groups the rest under `otel_metric_overflow`.
 - Metrics live in the memory of each instance and start from zero with it, so Prometheus has to scrape every instance.
-- It does not record metrics of the process, such as CPU or memory.
 
 ## Requirements
 

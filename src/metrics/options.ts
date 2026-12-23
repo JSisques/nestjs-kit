@@ -9,4 +9,6 @@ export interface IMetricsOptions {
   readonly path?: string;
   /** Records the duration of every HTTP request. `true` by default. */
   readonly http?: boolean;
+  /** Records the CPU time, the memory and the event loop time of the process. `true` by default. */
+  readonly process?: boolean;
 }

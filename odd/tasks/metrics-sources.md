@@ -29,7 +29,7 @@ From the issues and the owner's answers. "Las dos activas": "Como la observabili
 ## Tasks
 
 - [x] T1 (S1-S3) HTTP. Branch `feat/metrics-http`, on `feat/metrics`. Worker (context backstop). Risk: none.
-- [ ] T2 (S4-S5) Process. Branch `feat/metrics-process`, on T1. Worker. Risk: none.
+- [x] T2 (S4-S5) Process. Branch `feat/metrics-process`, on T1. Worker. Risk: none.
 - [ ] T3 (S6-S8) Readers. Branch `feat/metrics-readers`, on T2. Worker. Risk: item 2 (the start check of the token changes).
 
 ## Log
@@ -40,3 +40,4 @@ From the issues and the owner's answers. "Las dos activas": "Como la observabili
 - L4 (T1 evidence): RED, 18 of 20 new tests failed; the two of `http: false` passed, since nothing was recorded. GREEN: `pnpm check` passes. S1 to S3 are proved by `src/metrics/http-metrics.spec.ts` on Express and Fastify. The design of the routes changed as written above, after tests that failed.
 - L5 (found, not fixed here): `ContextModule` throws an uncaught error in an application context, because `init$` emits there with no adapter. It is in 0.1.0. Reproduced; it needs its own issue.
 - L6 (review): the native review approved 2da6601. Its two lenses found that a stream closed by its client lost the status already sent; fixed, with a test that failed before. A middleware of Express that answers by itself keeps its pattern as the route: documented, since it is bounded.
+- L7 (T2 evidence): RED, 5 of 7 new tests failed; the two of `process: false` passed, since nothing was recorded. GREEN: `pnpm check` passes. S4 and S5 are proved by `src/metrics/process-metrics.spec.ts`. The queries of the README ran against a real Prometheus, with an application that blocks its event loop half of the time: utilization 0.54.

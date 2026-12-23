@@ -104,6 +104,7 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Information disclosure | Anyone reads which commands exist and how often they fail | 401 without the token, and the application does not start without one | `allowAnonymous` turns this off on purpose: use it only on a private network |
 | Information disclosure | The token is guessed from the time of the answer | It is compared in constant time | None for a weak token: use a long random one |
 | Information disclosure | Anyone reads which routes exist and how they are used | Behind the same token. The route is the template, never the URL | `http: false` leaves them out |
+| Information disclosure | Anyone reads the CPU, memory and load of the process | Behind the same token | `process: false` leaves them out |
 | Information disclosure | Personal data in a tag | None: tags are served as they are | Do not put user data in tags |
 | Denial of service | A tag with an id creates one series per value | OpenTelemetry limits each metric to 2000 combinations of tags and groups the rest | Use tags with few values |
 | Denial of service | Repeated scrapes | Without the token nothing is serialized | No rate limit, and global guards do not apply |
