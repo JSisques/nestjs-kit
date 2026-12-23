@@ -95,6 +95,6 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Request failed` | `error` | A request answered 500 or more (`src/http/problem-details.filter.ts`) |
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
-| `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why (`src/metrics/metrics.module.ts`) |
+| `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `<message> error` | `error` | A command, a query or a batch of events failed (`ObservabilityBusMiddleware` of ddd-kit) |
 | Any entry with `fields: "[unserializable fields]"` | That of the entry | Its fields could not be read (`src/logging/write.ts`) |

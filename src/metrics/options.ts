@@ -10,7 +10,7 @@ export interface IMetricsOptions {
   /** `/metrics` by default. */
   readonly path?: string;
   /** Readers of OpenTelemetry that get every metric too, each with the exporter that the application wants. */
-  readonly readers?: IMetricReader[];
+  readonly readers?: IMetricReader[] | undefined;
   /** Records the duration of every HTTP request. `true` by default. */
   readonly http?: boolean;
   /** Records the CPU time, the memory and the event loop time of the process. `true` by default. */

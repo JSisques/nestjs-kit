@@ -505,7 +505,7 @@ MetricsModule.forRoot({
 });
 ```
 
-When the application closes, what is pending is sent. A failure to send it does not break the close, which waits for the destination up to the `exportTimeoutMillis` of the reader, 30 seconds by default. For a signal such as `SIGTERM` to close the application, call `app.enableShutdownHooks()`.
+When the application closes, what is pending is sent. A failure to send it does not break the close, but it can delay it: each export may take up to the `exportTimeoutMillis` of the reader, 30 seconds by default, and the close waits for the one in progress and for a last one. Lower it if your platform kills the process sooner. For a signal such as `SIGTERM` to close the application, call `app.enableShutdownHooks()`.
 
 OpenTelemetry says nothing of a failed export by default. To see them, give it a logger with `diag.setLogger(new DiagConsoleLogger())`, both of `@opentelemetry/api`.
 
