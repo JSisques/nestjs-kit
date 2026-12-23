@@ -5,7 +5,7 @@
 
 NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
-> **Status:** not on npm yet, and no module is implemented. The [roadmap](ROADMAP.md) lists what comes first.
+> **Status:** not on npm yet. `/context` and `/logging` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
 
 ## Which kit does a piece belong to?
 
@@ -22,10 +22,60 @@ Each module is a subpath, so an application installs only the libraries of the m
 
 | Subpath | What it does | Release |
 |---|---|---|
+| `/context` | Opens the execution context of each request, with its correlation id | `0.1.0` |
 | `/logging` | Binds the `ILogger` port and adds the correlation id of the request to each entry | `0.1.0` |
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the `HealthAggregator` of ddd-kit | `0.1.0` |
+
+## `/context`
+
+Import `ContextModule` once, in the root module:
+
+```ts
+import { ContextModule } from '@jsisques/nestjs-kit/context';
+
+@Module({ imports: [ContextModule] })
+export class AppModule {}
+```
+
+Each request then runs inside its execution context, which `currentExecutionContext()` of `@jsisques/ddd-kit/application` returns. The correlation id is the `x-correlation-id` header, else the trace id of `traceparent`, else a new one, and the response carries it in `x-correlation-id`.
+
+It covers every request, including one that matches no route or whose body cannot be parsed.
+
+## `/logging`
+
+It writes through [pino](https://getpino.io), which the application installs (`pino@^10`).
+
+```ts
+import { LoggingModule } from '@jsisques/nestjs-kit/logging';
+
+@Module({ imports: [ContextModule, LoggingModule.forRoot({ level: 'debug' })] })
+export class AppModule {}
+```
+
+`forRootAsync({ imports, inject, useFactory })` takes the options from a factory. The module is global and provides the `ILogger` of ddd-kit under the `LOGGER` token:
+
+```ts
+constructor(@Inject(LOGGER) private readonly logger: ILogger) {}
+```
+
+To send the logs of NestJS through the same logger:
+
+```ts
+const app = await NestFactory.create(AppModule, { bufferLogs: true });
+app.useLogger(app.get(NestPinoLogger));
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `level` | `info` | Lowest level written |
+| `redact` | none | [Paths](https://getpino.io/#/docs/redaction) hidden besides the default ones |
+| `destination` | standard output | A pino destination stream |
+
+Entries written while a request or a message is handled carry its `correlationId`; for requests, import `ContextModule`.
+
+The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. Only there, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
 
 ## Requirements
 

@@ -10,10 +10,11 @@ Decided by [ADR-0005](docs/decisions/0005-release-0-1-0-ships-four-modules.md). 
 
 | Order | Module | Issue |
 |---|---|---|
-| 1 | `/logging`: logger and execution context | [#1](https://github.com/JSisques/nestjs-kit/issues/1) |
-| 2 | `/cqrs`: buses, handler discovery and middlewares | [#2](https://github.com/JSisques/nestjs-kit/issues/2) |
-| 3 | `/http`: Problem Details filter and Standard Schema pipe | [#3](https://github.com/JSisques/nestjs-kit/issues/3) |
-| 4 | `/health`: liveness and readiness | [#4](https://github.com/JSisques/nestjs-kit/issues/4) |
+| 1 | `/context`: execution context of each request | [#1](https://github.com/JSisques/nestjs-kit/issues/1) |
+| 2 | `/logging`: logger | [#1](https://github.com/JSisques/nestjs-kit/issues/1) |
+| 3 | `/cqrs`: buses, handler discovery and middlewares | [#2](https://github.com/JSisques/nestjs-kit/issues/2) |
+| 4 | `/http`: Problem Details filter and Standard Schema pipe | [#3](https://github.com/JSisques/nestjs-kit/issues/3) |
+| 5 | `/health`: liveness and readiness | [#4](https://github.com/JSisques/nestjs-kit/issues/4) |
 
 ## Later
 
