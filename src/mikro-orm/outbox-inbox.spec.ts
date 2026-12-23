@@ -13,7 +13,15 @@ import {
   OutboxRelay,
   UnitOfWorkNotActiveException,
 } from '@jsisques/ddd-kit/infrastructure';
-import { defineEntity, EntityManager, MikroORM, p, UniqueConstraintViolationException } from '@mikro-orm/core';
+import {
+  defineEntity,
+  EntityManager,
+  MikroORM,
+  p,
+  UnderscoreNamingStrategy,
+  UniqueConstraintViolationException,
+  type Options,
+} from '@mikro-orm/core';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { PostgreSqlDriver } from '@mikro-orm/postgresql';
 import { Test } from '@nestjs/testing';
@@ -41,11 +49,13 @@ let container: StartedPostgreSqlContainer;
 let observer: MikroORM;
 const apps: { close(): Promise<void> }[] = [];
 
-const options = (schema?: string, clientUrl = container.getConnectionUri()) => ({
+type Overrides = Pick<Options, 'schema' | 'clientUrl' | 'namingStrategy'>;
+
+const options = (overrides: Overrides = {}) => ({
   driver: PostgreSqlDriver,
-  clientUrl,
+  clientUrl: container.getConnectionUri(),
   entities: [Item, OutboxMessageEntity, InboxMessageEntity],
-  ...(schema === undefined ? {} : { schema }),
+  ...overrides,
 });
 
 beforeAll(async () => {
@@ -69,9 +79,9 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
-const start = async (module?: IMikroOrmPersistenceOptions, schema?: string, clientUrl?: string) => {
+const start = async (module?: IMikroOrmPersistenceOptions, overrides?: Overrides) => {
   const app = await Test.createTestingModule({
-    imports: [MikroOrmModule.forRoot(options(schema, clientUrl)), MikroOrmPersistenceModule.forRoot(module)],
+    imports: [MikroOrmModule.forRoot(options(overrides)), MikroOrmPersistenceModule.forRoot(module)],
   }).compile();
   apps.push(app);
   await app.init();
@@ -255,9 +265,12 @@ describe('MikroOrmOutbox', () => {
       });
     });
 
-    expect(numbers(await outbox.claimPending({ ...claim, claimant: 'b' }))).toStrictEqual([2]);
-    end();
-    await running;
+    try {
+      expect(numbers(await outbox.claimPending({ ...claim, claimant: 'b' }))).toStrictEqual([2]);
+    } finally {
+      end();
+      await running;
+    }
   }, 5_000);
 
   it('should count the lease from the claim, not from the start of the transaction', async () => {
@@ -530,7 +543,7 @@ describe('MikroOrmInbox', () => {
 
 describe('without its tables', () => {
   it('should reject the outbox and the inbox, naming the table', async () => {
-    const { inbox, outbox } = await start(undefined, 'empty');
+    const { inbox, outbox } = await start(undefined, { schema: 'empty' });
 
     await expect(outbox.readPending()).rejects.toThrow(/relation "empty.outbox_messages" does not exist/);
     await expect(inbox.claim('m-1')).rejects.toThrow(/relation "empty.inbox_messages" does not exist/);
@@ -539,10 +552,10 @@ describe('without its tables', () => {
 
 describe('in a schema of its own', () => {
   it('should store the outbox and the inbox there', async () => {
-    const tenant = await MikroORM.init(options('tenant'));
+    const tenant = await MikroORM.init(options({ schema: 'tenant' }));
     await tenant.schema.create();
     try {
-      const { inbox, outbox, append } = await start(undefined, 'tenant');
+      const { inbox, outbox, append } = await start(undefined, { schema: 'tenant' });
 
       await append(...events(2));
       expect(numbers(await outbox.claimPending({ claimant: 'a', limit: 1, leaseMs: 60_000 }))).toStrictEqual([0]);
@@ -570,11 +583,11 @@ describe('with a search_path of its own', () => {
     await connection.execute('create database own');
     await connection.execute('alter database own set search_path = app_ns');
     const clientUrl = Object.assign(new URL(container.getConnectionUri()), { pathname: '/own' }).href;
-    const own = await MikroORM.init(options(undefined, clientUrl));
+    const own = await MikroORM.init(options({ clientUrl }));
     await own.em.getConnection().execute('create schema app_ns');
     await own.schema.create();
     await own.close(true);
-    const { em, inbox, outbox, append } = await start(undefined, undefined, clientUrl);
+    const { em, inbox, outbox, append } = await start(undefined, { clientUrl });
 
     await append(event(1));
     await claimOf(inbox, 'm-1');
@@ -582,5 +595,28 @@ describe('with a search_path of its own', () => {
     expect(numbers(await outbox.readPending())).toStrictEqual([1]);
     expect(await em.fork().count(OutboxMessageEntity)).toBe(1);
     expect(await em.fork().count(InboxMessageEntity)).toBe(1);
+  });
+});
+
+describe('with a naming strategy of its own', () => {
+  it('should use the columns that the migrations of the application create', async () => {
+    class PrefixedColumns extends UnderscoreNamingStrategy {
+      override propertyToColumnName(property: string): string {
+        return `c_${super.propertyToColumnName(property)}`;
+      }
+    }
+    const overrides = { schema: 'named', namingStrategy: PrefixedColumns };
+    const own = await MikroORM.init(options(overrides));
+    await own.schema.create();
+    await own.close(true);
+    const { inbox, outbox, append } = await start(undefined, overrides);
+
+    await append(event(1));
+    expect(numbers(await outbox.claimPending({ claimant: 'a', limit: 1, leaseMs: 60_000 }))).toStrictEqual([1]);
+    await outbox.release('a');
+    await inbox.complete('m-1', await claimOf(inbox, 'm-1'), 'done');
+
+    expect(numbers(await outbox.readPending())).toStrictEqual([1]);
+    expect(await inbox.claim('m-1')).toStrictEqual({ status: 'processed', value: 'done' });
   });
 });
