@@ -6,7 +6,7 @@ When a piece is planned, add it to a release with its issue. When its release is
 
 ## Release 0.1.0
 
-Decided by [ADR-0005](docs/decisions/0005-release-0-1-0-ships-four-modules.md). Built in this order:
+Decided by [ADR-0005](docs/decisions/0005-release-0-1-0-ships-four-modules.md). Built in this order; `/context`, `/logging` and `/cqrs` are implemented and wait for the release:
 
 | Order | Module | Issue |
 |---|---|---|

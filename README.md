@@ -5,7 +5,7 @@
 
 NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
-> **Status:** not on npm yet. `/context` and `/logging` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
+> **Status:** not on npm yet. `/context`, `/logging` and `/cqrs` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
 
 ## Which kit does a piece belong to?
 
@@ -76,6 +76,50 @@ app.useLogger(app.get(NestPinoLogger));
 Entries written while a request or a message is handled carry its `correlationId`; for requests, import `ContextModule`.
 
 The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. A whole request or response of an HTTP/1 server, with Node, Express or Fastify, is written as a summary with its method, URL, headers and status, when it is the logged object or a top-level field. Outgoing requests and HTTP/2 objects are not summarized. Headers are hidden only in those places, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
+
+## `/cqrs`
+
+It provides the command, query and event buses of ddd-kit and registers their handlers. It does not use `@nestjs/cqrs`.
+
+```ts
+import { CqrsModule } from '@jsisques/nestjs-kit/cqrs';
+
+@Module({ imports: [ContextModule, CqrsModule.forRoot()] })
+export class AppModule {}
+```
+
+Mark each handler with `@CommandHandler`, `@QueryHandler` or `@EventHandler` and list it in the `providers` of any module; it needs no `@Injectable()`. TypeScript rejects a class that cannot handle the message.
+
+```ts
+@CommandHandler(CreateOrder)
+export class CreateOrderHandler implements ICommandHandler<CreateOrder> {
+  constructor(private readonly orders: OrderRepository) {}
+
+  readonly execute = async (command: CreateOrder) => { /* ... */ };
+}
+
+@EventHandler(OrderCreated, OrderPaid)
+export class AuditOrder implements IEventHandler<OrderCreated | OrderPaid> {
+  readonly handle = async (event: OrderCreated | OrderPaid) => { /* ... */ };
+}
+```
+
+The buses are injected with the `COMMAND_BUS`, `QUERY_BUS` and `EVENT_BUS` tokens:
+
+```ts
+constructor(@Inject(COMMAND_BUS) private readonly commands: ICommandBus) {}
+```
+
+The handlers are registered when the application starts and can be used from `onApplicationBootstrap`. A second handler for a command or query stops the start, and so does a handler that is transient or request-scoped, directly or through a dependency. Handlers are singletons: they read the user and the correlation id from the execution context, with `currentExecutionContext()`.
+
+| Option | Default | What it does |
+|---|---|---|
+| `observability` | `true` | Logs and measures every message |
+| `commandMiddlewares` | none | Tokens of your providers that wrap every `dispatch`, in the order given |
+| `queryMiddlewares` | none | The same for every `ask` |
+| `eventMiddlewares` | none | The same for every `publish`, around the whole batch |
+
+Observability is the outermost middleware. It writes one `info` entry per message, or `error` for any failure, with the message name, correlation id, outcome and duration, and never the content of the message. It writes through the `ILogger` under `LOGGER`, which `LoggingModule` provides; an application with its own logger provides that token, also exported by `/cqrs`. Without one it uses the `ConsoleLogger` of ddd-kit, so pino is not needed. To record metrics, provide an `IMetrics` under `METRICS`; without it none are recorded.
 
 ## Requirements
 

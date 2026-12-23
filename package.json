@@ -41,6 +41,10 @@
       "types": "./dist/logging/index.d.ts",
       "default": "./dist/logging/index.js"
     },
+    "./cqrs": {
+      "types": "./dist/cqrs/index.d.ts",
+      "default": "./dist/cqrs/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
