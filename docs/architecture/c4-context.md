@@ -24,16 +24,19 @@ flowchart LR
         nest["NestJS 12<br/>on Express or Fastify"]
         pino["pino<br/>(optional)"]
         mikro["MikroORM 7<br/>(optional)"]
+        mcpsdk["MCP SDK<br/>(optional)"]
     end
     db[("PostgreSQL")]
     npm["npm registry"]
     client -->|"Sends HTTP requests to"| app
+    ai(["MCP client"]) -->|"Calls the tools of"| app
     orchestrator -->|"Probes liveness and readiness of"| app
     app -->|"Imports the modules of"| kit
     kit -->|"Implements and wires the ports of"| ddd
     kit -->|"Extends"| nest
     kit -->|"Writes logs with"| pino
     kit -->|"Stores data with"| mikro
+    kit -->|"Answers MCP messages with"| mcpsdk
     mikro -->|"Reads and writes"| db
     npm -->|"Delivers the package to"| app
 ```
@@ -45,6 +48,7 @@ flowchart LR
 | `@nestjs/common`, `@nestjs/core` | The framework | Required peers |
 | `pino` | Writes the entries of `/logging` | Optional peer |
 | `@mikro-orm/core`, `@mikro-orm/postgresql` | Run the persistence of `/mikro-orm`; the application configures them, with `@mikro-orm/nestjs` | Optional peers |
+| `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
 | PostgreSQL | Stores the data, the outbox and the inbox | Through the MikroORM of the application |
 | npm registry | Distributes the package; see [release and publish](../operations/release-and-publish.md) | Trusted publishing (OIDC) |
 
@@ -62,17 +66,22 @@ flowchart TB
     http["/http"]
     health["/health"]
     mikroorm["/mikro-orm"]
+    mcp["/mcp"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
     shared["src/shared<br/>(internal)"]
     logging --> token
     cqrs --> token
     http --> token
     health --> token
+    mcp --> token
+    mcp -->|"Bus tokens"| cqrs
+    mcp -->|"Statuses"| http
     cqrs --> shared
     http --> shared
     health --> shared
+    mcp --> shared
 ```
 
 The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health` and `/mikro-orm` do not load pino, which is optional, and that only `/mikro-orm` loads MikroORM. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm` and `/mcp` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/mcp` loads the MCP SDK. The root entry point, `src/index.ts`, exports nothing.

@@ -50,7 +50,7 @@ it('should not load pino from /health', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
-it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts'])(
+it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mcp/index.ts'])(
   'should not load MikroORM from %s',
   (entry) => {
     const packages = packagesImportedBy([new URL(entry, src)]);
@@ -64,4 +64,20 @@ it('should load neither pino nor @mikro-orm/nestjs from /mikro-orm', () => {
 
   expect(packages).toContain('@mikro-orm/core');
   expect(packages.filter((name) => name.startsWith('pino') || name === '@mikro-orm/nestjs')).toStrictEqual([]);
+});
+
+it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts'])(
+  'should not load the MCP SDK from %s',
+  (entry) => {
+    const packages = packagesImportedBy([new URL(entry, src)]);
+
+    expect(packages.filter((name) => name.startsWith('@modelcontextprotocol') || name === '@jsisques/ddd-kit/mcp')).toStrictEqual([]);
+  },
+);
+
+it('should not load pino from /mcp', () => {
+  const packages = packagesImportedBy([new URL('mcp/index.ts', src)]);
+
+  expect(packages).toContain('@jsisques/ddd-kit/mcp');
+  expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });

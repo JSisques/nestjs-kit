@@ -37,3 +37,6 @@ status: current
 | Inbox | The ids of received messages, so a repeated one is not processed twice | A queue of incoming messages | `IInbox`, `INBOX` |
 | Claim | Taking an outbox entry or a message id so that nobody else takes it | A claim of an authentication token | `claimPending`, `IInbox.claim` |
 | Lease | How long a claim lasts when nothing ends it | A database lock | `leaseMs`, `inboxLeaseMs` |
+| MCP | Model Context Protocol, with which an AI client lists and calls the tools of a server | An HTTP API for people or programs | `McpModule` |
+| Tool | A command or query that an MCP client can call | A development tool | `@McpTool`, `IMcpTool` |
+| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR` |

@@ -7,6 +7,7 @@ sources:
   - src/health/**
   - src/logging/write.ts
   - src/mikro-orm/**
+  - src/mcp/**
   - src/shared/**
 verified: ece3709
 status: current
@@ -26,6 +27,9 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be a handler: it is transient. Handlers must be singletons.` | A transient handler | `src/shared/assert-singleton.ts` |
 | `<class> cannot be a health indicator: …` | The same two causes, in an indicator | `src/shared/assert-singleton.ts` |
 | `A handler is already registered for <message>` | Two handlers for one command or query | ddd-kit, `HandlerAlreadyRegisteredException` |
+| `<class> cannot be an MCP tool: …` | The same two causes, in a tool | `src/shared/assert-singleton.ts` |
+| `McpToolRegistry: a tool named "<name>" is already registered` | Two tools share a `name` | ddd-kit, `McpToolRegistry` |
+| `McpModule: provide an IAuthenticator under AUTHENTICATOR, or set allowAnonymous to serve the tools to anyone.` | No module provides `AUTHENTICATOR` | `src/mcp/mcp-endpoint.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
 | `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
@@ -59,11 +63,25 @@ These come from `/mikro-orm`. A request that lets one through answers as the tab
 | `A nested run of this unit of work is still running: await it before starting another one` | 500 | Two nested runs of one unit at the same time | Await the first before the second |
 | `relation "outbox_messages" does not exist`, or `inbox_messages` | 500 | The entity is missing from `entities`, or its migration did not run. The application starts and fails on first use | Add the entity and run the migration |
 
+## An MCP request fails
+
+These come from `/mcp`, with or without `HttpErrorsModule`.
+
+| Answer | Cause | What to do |
+|---|---|---|
+| 401 with `WWW-Authenticate: Bearer` | No token | Give the client a token |
+| 401 with `error="invalid_token"` | The authenticator rejected the token, or the header is not a bearer token | Get a new token |
+| 403 `Origin not allowed` | A web page calls from an origin that is not in `allowedOrigins` | Add the origin, if you trust it |
+| 405 | `GET` or `DELETE`: there are no streams or sessions | None: clients handle it |
+| 200 with a JSON-RPC `error` | An unknown tool or method | Fix the client |
+| 200 with `isError` | The tool failed; its `code` and `status` are those of the exception | From 500 on, search the log for `MCP tool failed` |
+
 ## Entries in the log
 
 | Entry | Level | Meaning |
 |---|---|---|
 | `Request failed` | `error` | A request answered 500 or more (`src/http/problem-details.filter.ts`) |
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
+| `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
 | `<message> error` | `error` | A command, a query or a batch of events failed (`ObservabilityBusMiddleware` of ddd-kit) |
 | Any entry with `fields: "[unserializable fields]"` | That of the entry | Its fields could not be read (`src/logging/write.ts`) |

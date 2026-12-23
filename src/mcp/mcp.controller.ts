@@ -1,0 +1,41 @@
+import type { IncomingHttpHeaders } from 'node:http';
+
+import { Delete, Get, Inject, MethodNotAllowedException, Post, Req, Res } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
+
+import { McpEndpoint } from './mcp-endpoint.js';
+
+/** Streamable HTTP without sessions: each POST is answered on its own, by any instance of the application. */
+export abstract class BaseMcpController {
+  constructor(
+    @Inject(McpEndpoint) private readonly endpoint: McpEndpoint,
+    @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
+  ) {}
+
+  @Post()
+  async post(@Req() request: { headers: IncomingHttpHeaders; body: unknown }, @Res() response: unknown): Promise<void> {
+    const { httpAdapter } = this.host;
+    const answer = await this.endpoint.handle(request.headers, request.body, (challenge) =>
+      httpAdapter.setHeader(response, 'WWW-Authenticate', challenge),
+    );
+    const contentType = answer.headers.get('content-type');
+    if (contentType) httpAdapter.setHeader(response, 'Content-Type', contentType);
+    httpAdapter.reply(response, (await answer.text()) || undefined, answer.status);
+  }
+
+  // The specification asks for a 405 from a server that offers no stream (GET) and no session to end (DELETE).
+  @Get()
+  get(@Res() response: unknown): never {
+    return this.reject(response);
+  }
+
+  @Delete()
+  delete(@Res() response: unknown): never {
+    return this.reject(response);
+  }
+
+  private reject(response: unknown): never {
+    this.host.httpAdapter.setHeader(response, 'Allow', 'POST');
+    throw new MethodNotAllowedException();
+  }
+}

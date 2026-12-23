@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, and `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, and `/mcp` needs `@modelcontextprotocol/sdk`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -37,6 +37,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox and the inbox | `0.2.0` |
+| `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 
 ## `/context`
 
@@ -382,12 +383,85 @@ Events and inbox values are stored as JSON, so use only what JSON can hold. `occ
 
 The kit never deletes processed inbox rows, so the table grows with every message. Delete the old ones by `processed_at`, once their messages cannot arrive again.
 
+## `/mcp`
+
+It offers commands and queries of the application as tools of an [MCP](https://modelcontextprotocol.io) server, so an AI client can call them. It works on Express and Fastify. The application installs `@modelcontextprotocol/sdk@^1.32.3`.
+
+```ts
+import { AUTHENTICATOR, McpModule } from '@jsisques/nestjs-kit/mcp';
+
+@Module({ providers: [{ provide: AUTHENTICATOR, useClass: JwtAuthenticator }] })
+export class IdentityModule {}
+
+@Module({
+  imports: [
+    ContextModule,
+    CqrsModule.forRoot(),
+    IdentityModule,
+    OrdersModule,
+    McpModule.forRoot({ server: { name: 'shop', version: '1.0.0' } }),
+  ],
+})
+export class AppModule {}
+```
+
+Mark each tool with `@McpTool()` and list it in the `providers` of any module; it needs no `@Injectable()`. TypeScript rejects a class that does not implement `IMcpTool`.
+
+```ts
+@McpTool()
+export class PlaceOrderTool implements IMcpTool<string> {
+  readonly name = 'place-order';
+  readonly description = 'Places an order';
+  readonly inputSchema = { type: 'object' as const, properties: { sku: { type: 'string' } }, required: ['sku'] };
+
+  // The client only sees inputSchema: nothing checks the input against it, so validate it here.
+  async createMessage(input: unknown): Promise<PlaceOrder> {
+    return new PlaceOrder((await validateInput(PlaceOrderSchema, input)).sku);
+  }
+}
+```
+
+The message goes through the buses of `CqrsModule`, and its result is sent as JSON; `serializeResult` changes that. A repeated name stops the start, and so does a tool that is transient or request-scoped, directly or through a dependency.
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `server` | required | Name and version that the clients see |
+| `path` | `/mcp` | Path of the endpoint |
+| `allowAnonymous` | `false` | Runs a request without credentials as anonymous |
+| `allowedOrigins` | none | Origins of the web pages that may call it, such as `https://app.example` |
+
+The endpoint is a controller: the global prefix, versioning, guards and body limit of the application apply to it.
+
+### Transport
+
+It speaks Streamable HTTP without sessions: each `POST` is answered with JSON on its own, so any instance can take it. The server cannot send notifications to the client, and `GET` and `DELETE` answer 405.
+
+A request with an `Origin` header, which browsers send, answers 403 unless `allowedOrigins` lists it. A web page also needs the CORS of NestJS.
+
+### Authentication
+
+Each request carries `Authorization: Bearer <token>`. The module gives the token to the `IAuthenticator` of ddd-kit that the application provides under `AUTHENTICATOR`, in any module. Handlers and tools read its `userId` and `tenantId` from `currentExecutionContext()`.
+
+| Request | Answer |
+|---|---|
+| Without a token, or with one that the authenticator rejects with `UnauthenticatedException` | 401 with `WWW-Authenticate`; no tool runs |
+| The authenticator fails for another reason | 500, or the status that `HttpErrorsModule` declares for its code |
+
+The kit does not check permissions: do it in the handlers. It does not publish OAuth metadata either, so give the token to the client in its configuration.
+
+Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated.
+
+### Failures
+
+A tool that fails answers a result with `isError` and the `code`, `status` and `message` of the exception. The statuses are those of `HttpErrorsModule`, or of ddd-kit without it. An exception without a declared status counts as 500: the message is then generic, and the error is logged as `MCP tool failed` through the `ILogger` under `LOGGER` (also exported by `/mcp`) or else the `ConsoleLogger` of ddd-kit.
+
 ## Requirements
 
 - NestJS 12.7 or later
 - Node.js `^20.19.0 || ^22.13.0 || >=24`
 - An ESM project
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
+- For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
 
 ## Documentation
 
