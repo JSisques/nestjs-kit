@@ -4,9 +4,14 @@ import { pino, type Logger } from 'pino';
 import type { ILoggingOptions } from './logging-options.js';
 
 // Node delivers header names in lower case, and redact paths are case-sensitive.
-const CREDENTIAL_PATHS = ['authorization', 'cookie', 'set-cookie'].flatMap((header) =>
-  ['', 'headers', '*.headers'].map((parent) => `${parent}["${header}"]`),
-);
+const CREDENTIAL_PATHS = [
+  ...['authorization', 'cookie', 'set-cookie'].flatMap((header) =>
+    ['', 'headers', '*.headers'].map((parent) => `${parent}["${header}"]`),
+  ),
+  // A Node request also holds its headers in a list, where a path cannot tell one from another.
+  'rawHeaders',
+  '*.rawHeaders',
+];
 
 export function createPino({ level = 'info', redact = [], destination }: ILoggingOptions): Logger {
   return pino(

@@ -136,6 +136,34 @@ describe('LoggingModule', () => {
     expect(headers.authorization).toBe('secret');
   });
 
+  it('should hide the raw headers of a Node request', async () => {
+    const { logger, nest } = await open();
+    const req = { rawHeaders: ['Authorization', 's3cret'] };
+
+    logger.log('info', 'top', req);
+    logger.log('info', 'nested', { req });
+    nest.log({ req });
+
+    expect(entries).toHaveLength(3);
+    expect(JSON.stringify(entries)).not.toContain('s3cret');
+  });
+
+  it('should keep the fields that are not plain objects', async () => {
+    const { logger } = await open();
+
+    logger.log('info', 'values', { date: new Date(0), url: new URL('http://a.test/b'), order: { at: new Date(0) } });
+
+    expect(byMessage('values')).toMatchObject({ date: '1970-01-01T00:00:00.000Z', url: 'http://a.test/b', order: { at: '1970-01-01T00:00:00.000Z' } });
+  });
+
+  it('should write the cause of an error logged by NestJS', async () => {
+    const { nest } = await open();
+
+    nest.error(new Error('outer', { cause: new Error('root') }));
+
+    expect(byMessage('outer')?.['stack']).toContain('caused by: Error: root');
+  });
+
   it('should add the redact paths of the application to the defaults', async () => {
     const { logger } = await open({ redact: ['user.password'] });
 

@@ -1,5 +1,5 @@
 import type { LoggerService } from '@nestjs/common';
-import type { Level, Logger } from 'pino';
+import { pino, type Level, type Logger } from 'pino';
 
 import { write } from './write.js';
 
@@ -44,7 +44,7 @@ export class NestPinoLogger implements LoggerService {
 
     for (const value of [message, ...rest.filter((param) => param !== undefined)]) {
       if (value instanceof Error) {
-        write(this.logger, level, value.message, () => ({ stack: value.stack, ...base }));
+        write(this.logger, level, value.message, () => ({ stack: pino.stdSerializers.err(value).stack, ...base }));
       } else if (typeof value === 'object' && value !== null) {
         // The properties of a logged object become fields, so the redact paths reach them.
         write(this.logger, level, '', () => ({ ...value, ...base }));

@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { runWithMessage } from '@jsisques/ddd-kit/application';
 import { executionContextFromHeaders } from '@jsisques/ddd-kit/transport';
-import { Global, Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
 
 // Express and Fastify both hand a middleware the Node request and response.
 function openExecutionContext(req: IncomingMessage, res: ServerResponse, next: () => void): void {
@@ -12,11 +13,11 @@ function openExecutionContext(req: IncomingMessage, res: ServerResponse, next: (
 }
 
 /** Opens the execution context of every request. Import it once, in the root module. */
-// Global, so its middleware runs before the ones of the other modules, which then run inside the context.
-@Global()
 @Module({})
-export class ContextModule implements NestModule {
-  configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(openExecutionContext).forRoutes('{*path}');
+export class ContextModule {
+  constructor(@Inject(HttpAdapterHost) host: HttpAdapterHost) {
+    // Not a module middleware: NestJS adds those after the body parser, so a request that the parser
+    // rejects would have no context. `init$` emits as soon as the application has its adapter.
+    host.init$.subscribe(() => host.httpAdapter.use(openExecutionContext));
   }
 }

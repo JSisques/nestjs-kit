@@ -20,7 +20,7 @@ Quoted from issue #1 and the approved proposal:
 
 Decided by the parent; public names are fixed.
 
-- `src/context/`: `ContextModule`, imported once by the root module. It applies a middleware to every route, which calls `executionContextFromHeaders(req.headers)`, sets the `x-correlation-id` response header from `responseCorrelationId`, and runs the rest of the request inside `runWithMessage({ context, messageId: null }, next)`. The context passed on has only the `IExecutionContext` fields. Works on Express and Fastify, also with a global prefix and on a 404.
+- `src/context/`: `ContextModule`, imported once by the root module. It adds a middleware to the HTTP adapter, before the body parser, which calls `executionContextFromHeaders(req.headers)`, sets the `x-correlation-id` response header from `responseCorrelationId`, and runs the rest of the request inside `runWithMessage({ context, messageId: null }, next)`. The context passed on has only the `IExecutionContext` fields. Works on Express and Fastify, also with a global prefix and on a 404.
 - `src/logging/`: `LoggingModule.forRoot(options?)` and `forRootAsync(options)`, global. Providers exported: `LOGGER` (token, an `ILogger`) and `NestPinoLogger` (a NestJS `LoggerService`, used as `app.useLogger(app.get(NestPinoLogger))`). Both write to one pino instance.
 - Options `ILoggingOptions`: `level` (default `info`), `redact` (paths added to the defaults, never replacing them), `destination` (a pino destination stream).
 - `PinoLogger` implements `ILogger`: levels map by name. It keeps the contract of the port: a log call never throws, whatever the fields hold. An `Error` in a top-level field is written with its name or type, message and stack.
@@ -44,3 +44,5 @@ Docs in both: README (module table, short usage section, status line), ROADMAP o
 - L4 (T1): with a global prefix, Nest mounts module middleware under the prefix only, so a path outside it that matches no route gets no context. Routes excluded from the prefix do. Documented in the README.
 - L5 (T2): RED, `pnpm vitest run src/logging` without the module (suite failed to import), then 1 of 15 failing (a stack without a context was read as the context). GREEN, 15 of 15.
 - L6 (T2): pino throws on a getter that throws, so the entry is then written with `fields: "[unserializable fields]"`, as the console logger of ddd-kit does.
+- L7: the review approved the two commits, with advisories. Reproduced and fixed, RED first: a body that Express cannot parse had no context, `rawHeaders` was written in clear, `Date` and `URL` fields lost their value, and NestJS errors lost their cause. The middleware moved from the module to `HttpAdapterHost.init$`, which also ends the limit of L4 and the need for `@Global()` of L3.
+- L8 (user, verbatim): "Si", to adding `debug` to `ILogger` in ddd-kit (JSisques/ddd-kit#443, merged). The peer moves to `^0.3.0` when it is on npm.

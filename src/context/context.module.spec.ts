@@ -5,6 +5,7 @@ import { Body, Controller, Get, Module, Post, type INestApplication, type Middle
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ContextModule } from './index.js';
@@ -74,6 +75,28 @@ describe.each([
     await app.close();
   });
 
+  it('should answer a body that cannot be parsed with its correlation id', async () => {
+    const response = await fetch(`${url}/api/body`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-correlation-id': 'bad-body' },
+      body: '{bad',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get('x-correlation-id')).toBe('bad-body');
+  });
+
+  it('should open the context of an application made with @nestjs/testing', async () => {
+    const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const testApp = module.createNestApplication<INestApplication>(adapter(), { logger: false });
+    await testApp.listen(0, '127.0.0.1');
+
+    const response = await fetch(`${await testApp.getUrl()}/context`, { headers: { 'x-correlation-id': 'test-1' } });
+    await testApp.close();
+
+    expect(await response.json()).toMatchObject({ context: { correlationId: 'test-1' } });
+  });
+
   const get = async (path: string, headers: Record<string, string> = {}) => {
     const response = await fetch(`${url}${path}`, { headers });
     return { response, json: (await response.json()) as { context?: unknown } };
@@ -110,8 +133,8 @@ describe.each([
     expect(await response.json()).toMatchObject({ context: { correlationId: 'post-1' } });
   });
 
-  it('should open the context on a 404', async () => {
-    const { response } = await get('/api/missing', { 'x-correlation-id': 'lost-1' });
+  it.each(['/api/missing', '/missing'])('should open the context on a 404 of %s', async (path) => {
+    const response = await fetch(`${url}${path}`, { headers: { 'x-correlation-id': 'lost-1' } });
 
     expect(response.status).toBe(404);
     expect(response.headers.get('x-correlation-id')).toBe('lost-1');
