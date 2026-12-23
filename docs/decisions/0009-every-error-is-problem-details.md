@@ -1,3 +1,12 @@
+---
+title: "ADR-0009: Every error is Problem Details, and each module declares its statuses"
+owner: JSisques
+sources:
+  - src/http/**
+verified: ece3709
+status: current
+---
+
 # ADR-0009: Every error is Problem Details, and each module declares its statuses
 
 - **Status:** Accepted

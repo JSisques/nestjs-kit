@@ -1,3 +1,13 @@
+---
+title: "ADR-0002: CQRS uses the buses of ddd-kit, not @nestjs/cqrs"
+owner: JSisques
+sources:
+  - src/cqrs/cqrs.module.ts
+  - src/cqrs/decorators.ts
+verified: ece3709
+status: current
+---
+
 # ADR-0002: CQRS uses the buses of ddd-kit, not @nestjs/cqrs
 
 - **Status:** Accepted

@@ -1,3 +1,11 @@
+---
+title: Architecture Decision Records
+owner: JSisques
+sources: []
+verified: ece3709
+status: current
+---
+
 # Architecture Decision Records
 
 Each file records one decision: what was decided, why, and what it costs.

@@ -1,3 +1,12 @@
+---
+title: "ADR-0007: Logging uses pino, without nestjs-pino"
+owner: JSisques
+sources:
+  - src/logging/**
+verified: ece3709
+status: current
+---
+
 # ADR-0007: Logging uses pino, without nestjs-pino
 
 - **Status:** Accepted

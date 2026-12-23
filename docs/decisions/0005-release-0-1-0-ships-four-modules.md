@@ -1,3 +1,12 @@
+---
+title: "ADR-0005: Release 0.1.0 ships five modules"
+owner: JSisques
+sources:
+  - src/*/index.ts
+verified: ece3709
+status: current
+---
+
 # ADR-0005: Release 0.1.0 ships five modules
 
 - **Status:** Accepted

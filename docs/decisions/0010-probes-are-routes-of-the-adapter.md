@@ -1,3 +1,12 @@
+---
+title: "ADR-0010: Probes are routes of the adapter, and their details stay in the log"
+owner: JSisques
+sources:
+  - src/health/health.module.ts
+verified: ece3709
+status: current
+---
+
 # ADR-0010: Probes are routes of the adapter, and their details stay in the log
 
 - **Status:** Accepted

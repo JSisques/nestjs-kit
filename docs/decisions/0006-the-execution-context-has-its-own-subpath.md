@@ -1,3 +1,12 @@
+---
+title: "ADR-0006: The execution context has its own subpath"
+owner: JSisques
+sources:
+  - src/context/**
+verified: ece3709
+status: current
+---
+
 # ADR-0006: The execution context has its own subpath
 
 - **Status:** Accepted

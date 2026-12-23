@@ -1,3 +1,13 @@
+---
+title: "ADR-0008: Bus observability is on by default, and handlers are singletons"
+owner: JSisques
+sources:
+  - src/cqrs/cqrs.module.ts
+  - src/shared/assert-singleton.ts
+verified: ece3709
+status: current
+---
+
 # ADR-0008: Bus observability is on by default, and handlers are singletons
 
 - **Status:** Accepted

@@ -1,3 +1,14 @@
+---
+title: Release and publish
+owner: JSisques
+sources:
+  - .github/workflows/publish.yml
+  - .github/workflows/release-please.yml
+  - release-please-config.json
+verified: ece3709
+status: current
+---
+
 # Release and publish
 
 Versioning and publishing are separate steps, as in ddd-kit: release-please creates the GitHub release, and `publish.yml` ships its tag to npm.
