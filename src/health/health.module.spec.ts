@@ -203,8 +203,11 @@ describe.each(adapters)('HealthModule on %s', (_name, adapter) => {
     warn.mockRestore();
   });
 
-  it('should serve the configured paths instead of the default ones', async () => {
-    await start(appModule({ livePath: '/alive', readyPath: '/status/ready' }));
+  it.each([
+    ['with', { livePath: '/alive', readyPath: '/status/ready' }],
+    ['without', { livePath: 'alive', readyPath: 'status/ready' }],
+  ])('should serve the configured paths %s a leading slash instead of the default ones', async (_name, paths) => {
+    await start(appModule(paths));
 
     expect((await probe('/alive')).body).toStrictEqual(up);
     expect((await probe('/status/ready')).status).toBe(200);

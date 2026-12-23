@@ -10,6 +10,9 @@ import { findProvider } from '../shared/find-provider.js';
 import { HEALTH_INDICATOR } from './health-indicator.decorator.js';
 import { OPTIONS, type IHealthOptions } from './options.js';
 
+// As in a controller, the leading slash is optional. The adapters need it: without it, Express never matches.
+const toRoute = (path: string): string => (path.startsWith('/') ? path : `/${path}`);
+
 /** Serves liveness and readiness from the health indicators of the application. Import `forRoot` once, in the root module. */
 @Module({})
 export class HealthModule implements OnModuleInit {
@@ -42,11 +45,11 @@ export class HealthModule implements OnModuleInit {
 
     // Routes of the adapter, so the prefix, versioning, guards, interceptors and pipes of the application do not apply.
     const { livePath = '/health/live', readyPath = '/health/ready' } = this.options;
-    adapter.get(livePath, (_request: unknown, response: unknown) => {
+    adapter.get(toRoute(livePath), (_request: unknown, response: unknown) => {
       const { status, body } = toLivenessResponse({ status: 'healthy', indicators: {} });
       return adapter.reply(response, body, status);
     });
-    adapter.get(readyPath, async (_request: unknown, response: unknown) => {
+    adapter.get(toRoute(readyPath), async (_request: unknown, response: unknown) => {
       const { status, body } = toReadinessResponse(await this.checkReadiness(aggregator));
       return adapter.reply(response, body, status);
     });
