@@ -1,0 +1,33 @@
+# Documentation of nestjs-kit
+
+`@jsisques/nestjs-kit` is a library of NestJS modules for the parts every application repeats, built on the contracts of `@jsisques/ddd-kit`. To use the kit, read the [README of the project](../README.md); these documents explain how it works inside and why.
+
+## Start here
+
+- [Run it locally](operations/local-setup.md): `pnpm install`, then `pnpm check`
+- [System context](architecture/c4-context.md): what surrounds the kit, and how its modules depend on each other
+- [Glossary](glossary.md): the terms that these documents use
+
+## Features
+
+| Feature | What it does | Flows |
+|---|---|---|
+| [context](features/context/README.md) | Opens the execution context of each request | [Request](features/context/flows.md) |
+| [logging](features/logging/README.md) | Binds `ILogger` and the logger of NestJS to pino | None |
+| [cqrs](features/cqrs/README.md) | Provides the buses and registers their handlers | [Startup, dispatch, publish](features/cqrs/flows.md) |
+| [http](features/http/README.md) | Answers errors with Problem Details and validates input | [Errors, validation](features/http/flows.md) |
+| [health](features/health/README.md) | Serves liveness and readiness | [Readiness, shutdown](features/health/flows.md) |
+
+## Decisions
+
+The [index of ADRs](decisions/README.md) lists every decision with its status.
+
+## Operations and security
+
+- [Release and publish](operations/release-and-publish.md): from a merged pull request to npm
+- [Error catalog](operations/errors.md): what each error means, at startup and in a request
+- [Threat model](security/threat-model.md): what the kit protects, and what it leaves to the application
+
+## Keeping this current
+
+Every document lists the code it describes (`sources`) and the commit it was last checked at (`verified`). Run `/skill:architecture-docs check` to see what changed since, and `/skill:architecture-docs update` to bring it up to date.

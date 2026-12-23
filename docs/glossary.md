@@ -1,0 +1,34 @@
+---
+title: Glossary
+owner: JSisques
+sources:
+  - src/*/index.ts
+  - src/*/tokens.ts
+  - src/logging/logger.token.ts
+verified: ece3709
+status: current
+---
+
+# Glossary
+
+| Term | Meaning | Not to be confused with | In code |
+|---|---|---|---|
+| Port | An interface of ddd-kit that the application or a kit implements | A network port | `ILogger`, `IMetrics`, `IUnitOfWork` |
+| Token | The symbol that injects a port, because an interface leaves nothing to inject by type at runtime | An authentication token | `LOGGER`, `COMMAND_BUS`, `METRICS` |
+| Subpath | An entry point of the package, one per module | A route | `package.json:exports` |
+| Execution context | Correlation id, causation id, user and tenant of what is being handled | `ExecutionContext` of NestJS, which describes the call of a handler | `currentExecutionContext()` of ddd-kit |
+| Message | A command, a query or a domain event | A message of a broker | `Command`, `Query`, `DomainEvent` of ddd-kit |
+| Correlation id | Identifies everything that one request causes | Causation id | `x-correlation-id` |
+| Causation id | The id of the message that directly caused this one; `null` for a request | Correlation id | `causationId` |
+| Command | Asks for a change; it has exactly one handler | Event | `@CommandHandler` |
+| Query | Asks for data; it has exactly one handler | Command | `@QueryHandler` |
+| Event | Says that something happened; it has any number of handlers | Command | `@EventHandler` |
+| Bus middleware | Wraps every message of a bus | A middleware of NestJS or Express, which wraps a request | `commandMiddlewares` in `ICqrsOptions` |
+| Observability | One log entry and two metrics for each `dispatch`, `ask` and `publish` | The logs that the application writes | `observability` in `ICqrsOptions` |
+| Problem Details | The error format of RFC 9457 | The error body of NestJS | `ProblemDetailsFilter` |
+| Code | Stable identifier of an exception, such as `INVALID_REQUEST` | The HTTP status, which is declared apart | `HttpErrorsModule.forFeature` |
+| Standard Schema | A common interface of validation libraries | JSON Schema | `ProblemDetailsValidationPipe` |
+| Criteria | The filters, order and page of a query | A schema | `@QueryCriteria` |
+| Health indicator | A provider that checks one dependency | A metric | `@HealthIndicator` |
+| Liveness | Whether the process answers; an orchestrator restarts what fails it | Readiness | `/health/live` |
+| Readiness | Whether the instance can take traffic; failing it does not ask for a restart | Liveness | `/health/ready` |

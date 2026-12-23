@@ -1,0 +1,56 @@
+---
+title: Error catalog
+owner: JSisques
+sources:
+  - src/cqrs/**
+  - src/http/**
+  - src/health/**
+  - src/logging/write.ts
+  - src/shared/**
+verified: ece3709
+status: current
+---
+
+# Error catalog
+
+The errors that the kit raises or answers. The codes that an application declares are its own.
+
+## The application does not start
+
+All of these are wiring mistakes: fix the code and start again.
+
+| Message | Cause | Raised in |
+|---|---|---|
+| `<class> cannot be a handler: it is request-scoped, directly or through a dependency. Handlers must be singletons.` | A handler, or something it injects, is request-scoped. Read the user and the correlation id from `currentExecutionContext()` instead | `src/shared/assert-singleton.ts` |
+| `<class> cannot be a handler: it is transient. Handlers must be singletons.` | A transient handler | `src/shared/assert-singleton.ts` |
+| `<class> cannot be a health indicator: …` | The same two causes, in an indicator | `src/shared/assert-singleton.ts` |
+| `A handler is already registered for <message>` | Two handlers for one command or query | ddd-kit, `HandlerAlreadyRegisteredException` |
+| `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
+| `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
+| `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
+| `HealthAggregator requires timeoutMs to be a number > 0` | An invalid `timeoutMs` | ddd-kit, `HealthAggregator` |
+| `UnknownElementException` of NestJS | A token in `commandMiddlewares`, `queryMiddlewares` or `eventMiddlewares` that no module provides | `src/cqrs/cqrs.module.ts:CqrsModule.get` |
+
+## A request fails
+
+With `HttpErrorsModule.forRoot`, the client gets Problem Details. "Retryable" means that the same request can succeed later.
+
+| Code | HTTP | Cause | What the client sees | Retryable |
+|---|---|---|---|---|
+| `INVALID_REQUEST` | 400 | The schema or `@QueryCriteria` rejected the input | Every issue in `errors` | No |
+| Code of an exception of ddd-kit or of the application | As declared; ddd-kit ships defaults for its own | A rule of the domain or the application failed | Its message below 500, generic from 500 on | Depends on the code |
+| The same, with no declared status | 500 | Neither `forRoot` nor `forFeature` declares its status | Generic detail, with the code | No |
+| `HANDLER_NOT_FOUND` | 500 | A command or query without a handler | Generic detail | No |
+| Name of the status, such as `NOT_FOUND` or `PAYLOAD_TOO_LARGE` | That of the exception | An `HttpException`, an unknown route or the body parser | Its message below 500, generic from 500 on | Depends on the status |
+| `INTERNAL_ERROR` | 500 | Anything else | `An unexpected error occurred.` | Unknown |
+
+To find the cause of a 500, take `x-correlation-id` from the response, which `ContextModule` adds, and search the log for the entry `Request failed` with that `correlationId`.
+
+## Entries in the log
+
+| Entry | Level | Meaning |
+|---|---|---|
+| `Request failed` | `error` | A request answered 500 or more (`src/http/problem-details.filter.ts`) |
+| `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
+| `<message> error` | `error` | A command, a query or a batch of events failed (`ObservabilityBusMiddleware` of ddd-kit) |
+| Any entry with `fields: "[unserializable fields]"` | That of the entry | Its fields could not be read (`src/logging/write.ts`) |
