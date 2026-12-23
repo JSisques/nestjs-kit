@@ -3,8 +3,8 @@ import { pino, type Level, type Logger } from 'pino';
 
 import { write } from './write.js';
 
-// A frame of a stack, which tells a stack from a context.
-const STACK = /\n\s+at .+:\d+:\d+/;
+// How V8 starts each frame of a stack, which tells a stack from a context.
+const STACK_FRAME = '\n    at ';
 
 /** The logger of NestJS: `app.useLogger(app.get(NestPinoLogger))`. */
 export class NestPinoLogger implements LoggerService {
@@ -38,7 +38,7 @@ export class NestPinoLogger implements LoggerService {
   private write(level: Level, message: unknown, params: unknown[]): void {
     const rest = [...params];
     const last = rest.at(-1);
-    const context = typeof last === 'string' && !(level === 'error' && STACK.test(last)) ? (rest.pop() as string) : undefined;
+    const context = typeof last === 'string' && !(level === 'error' && last.includes(STACK_FRAME)) ? (rest.pop() as string) : undefined;
     const stack = level === 'error' && typeof rest.at(-1) === 'string' ? (rest.pop() as string) : undefined;
     const base = { ...(context !== undefined && { context }), ...(stack !== undefined && { stack }) };
 
