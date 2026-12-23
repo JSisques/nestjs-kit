@@ -19,7 +19,8 @@ status: current
 | Library | OpenTelemetry (`sdk-metrics` and `exporter-prometheus`), as optional peers |
 | Source of the bus metrics | `ObservabilityBusMiddleware` of ddd-kit, through the `METRICS` token. The buses are not patched |
 | Endpoint | `/metrics`, a route of the HTTP adapter, as the probes (ADR-0010) |
-| Protection | A bearer token of the module. Without one the application does not start, unless it sets `allowAnonymous` |
+| Protection | A bearer token of the module. Without one there is no route, unless it sets `allowAnonymous`; without `readers` either, the application does not start |
+| Other destinations | The application passes metric readers of OpenTelemetry in `readers` |
 
 ## Context
 
@@ -31,5 +32,5 @@ Metrics name the commands of the application and say how often each one fails. A
 
 - OpenTelemetry needs Node.js `>=22.15`. The minimum of the kit does not change (ADR-0004), because the peers are optional. On an older Node.js, `vitest.config.ts` leaves the tests of `src/metrics` out and says so.
 - `exporter-prometheus` is still `0.x`: each of its minor releases may break, so the peer range accepts one, and each new one needs a release of the kit.
-- The only destination is Prometheus. The kit does not register its `MeterProvider` as the global one, so the instrumentations of OpenTelemetry do not write to `/metrics`.
+- The application installs the exporters of its other destinations. The kit does not register its `MeterProvider` as the global one, so the instrumentations of OpenTelemetry do not write to `/metrics`.
 - Each instance serves its own metrics: Prometheus has to scrape every one, not the load balancer.

@@ -458,7 +458,7 @@ A tool that fails answers a result with `isError` and the `code`, `status` and `
 
 ## `/metrics`
 
-It records metrics with [OpenTelemetry](https://opentelemetry.io) and serves them to [Prometheus](https://prometheus.io). It works on Express and Fastify. The application installs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`.
+It records metrics with [OpenTelemetry](https://opentelemetry.io), serves them to [Prometheus](https://prometheus.io) and can send them to other destinations. It works on Express and Fastify. The application installs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`.
 
 ```ts
 import { MetricsModule } from '@jsisques/nestjs-kit/metrics';
@@ -471,13 +471,14 @@ export class AppModule {}
 
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
-| `token` | required | The bearer token that Prometheus sends |
+| `token` | none | The bearer token that Prometheus sends |
 | `allowAnonymous` | `false` | Without a `token`, serves the metrics to anyone |
 | `path` | `/metrics` | Path of the endpoint |
+| `readers` | none | Metric readers of OpenTelemetry, which get every metric too ([other destinations](#other-destinations)) |
 | `http` | `true` | Records the duration of every HTTP request |
 | `process` | `true` | Records the CPU, memory and event loop of the process |
 
-Without a `token`, or with an empty one, the application does not start, unless `allowAnonymous` says that anyone may read the metrics. Any other token answers 401. Use a long random one, and give it to Prometheus:
+Without a `token`, or with an empty one, `/metrics` is not served, unless `allowAnonymous` says that anyone may read the metrics. With `readers` the application starts and the path answers the 404 of the application; without them it does not start. With a token, any other one answers 401. Use a long random one, and give it to Prometheus:
 
 ```yaml
 scrape_configs:
@@ -489,6 +490,24 @@ scrape_configs:
 ```
 
 The route belongs to the HTTP adapter, as those of [`/health`](#health): the global prefix, the versioning, and the global guards, interceptors and pipes do not apply to it.
+
+### Other destinations
+
+`readers` takes [metric readers of OpenTelemetry](https://opentelemetry.io/docs/languages/js/exporters/), which the application creates with the exporter that it wants. Every metric reaches them, next to `/metrics`. For example, with OTLP over HTTP, after installing `@opentelemetry/exporter-metrics-otlp-http`:
+
+```ts
+import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
+import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
+
+MetricsModule.forRoot({
+  token: process.env.METRICS_TOKEN,
+  readers: [new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter({ url: 'http://collector:4318/v1/metrics' }) })],
+});
+```
+
+When the application closes, what is pending is sent. A failure to send it does not break the close, which waits for the destination up to the `exportTimeoutMillis` of the reader, 30 seconds by default. For a signal such as `SIGTERM` to close the application, call `app.enableShutdownHooks()`.
+
+OpenTelemetry says nothing of a failed export by default. To see them, give it a logger with `diag.setLogger(new DiagConsoleLogger())`, both of `@opentelemetry/api`.
 
 ### What it records
 
@@ -519,7 +538,7 @@ Every HTTP request, unless `http` is `false`, with the names of the OpenTelemetr
 sum(rate(http_server_request_duration_count{http_route!~".*/(health|metrics)(/.*)?"}[5m]))
 ```
 
-The process, unless `process` is `false`, with the names of the OpenTelemetry conventions, read from Node.js on each scrape:
+The process, unless `process` is `false`, with the names of the OpenTelemetry conventions, read from Node.js on each scrape or export:
 
 | Metric | Type | Labels |
 |---|---|---|

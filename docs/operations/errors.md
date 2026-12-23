@@ -31,7 +31,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be an MCP tool: …` | The same two causes, in a tool | `src/shared/assert-singleton.ts` |
 | `McpToolRegistry: a tool named "<name>" is already registered` | Two tools share a `name` | ddd-kit, `McpToolRegistry` |
 | `McpModule: provide an IAuthenticator under AUTHENTICATOR, or set allowAnonymous to serve the tools to anyone.` | No module provides `AUTHENTICATOR` | `src/mcp/mcp-endpoint.ts` |
-| `MetricsModule: set a token, or set allowAnonymous to serve the metrics to anyone.` | `token` is missing or empty, often because its environment variable is not set | `src/metrics/metrics.module.ts` |
+| `MetricsModule: set a token or readers, or set allowAnonymous to serve the metrics to anyone.` | `token` is missing or empty, often because its environment variable is not set, and there are no `readers` | `src/metrics/metrics.module.ts` |
 | `MetricsModule: the token cannot contain whitespace.` | Often the final line break of a secret file | `src/metrics/metrics.module.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
 | `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
@@ -84,6 +84,8 @@ These come from `/mcp`, with or without `HttpErrorsModule`.
 
 ## A scrape fails
 
+With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is set: there is no route.
+
 `/metrics` answers 401 without a body, also with `HttpErrorsModule`. `WWW-Authenticate: Bearer` means that no token came; with `error="invalid_token"`, that it is not the one of `MetricsModule`. Set the same one in `authorization.credentials` of Prometheus.
 
 ## Entries in the log
@@ -93,5 +95,6 @@ These come from `/mcp`, with or without `HttpErrorsModule`.
 | `Request failed` | `error` | A request answered 500 or more (`src/http/problem-details.filter.ts`) |
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
+| `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why (`src/metrics/metrics.module.ts`) |
 | `<message> error` | `error` | A command, a query or a batch of events failed (`ObservabilityBusMiddleware` of ddd-kit) |
 | Any entry with `fields: "[unserializable fields]"` | That of the entry | Its fields could not be read (`src/logging/write.ts`) |

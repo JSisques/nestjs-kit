@@ -1,7 +1,7 @@
 import type { IMetrics, MetricTags } from '@jsisques/ddd-kit/application';
-import type { Counter, Histogram } from '@opentelemetry/api';
+import type { Counter, Histogram, Meter } from '@opentelemetry/api';
 import { PrometheusExporter, PrometheusSerializer } from '@opentelemetry/exporter-prometheus';
-import { MeterProvider } from '@opentelemetry/sdk-metrics';
+import { MeterProvider, type IMetricReader } from '@opentelemetry/sdk-metrics';
 
 /** Records in instruments of OpenTelemetry, created on first use, and writes them in the text format of Prometheus. */
 export class OpenTelemetryMetrics implements IMetrics {
@@ -9,9 +9,15 @@ export class OpenTelemetryMetrics implements IMetrics {
   private readonly exporter = new PrometheusExporter({ preventServerStart: true });
   // Without target_info and scope labels, which would say the same for every metric.
   private readonly serializer = new PrometheusSerializer(undefined, false, undefined, true, true);
-  readonly meter = new MeterProvider({ readers: [this.exporter] }).getMeter('@jsisques/nestjs-kit');
+  private readonly provider: MeterProvider;
+  readonly meter: Meter;
   private readonly counters = new Map<string, Counter>();
   private readonly histograms = new Map<string, Histogram>();
+
+  constructor(readers: IMetricReader[] = []) {
+    this.provider = new MeterProvider({ readers: [this.exporter, ...readers] });
+    this.meter = this.provider.getMeter('@jsisques/nestjs-kit');
+  }
 
   increment(name: string, tags?: MetricTags): void {
     let counter = this.counters.get(name);
@@ -23,6 +29,11 @@ export class OpenTelemetryMetrics implements IMetrics {
     let histogram = this.histograms.get(name);
     if (!histogram) this.histograms.set(name, (histogram = this.meter.createHistogram(name)));
     histogram.record(value, tags);
+  }
+
+  /** Sends what is pending to the readers and shuts them down. */
+  shutdown(): Promise<void> {
+    return this.provider.shutdown();
   }
 
   async serialize(): Promise<string> {
