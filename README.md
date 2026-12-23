@@ -5,7 +5,7 @@
 
 NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
-> **Status:** not on npm yet, and no module is implemented. The [roadmap](ROADMAP.md) lists what comes first.
+> **Status:** not on npm yet. `/context` is implemented. The [roadmap](ROADMAP.md) lists what comes first.
 
 ## Which kit does a piece belong to?
 
@@ -22,10 +22,26 @@ Each module is a subpath, so an application installs only the libraries of the m
 
 | Subpath | What it does | Release |
 |---|---|---|
+| `/context` | Opens the execution context of each request, with its correlation id | `0.1.0` |
 | `/logging` | Binds the `ILogger` port and adds the correlation id of the request to each entry | `0.1.0` |
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the `HealthAggregator` of ddd-kit | `0.1.0` |
+
+## `/context`
+
+Import `ContextModule` once, in the root module:
+
+```ts
+import { ContextModule } from '@jsisques/nestjs-kit/context';
+
+@Module({ imports: [ContextModule] })
+export class AppModule {}
+```
+
+Each request then runs inside its execution context, which `currentExecutionContext()` of `@jsisques/ddd-kit/application` returns. The correlation id is the `x-correlation-id` header, else the trace id of `traceparent`, else a new one, and the response carries it in `x-correlation-id`.
+
+With a global prefix, a path outside the prefix that matches no route gets no context.
 
 ## Requirements
 
