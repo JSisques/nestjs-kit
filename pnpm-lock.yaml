@@ -186,8 +186,8 @@ importers:
   .:
     devDependencies:
       '@jsisques/ddd-kit':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.3.0
+        version: 0.3.0
       '@jsisques/eslint-config':
         specifier: ^0.4.0
         version: 0.4.0(eslint@10.17.0)(typescript@6.0.3)
@@ -341,8 +341,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@jsisques/ddd-kit@0.2.0':
-    resolution: {integrity: sha512-F4ga4Z9zfZTWfKnc9sEPqBFDACYq7SseE+pW7zpGmKG7z4Qfb+jnxkf7pmPsDxRLWCTvkD0ETY9vj3WBZZ87mA==}
+  '@jsisques/ddd-kit@0.3.0':
+    resolution: {integrity: sha512-sJuUVJqdb6+o/FehjjcN7uIuQGGrMoakKeLsZCJlzLdaEnRxTw+yJ638Jgbq4NIgwzSkjWIyEx3ogwVZQ8NpFg==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
     peerDependencies:
       '@modelcontextprotocol/sdk': ^1.32.3
@@ -1823,7 +1823,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@jsisques/ddd-kit@0.2.0':
+  '@jsisques/ddd-kit@0.3.0':
     dependencies:
       uuid: 14.0.3
 

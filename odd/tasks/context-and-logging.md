@@ -45,4 +45,4 @@ Docs in both: README (module table, short usage section, status line), ROADMAP o
 - L5 (T2): RED, `pnpm vitest run src/logging` without the module (suite failed to import), then 1 of 15 failing (a stack without a context was read as the context). GREEN, 15 of 15.
 - L6 (T2): pino throws on a getter that throws, so the entry is then written with `fields: "[unserializable fields]"`, as the console logger of ddd-kit does.
 - L7: the review approved the two commits, with advisories. Reproduced and fixed, RED first: a body that Express cannot parse had no context, `rawHeaders` was written in clear, `Date` and `URL` fields lost their value, and NestJS errors lost their cause. The middleware moved from the module to `HttpAdapterHost.init$`, which also ends the limit of L4 and the need for `@Global()` of L3.
-- L8 (user, verbatim): "Si", to adding `debug` to `ILogger` in ddd-kit (JSisques/ddd-kit#443, merged). The peer moves to `^0.3.0` when it is on npm.
+- L8 (user, verbatim): "Si", to adding `debug` to `ILogger` in ddd-kit (JSisques/ddd-kit#443). It is on npm in `0.3.0`, and the peer is now `^0.3.0`.

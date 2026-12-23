@@ -85,6 +85,14 @@ describe('LoggingModule', () => {
     expect(entries.map((entry) => [entry['msg'], entry['level']])).toStrictEqual([['i', 30], ['w', 40], ['e', 50]]);
   });
 
+  it('should write a debug entry when the level allows it', async () => {
+    const { logger } = await open({ level: 'debug' });
+
+    logger.log('debug', 'cache miss', { key: 'plant-1' });
+
+    expect(byMessage('cache miss')).toMatchObject({ level: 20, key: 'plant-1' });
+  });
+
   it('should write an Error of a top-level field with its type, message and stack', async () => {
     const { logger } = await open();
     const error = new TypeError('boom');
