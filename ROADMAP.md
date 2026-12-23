@@ -6,14 +6,14 @@ When a piece is planned, add it to a release with its issue. When its release is
 
 ## Release 0.1.0
 
-Decided by [ADR-0005](docs/decisions/0005-release-0-1-0-ships-four-modules.md). Built in this order; `/context`, `/logging` and `/cqrs` are implemented and wait for the release:
+Decided by [ADR-0005](docs/decisions/0005-release-0-1-0-ships-four-modules.md). Built in this order; `/context`, `/logging`, `/cqrs` and `/http` are implemented and wait for the release:
 
 | Order | Module | Issue |
 |---|---|---|
 | 1 | `/context`: execution context of each request | [#1](https://github.com/JSisques/nestjs-kit/issues/1) |
 | 2 | `/logging`: logger | [#1](https://github.com/JSisques/nestjs-kit/issues/1) |
 | 3 | `/cqrs`: buses, handler discovery and middlewares | [#2](https://github.com/JSisques/nestjs-kit/issues/2) |
-| 4 | `/http`: Problem Details filter and Standard Schema pipe | [#3](https://github.com/JSisques/nestjs-kit/issues/3) |
+| 4 | `/http`: Problem Details filter, Standard Schema pipe and `Criteria` of the query string | [#3](https://github.com/JSisques/nestjs-kit/issues/3) |
 | 5 | `/health`: liveness and readiness | [#4](https://github.com/JSisques/nestjs-kit/issues/4) |
 
 ## Later

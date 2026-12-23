@@ -5,7 +5,7 @@
 
 NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
-> **Status:** not on npm yet. `/context`, `/logging` and `/cqrs` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
+> **Status:** not on npm yet. `/context`, `/logging`, `/cqrs` and `/http` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
 
 ## Which kit does a piece belong to?
 
@@ -120,6 +120,56 @@ The handlers are registered when the application starts and can be used from `on
 | `eventMiddlewares` | none | The same for every `publish`, around the whole batch |
 
 Observability is the outermost middleware. It writes one `info` entry per message, or `error` for any failure, with the message name, correlation id, outcome and duration, and never the content of the message. It writes through the `ILogger` under `LOGGER`, which `LoggingModule` provides; an application with its own logger provides that token, also exported by `/cqrs`. Without one it uses the `ConsoleLogger` of ddd-kit, so pino is not needed. To record metrics, provide an `IMetrics` under `METRICS`; without it none are recorded.
+
+## `/http`
+
+It answers every failed request with [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) (`application/problem+json`), validates input and reads a `Criteria` from the query string. It works on Express and Fastify.
+
+```ts
+import { HttpErrorsModule } from '@jsisques/nestjs-kit/http';
+
+@Module({ imports: [ContextModule, HttpErrorsModule.forRoot(), OrdersModule] })
+export class AppModule {}
+
+@Module({ imports: [HttpErrorsModule.forFeature({ ORDER_NOT_FOUND: 404 })] })
+export class OrdersModule {}
+```
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `statuses` | those of ddd-kit | HTTP status of each exception code |
+| `typeFor` | none | Builds the `type` URI from the code; without it, `type` is `about:blank` |
+
+`forFeature` takes the statuses of a feature module. `forRoot` and `forFeature` may override a status that ddd-kit ships; two declarations that give one code different statuses stop the start.
+
+| What was thrown | Status | `code` | `detail` |
+|---|---|---|---|
+| Domain or application exception | Declared for its code, else 500 | Its code | Its message |
+| `HttpException`, route not found | Its own | Name of the status, such as `NOT_FOUND` | Its message; a list of messages goes in `errors` |
+| Malformed JSON, body too large | 400, 413 | Name of the status | Message of the parser |
+| Anything else | 500 | `INTERNAL_ERROR` | Generic |
+
+From 500 on, the `detail` is generic and there are no `errors`, and the error is logged once with its `code`, `status`, method and path, through the `ILogger` under `LOGGER` (also exported by `/http`) or else the `ConsoleLogger` of ddd-kit, so pino is not needed. `instance` is the path of the request without its query string.
+
+### Validation
+
+Give the decorator a [Standard Schema](https://standardschema.dev), and the handler gets its output:
+
+```ts
+@Post()
+create(@Body({ schema: CreateOrderSchema }) body: CreateOrder) {}
+```
+
+A rejected request answers 400 with `code` `INVALID_REQUEST` and every issue in `errors`: a JSON `pointer` for the body, the `parameter` name for the query and the path parameters. `forRoot` applies `ProblemDetailsValidationPipe` to the whole application.
+
+### Filters and pagination
+
+`@QueryCriteria` gives the handler the `Criteria` that `parseCriteria` of ddd-kit reads from the query string (`filter[name][eq]=fern&sort=-name&page=2&pageSize=10`):
+
+```ts
+@Get()
+list(@QueryCriteria({ fields: new FilterFieldRegistry({ name: ['eq'] }), maxPageSize: 100 }) criteria: Criteria) {}
+```
 
 ## Requirements
 

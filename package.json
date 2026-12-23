@@ -45,6 +45,10 @@
       "types": "./dist/cqrs/index.d.ts",
       "default": "./dist/cqrs/index.js"
     },
+    "./http": {
+      "types": "./dist/http/index.d.ts",
+      "default": "./dist/http/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
