@@ -32,7 +32,7 @@ Decided by the parent; public names are fixed.
 ## Tasks
 
 - [x] T1 (S2, S3, S5, S7) `/context` with tests and docs, ADR-0006 (the context has its own subpath). Worker. Commit `feat(context): ...`
-- [ ] T2 (S1, S2, S4, S5, S6, S8) `/logging` with tests and docs, ADR-0007 (pino without nestjs-pino). Worker. Commit `feat(logging): ...`
+- [x] T2 (S1, S2, S4, S5, S6, S8) `/logging` with tests and docs, ADR-0007 (pino without nestjs-pino). Worker. Commit `feat(logging): ...`
 
 Docs in both: README (module table, short usage section, status line), ROADMAP order and table, ADR-0005 (five subpaths), the ADR index, and the `feature_request.yml` module list.
 
@@ -42,3 +42,5 @@ Docs in both: README (module table, short usage section, status line), ROADMAP o
 - L2 (user, verbatim): "Si", to the proposal quoted in S7 and S8, which said it adds a fifth subpath to 0.1.0.
 - L3 (T1): RED, `pnpm vitest run src/context` without the module (suite failed to import), then 2 of 12 failing until the module was made `@Global()` so it runs before the middleware of the root module. GREEN, 14 of 14 on Express and Fastify.
 - L4 (T1): with a global prefix, Nest mounts module middleware under the prefix only, so a path outside it that matches no route gets no context. Routes excluded from the prefix do. Documented in the README.
+- L5 (T2): RED, `pnpm vitest run src/logging` without the module (suite failed to import), then 1 of 15 failing (a stack without a context was read as the context). GREEN, 15 of 15.
+- L6 (T2): pino throws on a getter that throws, so the entry is then written with `fields: "[unserializable fields]"`, as the console logger of ddd-kit does.

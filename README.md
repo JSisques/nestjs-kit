@@ -5,7 +5,7 @@
 
 NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
-> **Status:** not on npm yet. `/context` is implemented. The [roadmap](ROADMAP.md) lists what comes first.
+> **Status:** not on npm yet. `/context` and `/logging` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
 
 ## Which kit does a piece belong to?
 
@@ -42,6 +42,40 @@ export class AppModule {}
 Each request then runs inside its execution context, which `currentExecutionContext()` of `@jsisques/ddd-kit/application` returns. The correlation id is the `x-correlation-id` header, else the trace id of `traceparent`, else a new one, and the response carries it in `x-correlation-id`.
 
 With a global prefix, a path outside the prefix that matches no route gets no context.
+
+## `/logging`
+
+It writes through [pino](https://getpino.io), which the application installs (`pino@^10`).
+
+```ts
+import { LoggingModule } from '@jsisques/nestjs-kit/logging';
+
+@Module({ imports: [ContextModule, LoggingModule.forRoot({ level: 'debug' })] })
+export class AppModule {}
+```
+
+`forRootAsync({ imports, inject, useFactory })` takes the options from a factory. The module is global and provides the `ILogger` of ddd-kit under the `LOGGER` token:
+
+```ts
+constructor(@Inject(LOGGER) private readonly logger: ILogger) {}
+```
+
+To send the logs of NestJS through the same logger:
+
+```ts
+const app = await NestFactory.create(AppModule, { bufferLogs: true });
+app.useLogger(app.get(NestPinoLogger));
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `level` | `info` | Lowest level written |
+| `redact` | none | [Paths](https://getpino.io/#/docs/redaction) hidden besides the default ones |
+| `destination` | standard output | A pino destination stream |
+
+Entries written while a request or a message is handled carry its `correlationId`; for requests, import `ContextModule`.
+
+The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. Only there, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
 
 ## Requirements
 
