@@ -28,6 +28,13 @@ it('should not load pino from /cqrs', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
+it('should not load pino from /http', () => {
+  const packages = packagesImportedBy([new URL('http/index.ts', src)]);
+
+  expect(packages).toContain('@jsisques/ddd-kit/transport');
+  expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
+});
+
 it('should import no @nestjs/cqrs anywhere', () => {
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
     .filter((path) => path.endsWith('.ts'))

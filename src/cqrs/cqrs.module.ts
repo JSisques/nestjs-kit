@@ -10,9 +10,9 @@ import {
 } from '@jsisques/ddd-kit/infrastructure';
 import { Inject, Module, type DynamicModule, type InjectionToken, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
-import { UnknownElementException } from '@nestjs/core/errors/exceptions/unknown-element.exception.js';
 
 import { LOGGER } from '../logging/logger.token.js';
+import { findProvider } from '../shared/find-provider.js';
 import type { ICqrsOptions } from './cqrs-options.js';
 import { COMMAND_HANDLED, EVENTS_HANDLED, QUERY_HANDLED } from './decorators.js';
 import { COMMAND_BUS, EVENT_BUS, METRICS, QUERY_BUS } from './tokens.js';
@@ -69,8 +69,8 @@ export class CqrsModule implements OnModuleInit {
     // Added first, which makes it the outermost.
     if (observability) {
       const middleware = new ObservabilityBusMiddleware(
-        this.find<ILogger>(LOGGER) ?? new ConsoleLogger(),
-        this.find<IMetrics>(METRICS) ?? NO_METRICS,
+        findProvider<ILogger>(this.moduleRef, LOGGER) ?? new ConsoleLogger(),
+        findProvider<IMetrics>(this.moduleRef, METRICS) ?? NO_METRICS,
         new SystemClock(),
       );
       this.commands.use(middleware);
@@ -86,15 +86,6 @@ export class CqrsModule implements OnModuleInit {
   // From any module of the application, not only from the global ones.
   private get<T>(token: InjectionToken): T {
     return this.moduleRef.get<T, T>(token as string | symbol, { strict: false });
-  }
-
-  private find<T>(token: symbol): T | undefined {
-    try {
-      return this.get<T>(token);
-    } catch (error) {
-      if (error instanceof UnknownElementException) return undefined;
-      throw error;
-    }
   }
 
   private registerHandlers(): void {

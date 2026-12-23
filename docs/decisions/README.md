@@ -12,3 +12,4 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0006](0006-the-execution-context-has-its-own-subpath.md) | The execution context has its own subpath | Accepted |
 | [0007](0007-logging-uses-pino-without-nestjs-pino.md) | Logging uses pino, without nestjs-pino | Accepted |
 | [0008](0008-bus-observability-is-on-by-default-and-handlers-are-singletons.md) | Bus observability is on by default, and handlers are singletons | Accepted |
+| [0009](0009-every-error-is-problem-details.md) | Every error is Problem Details, and each module declares its statuses | Accepted |
