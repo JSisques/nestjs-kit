@@ -1,0 +1,64 @@
+{
+  "name": "@jsisques/nestjs-kit",
+  "version": "0.0.0",
+  "description": "NestJS modules for the recurring parts of an application, built on @jsisques/ddd-kit.",
+  "license": "MIT",
+  "author": "Javier Plaza Sisqués",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JSisques/nestjs-kit.git"
+  },
+  "homepage": "https://github.com/JSisques/nestjs-kit#readme",
+  "bugs": "https://github.com/JSisques/nestjs-kit/issues",
+  "keywords": [
+    "nestjs",
+    "ddd",
+    "cqrs",
+    "typescript",
+    "logging",
+    "health-check",
+    "problem-details"
+  ],
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "@jsisques/ddd-kit": "^0.2.0",
+    "@nestjs/common": "^12.0.0",
+    "@nestjs/core": "^12.0.0"
+  },
+  "devDependencies": {
+    "@jsisques/ddd-kit": "^0.2.0",
+    "@jsisques/eslint-config": "^0.4.0",
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/testing": "^12.7.6",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

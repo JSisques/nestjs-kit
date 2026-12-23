@@ -1,0 +1,21 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "schedule": ["before 6am on monday"],
+  "prHourlyLimit": 2,
+  "prConcurrentLimit": 3,
+  "platformAutomerge": true,
+  "automerge": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"],
+    "automerge": true
+  },
+  "packageRules": [
+    {
+      "description": "Keep Renovate out of release-please state: never touch release manifest or changelogs",
+      "matchFileNames": [".release-please-manifest.json", "CHANGELOG.md", "**/CHANGELOG.md"],
+      "enabled": false
+    }
+  ]
+}
