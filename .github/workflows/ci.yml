@@ -61,7 +61,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # The lower bounds of the peer ranges in package.json. Keep them in step.
-      - run: pnpm add -D @nestjs/common@12.7.0 @nestjs/core@12.7.0 @nestjs/testing@12.7.0 @nestjs/platform-express@12.7.0 @nestjs/platform-fastify@12.7.0
+      - run: pnpm add -D @nestjs/common@12.7.0 @nestjs/core@12.7.0 @nestjs/testing@12.7.0 @nestjs/platform-express@12.7.0 @nestjs/platform-fastify@12.7.0 @mikro-orm/core@7.2.6 @mikro-orm/postgresql@7.2.6
 
       - run: pnpm check
 

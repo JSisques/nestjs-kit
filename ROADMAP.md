@@ -4,14 +4,19 @@ What is pending in the kit. The decisions behind it are in the [ADRs](docs/decis
 
 When a piece is planned, add it to a release with its issue. When its release is on npm, remove it from here.
 
+## 0.2.0
+
+| Module | What it would connect | Issue |
+|---|---|---|
+| `/mikro-orm` | Repositories, `Criteria`, `IUnitOfWork`, `IOutbox` and `IInbox` to MikroORM 7 on PostgreSQL. The unit of work is done | [#19](https://github.com/JSisques/nestjs-kit/issues/19) |
+
 ## Later
 
-Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-labs/nestjs-kit), which this kit replaces. MikroORM is new. None is scheduled, and each one needs its own decisions first.
+Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-labs/nestjs-kit), which this kit replaces. None is scheduled, and each one needs its own decisions first.
 
 | Module | What it would connect | Issue |
 |---|---|---|
 | `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox` | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
-| `/mikro-orm` | The same ports to MikroORM, for the applications that use it | [#19](https://github.com/JSisques/nestjs-kit/issues/19) |
 | `/metrics` | `IMetrics` to Prometheus, with a `/metrics` endpoint | [#6](https://github.com/JSisques/nestjs-kit/issues/6) |
 | `/graphql` | The `graphql` subpath of ddd-kit to `@nestjs/graphql` | [#7](https://github.com/JSisques/nestjs-kit/issues/7) |
 | `/auth` | `IAuthenticator` and `IAuthorizer` to guards | [#8](https://github.com/JSisques/nestjs-kit/issues/8) |

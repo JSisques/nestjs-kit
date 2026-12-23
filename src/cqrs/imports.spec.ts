@@ -49,3 +49,19 @@ it('should not load pino from /health', () => {
   expect(packages).toContain('@jsisques/ddd-kit/transport');
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
+
+it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts'])(
+  'should not load MikroORM from %s',
+  (entry) => {
+    const packages = packagesImportedBy([new URL(entry, src)]);
+
+    expect(packages.filter((name) => name.startsWith('@mikro-orm'))).toStrictEqual([]);
+  },
+);
+
+it('should load neither pino nor @mikro-orm/nestjs from /mikro-orm', () => {
+  const packages = packagesImportedBy([new URL('mikro-orm/index.ts', src)]);
+
+  expect(packages).toContain('@mikro-orm/core');
+  expect(packages.filter((name) => name.startsWith('pino') || name === '@mikro-orm/nestjs')).toStrictEqual([]);
+});
