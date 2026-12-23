@@ -1,3 +1,14 @@
+---
+title: "ADR-0004: The kit supports NestJS 12 only"
+owner: JSisques
+sources:
+  - package.json
+  - .github/workflows/ci.yml
+  - tests/toolchain/**
+verified: ece3709
+status: current
+---
+
 # ADR-0004: The kit supports NestJS 12 only
 
 - **Status:** Accepted

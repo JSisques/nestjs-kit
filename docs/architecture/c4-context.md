@@ -1,0 +1,71 @@
+---
+title: System context (C4 level 1)
+owner: JSisques
+sources:
+  - package.json
+  - src/*/index.ts
+  - src/cqrs/imports.spec.ts
+verified: ece3709
+status: current
+---
+
+# System context
+
+`@jsisques/nestjs-kit` is a library. It has no process, database or deployment of its own: it runs inside each NestJS application that installs it. It connects the contracts of `@jsisques/ddd-kit` to NestJS ([ADR-0001](../decisions/0001-the-kit-connects-ddd-kit-to-nestjs.md)).
+
+```mermaid
+flowchart LR
+    client(["Client of the application"])
+    orchestrator(["Orchestrator"])
+    subgraph process["Process of the application"]
+        app["NestJS application"]
+        kit["<b>nestjs-kit</b><br/>NestJS modules"]
+        ddd["ddd-kit<br/>Contracts and framework-free logic"]
+        nest["NestJS 12<br/>on Express or Fastify"]
+        pino["pino<br/>(optional)"]
+    end
+    npm["npm registry"]
+    client -->|"Sends HTTP requests to"| app
+    orchestrator -->|"Probes liveness and readiness of"| app
+    app -->|"Imports the modules of"| kit
+    kit -->|"Implements and wires the ports of"| ddd
+    kit -->|"Extends"| nest
+    kit -->|"Writes logs with"| pino
+    npm -->|"Delivers the package to"| app
+```
+
+| Actor or system | Role | Integration |
+|---|---|---|
+| Application | Imports one subpath per module, configures it and provides handlers, indicators and schemas | ESM imports, dependency injection |
+| `@jsisques/ddd-kit` | Owns the ports, the buses, the execution context and the Problem Details format | Required peer |
+| `@nestjs/common`, `@nestjs/core` | The framework | Required peers |
+| `pino` | Writes the entries of `/logging` | Optional peer |
+| npm registry | Distributes the package; see [release and publish](../operations/release-and-publish.md) | Trusted publishing (OIDC) |
+
+The version ranges are in `package.json:peerDependencies`. The application and the kit must share a single copy of ddd-kit, because two copies break `instanceof` and the context store ([ADR-0003](../decisions/0003-one-package-with-a-subpath-per-module.md)).
+
+## Inside the package
+
+There are no deployables to draw as C4 containers, so this is the next level down: each module is a subpath and a folder of `src/`.
+
+```mermaid
+flowchart TB
+    context["/context"]
+    logging["/logging"]
+    cqrs["/cqrs"]
+    http["/http"]
+    health["/health"]
+    token["LOGGER token<br/>src/logging/logger.token.ts"]
+    shared["src/shared<br/>(internal)"]
+    logging --> token
+    cqrs --> token
+    http --> token
+    health --> token
+    cqrs --> shared
+    http --> shared
+    health --> shared
+```
+
+The arrows are the only imports between folders. `/context` imports no other module: it meets the rest through ddd-kit.
+
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http` and `/health` do not load pino, which is optional. The root entry point, `src/index.ts`, exports nothing.

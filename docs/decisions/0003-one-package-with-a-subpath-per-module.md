@@ -1,3 +1,13 @@
+---
+title: "ADR-0003: One package with a subpath per module"
+owner: JSisques
+sources:
+  - package.json
+  - src/index.ts
+verified: ece3709
+status: current
+---
+
 # ADR-0003: One package with a subpath per module
 
 - **Status:** Accepted

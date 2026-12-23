@@ -1,3 +1,15 @@
+---
+title: Local setup
+owner: JSisques
+sources:
+  - package.json
+  - tsconfig.json
+  - vitest.config.ts
+  - .github/workflows/ci.yml
+verified: ece3709
+status: current
+---
+
 # Local setup
 
 ## Prerequisites

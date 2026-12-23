@@ -1,0 +1,74 @@
+---
+title: Threat model (STRIDE)
+owner: JSisques
+sources:
+  - src/context/**
+  - src/logging/**
+  - src/http/**
+  - src/health/**
+  - .github/workflows/publish.yml
+  - .github/workflows/release-please.yml
+  - renovate.json
+verified: ece3709
+status: current
+---
+
+# Threat model
+
+The kit runs inside an application, so it covers only what its own modules receive and reveal. It does not authenticate or authorize: `/auth` is on the [roadmap](../../ROADMAP.md), and until then the application does both.
+
+```mermaid
+flowchart LR
+    client(["Client"])
+    subgraph app["Application with the kit"]
+        modules["/context, /http, /health"]
+        logging["/logging"]
+    end
+    readers(["Readers of the log"])
+    ci["GitHub Actions"]
+    npm["npm registry"]
+    client -->|"1. Headers, input and probes"| modules
+    modules -->|"Errors and correlation id"| logging
+    logging -->|"2. Log entries"| readers
+    ci -->|"3. Publishes the package to"| npm
+    npm -->|"Installed by"| app
+```
+
+## 1. Client → application
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A client sends a header to act as another user | The context takes no user or tenant from headers; both are `null` (`executionContextFromHeaders` of ddd-kit) | The kit has no supported way to set them after authentication ([#21](https://github.com/JSisques/nestjs-kit/issues/21)) |
+| Tampering | A client puts line breaks in `x-correlation-id` to forge log entries | Only 1 to 128 safe ASCII characters are accepted | None |
+| Repudiation | A client reuses the correlation id of someone else to blur a trace | None: the client can choose the id | Never use it as proof of identity or as a unique key |
+| Information disclosure | An error reveals a query or a host | From 500 on the `detail` is generic and `errors` is left out (`toProblemDetails`) | Below 500 the message of the exception is sent as it is: write those messages for the client |
+| Information disclosure | A probe reveals hosts | Readiness sends only the name and status of each indicator (`HealthModule.checkReadiness`) | The names are public: do not put hosts in `name` |
+| Denial of service | Repeated `GET /health/ready` runs every indicator each time | `timeoutMs` limits the wait | No cache or rate limit, a timed-out check is not cancelled, and global guards do not apply. Keep the route off the public network ([#22](https://github.com/JSisques/nestjs-kit/issues/22)) |
+| Denial of service | A client asks for a huge page | `maxPageSize` of `@QueryCriteria` | It is optional, and without it there is no limit: always set it |
+| Elevation of privilege | A client filters by a private field | `parseCriteria` rejects any field or operator outside the `FilterFieldRegistry` | None |
+
+## 2. Application → log
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Information disclosure | Credentials in a logged request | `authorization`, `cookie`, `set-cookie` and `rawHeaders` are redacted (`createPino`), and whole requests are summarized (`summarizeHttp`) | Other credential headers, such as `x-api-key`, are not: add them to `redact` |
+| Information disclosure | A token in the query string | `ProblemDetailsFilter` logs the path without it | A request that the application logs itself keeps its `url`, `query` and `params`, with the address of the client ([#23](https://github.com/JSisques/nestjs-kit/issues/23)) |
+| Information disclosure | Personal data in a message | Observability never writes the content of a message | Exceptions are logged whole, with their own fields |
+| Information disclosure | A password in the error of an indicator | It goes to the log, never to the client | The log holds it: restrict who can read the log |
+| Repudiation | An entry is lost | None: `write` drops it when the destination fails, on purpose | Do not use this logger as an audit trail |
+
+## 3. Repository → npm
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A stolen npm token publishes a version | `publish.yml` uses OIDC and holds no npm token | None |
+| Tampering | A compromised action or tool changes the package | `pnpm install --frozen-lockfile` and `pnpm check` run before publishing | Actions are pinned by tag, not by commit, and `publish.yml` installs `npm@latest` |
+| Tampering | A malicious update of a dependency is merged | CI runs on each pull request | `renovate.json` merges updates on its own when the checks pass |
+| Elevation of privilege | The release token is misused | The [setup](../operations/release-and-publish.md) asks for a fine-grained token for this repository only | Its real scope is in the settings of GitHub and was not checked |
+
+## Open questions
+
+For JSisques:
+
+- Should GitHub Actions be pinned by commit, and `npm` to a version, in `publish.yml`? That job can publish to npm.
+- Is automatic merging of major updates intended? `renovate.json` sets no limit on the type of update.
