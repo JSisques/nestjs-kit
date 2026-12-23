@@ -315,7 +315,7 @@ import { InboxMessageEntity, OutboxMessageEntity } from '@jsisques/nestjs-kit/mi
 MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities: [...entities, OutboxMessageEntity, InboxMessageEntity] });
 ```
 
-An application that uses neither registers neither. Both use the schema that MikroORM is configured with.
+An application that uses neither registers neither. Both use the schema that MikroORM is configured with, or else the `search_path` of the connection.
 
 Append inside the command, after you save the aggregate:
 
@@ -337,9 +337,9 @@ export class PlaceOrderHandler implements ICommandHandler<PlaceOrder> {
 }
 ```
 
-The event is committed or discarded with the data. Outside a `run`, `append` throws `UnitOfWorkNotActiveException`. Domain event handlers run after the commit, so they cannot append.
+The event is committed or discarded with the data. Outside a `run`, `append` throws `UnitOfWorkNotActiveException`. Domain event handlers run after the commit, so append in the command and not in them.
 
-Entries are delivered in the order in which they were appended, not committed. `save` locks the row of the aggregate, so appending after it keeps the order within one aggregate.
+Entries are delivered in the order in which they were appended, not committed. `save` locks the row of the aggregate, so appending after it keeps the order within one aggregate, as long as one relay runs at a time: parallel ones may deliver two events of an aggregate in any order.
 
 The kit does not send anything. Run the `OutboxRelay` of ddd-kit with your own publisher and dead letter queue, and call `relay()` when you want to deliver:
 
@@ -347,6 +347,8 @@ The kit does not send anything. Run the `OutboxRelay` of ddd-kit with your own p
 const relay = new OutboxRelay(outbox, publisher, deadLetterQueue);
 await relay.relay();
 ```
+
+Call it outside a command and a `run`: if that run failed, the entries already sent would stay pending.
 
 Delivery is at least once. Parallel relays never claim the same entry at the same time. A sent or discarded entry is deleted.
 
@@ -362,7 +364,7 @@ await unitOfWork.run(async () => {
 });
 ```
 
-A duplicate waits for the first run to end. If that run fails or the process dies, the claim is discarded with the data. This covers what the handler writes in the transaction. It does not cover other effects, such as an HTTP call.
+A duplicate waits for the first run to end. If that run fails or the process dies, the claim is discarded with the data. This covers what the handler writes in the transaction. It does not cover other effects, such as an HTTP call. Let the errors of the handler leave the `run`: if you catch one, as `MessageConsumerPipeline` does when it moves a message to the dead letter queue, what the handler wrote before it is committed.
 
 `DuplicateDropEventBusMiddleware` of ddd-kit does the same steps: call its `handle` inside the `run`. When a database error aborts the transaction, its release fails too and goes to `onReleaseError`. The rollback frees the message anyway.
 
@@ -378,7 +380,7 @@ MikroOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
 
 Events and inbox values are stored as JSON, so use only what JSON can hold. `occurredAt` comes back as a `Date`. A date inside a payload comes back as a string.
 
-The kit never deletes processed inbox rows. The table grows with every message id.
+The kit never deletes processed inbox rows, so the table grows with every message. Delete the old ones by `processed_at`, once their messages cannot arrive again.
 
 ## Requirements
 

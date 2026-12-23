@@ -41,9 +41,9 @@ let container: StartedPostgreSqlContainer;
 let observer: MikroORM;
 const apps: { close(): Promise<void> }[] = [];
 
-const options = (schema?: string) => ({
+const options = (schema?: string, clientUrl = container.getConnectionUri()) => ({
   driver: PostgreSqlDriver,
-  clientUrl: container.getConnectionUri(),
+  clientUrl,
   entities: [Item, OutboxMessageEntity, InboxMessageEntity],
   ...(schema === undefined ? {} : { schema }),
 });
@@ -69,9 +69,9 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
-const start = async (module?: IMikroOrmPersistenceOptions, schema?: string) => {
+const start = async (module?: IMikroOrmPersistenceOptions, schema?: string, clientUrl?: string) => {
   const app = await Test.createTestingModule({
-    imports: [MikroOrmModule.forRoot(options(schema)), MikroOrmPersistenceModule.forRoot(module)],
+    imports: [MikroOrmModule.forRoot(options(schema, clientUrl)), MikroOrmPersistenceModule.forRoot(module)],
   }).compile();
   apps.push(app);
   await app.init();
@@ -164,6 +164,23 @@ describe('MikroOrmOutbox', () => {
     expect(await outbox.readPending()).toStrictEqual([]);
   });
 
+  it('should drop only the entries of a nested run that fails and that the work catches', async () => {
+    const { outbox, unitOfWork } = await start();
+
+    await unitOfWork.run(async () => {
+      await outbox.append(event(1));
+      await unitOfWork
+        .run(async () => {
+          await outbox.append(event(2));
+          throw new Error('failed');
+        })
+        .catch(() => {});
+      await outbox.append(event(3));
+    });
+
+    expect(numbers(await outbox.readPending())).toStrictEqual([1, 3]);
+  });
+
   it('should reject an append outside a run, and store nothing', async () => {
     const { outbox } = await start();
 
@@ -220,6 +237,41 @@ describe('MikroOrmOutbox', () => {
 
     for (const batch of batches) expect(numbers(batch)).toStrictEqual([...numbers(batch)].sort((a, b) => a - b));
     expect(batches.flatMap(numbers).sort((a, b) => a - b)).toStrictEqual(range(0, 60));
+  });
+
+  it('should skip the entries that another transaction is claiming, without waiting for it', async () => {
+    const { outbox, unitOfWork, append } = await start();
+    await append(...events(3));
+    let end = (): void => {};
+    let running: Promise<void> | undefined;
+
+    await new Promise<void>((claimed) => {
+      running = unitOfWork.run(async () => {
+        await outbox.claimPending({ ...claim, limit: 2 });
+        claimed();
+        await new Promise<void>((resolve) => {
+          end = resolve;
+        });
+      });
+    });
+
+    expect(numbers(await outbox.claimPending({ ...claim, claimant: 'b' }))).toStrictEqual([2]);
+    end();
+    await running;
+  }, 5_000);
+
+  it('should count the lease from the claim, not from the start of the transaction', async () => {
+    const { outbox, unitOfWork, append } = await start();
+    await append(event(1));
+
+    await unitOfWork.run(async () => {
+      await outbox.readPending();
+      await sleep(300);
+      await outbox.claimPending({ ...claim, leaseMs: 200 });
+      expect(await outbox.claimPending({ ...claim, claimant: 'b' })).toStrictEqual([]);
+      await sleep(250);
+      expect(numbers(await outbox.claimPending({ ...claim, claimant: 'b' }))).toStrictEqual([1]);
+    });
   });
 
   it('should remove an entry that was sent or discarded, and ignore an unknown id', async () => {
@@ -350,6 +402,27 @@ describe('MikroOrmInbox', () => {
     await inbox.release('m-1', first);
 
     expect(await inbox.claim('m-1')).toStrictEqual({ status: 'in-progress' });
+  });
+
+  it('should not let a duplicate extend a live claim', async () => {
+    const { inbox } = await start({ inboxLeaseMs: 400 });
+    await claimOf(inbox, 'm-1');
+    await sleep(250);
+    expect(await inbox.claim('m-1')).toStrictEqual({ status: 'in-progress' });
+    await sleep(250);
+
+    expect(await inbox.claim('m-1')).toMatchObject({ status: 'claimed' });
+  });
+
+  it('should keep the time at which a message was processed', async () => {
+    const { inbox } = await start();
+    const token = await claimOf(inbox, 'm-1');
+    const processedAt = async () => (await observer.em.fork().findOneOrFail(InboxMessageEntity, 'm-1')).processedAt;
+    expect(await processedAt()).toBeNull();
+
+    await inbox.complete('m-1', token);
+
+    expect(Math.abs(new Date((await processedAt()) ?? 0).getTime() - Date.now())).toBeLessThan(5_000);
   });
 
   it('should complete late when nobody took the claim, and never expire a processed message', async () => {
@@ -488,5 +561,26 @@ describe('in a schema of its own', () => {
     } finally {
       await tenant.close(true);
     }
+  });
+});
+
+describe('with a search_path of its own', () => {
+  it('should use the tables that the migrations of the application create there', async () => {
+    const connection = observer.em.getConnection();
+    await connection.execute('create database own');
+    await connection.execute('alter database own set search_path = app_ns');
+    const clientUrl = Object.assign(new URL(container.getConnectionUri()), { pathname: '/own' }).href;
+    const own = await MikroORM.init(options(undefined, clientUrl));
+    await own.em.getConnection().execute('create schema app_ns');
+    await own.schema.create();
+    await own.close(true);
+    const { em, inbox, outbox, append } = await start(undefined, undefined, clientUrl);
+
+    await append(event(1));
+    await claimOf(inbox, 'm-1');
+
+    expect(numbers(await outbox.readPending())).toStrictEqual([1]);
+    expect(await em.fork().count(OutboxMessageEntity)).toBe(1);
+    expect(await em.fork().count(InboxMessageEntity)).toBe(1);
   });
 });

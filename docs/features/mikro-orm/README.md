@@ -65,7 +65,7 @@ flowchart TB
 - **One connection per caller.** Every operation joins the running transaction, or commits on its own. A second connection would hang when the pool is full.
 - **Repositories see the database.** Each operation flushes what the application changed, then works in a clean fork.
 - **A nested run must be awaited.** A second one at the same time is rejected, because both would share a connection.
-- **Outbox and inbox are SQL.** The table name is quoted with the schema of MikroORM. Column names are fixed in the entities.
+- **Outbox and inbox are SQL.** The table name is quoted with the schema of MikroORM, or left to the `search_path` when it has none. Column names are fixed in the entities.
 - **Leases use the clock of the database**, which every instance shares.
 - **JSON columns are `json`, not `jsonb`**, which rejects the character U+0000 and reorders keys.
 

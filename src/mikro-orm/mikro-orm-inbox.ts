@@ -44,11 +44,11 @@ export class MikroOrmInbox implements IInbox {
   }
 
   async complete(id: string, token: string, value?: unknown): Promise<void> {
-    await this.execute(`update ${this.table()} set token = null, expires_at = null, value = ? where id = ? and token = ?`, [
-      value === undefined ? null : JSON.stringify(value),
-      id,
-      token,
-    ]);
+    await this.execute(
+      `update ${this.table()} set token = null, expires_at = null, processed_at = statement_timestamp(), value = ?
+      where id = ? and token = ?`,
+      [value === undefined ? null : JSON.stringify(value), id, token],
+    );
   }
 
   async release(id: string, token: string): Promise<void> {
