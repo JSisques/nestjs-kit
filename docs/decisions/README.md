@@ -1,0 +1,11 @@
+# Architecture Decision Records
+
+Each file records one decision: what was decided, why, and what it costs.
+
+| ADR | Decision | Status |
+|-----|----------|--------|
+| [0001](0001-the-kit-connects-ddd-kit-to-nestjs.md) | The kit connects ddd-kit to NestJS | Accepted |
+| [0002](0002-cqrs-uses-the-buses-of-ddd-kit.md) | CQRS uses the buses of ddd-kit, not @nestjs/cqrs | Accepted |
+| [0003](0003-one-package-with-a-subpath-per-module.md) | One package with a subpath per module | Accepted |
+| [0004](0004-the-kit-supports-nestjs-12-only.md) | The kit supports NestJS 12 only | Accepted |
+| [0005](0005-release-0-1-0-ships-four-modules.md) | Release 0.1.0 ships four modules | Accepted |
