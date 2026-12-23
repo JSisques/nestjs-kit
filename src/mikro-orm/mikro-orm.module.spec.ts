@@ -180,6 +180,7 @@ describe('command', () => {
     const { command, insert, em } = await start();
     await command(() => insert('shared'));
     const inserted = [deferred(), deferred()] as const;
+    const counted = [deferred(), deferred()] as const;
     const seen: unknown[] = [];
 
     const run = (own: 0 | 1) =>
@@ -188,7 +189,11 @@ describe('command', () => {
         inserted[own].resolve();
         await inserted[own === 0 ? 1 : 0].promise;
         seen[own] = await em.findOneOrFail(Item, 'shared');
-        expect(await em.count(Item, { id: `c${own === 0 ? 1 : 0}` })).toBe(0);
+        const others = await em.count(Item, { id: `c${own === 0 ? 1 : 0}` });
+        // Neither commits until both have counted: what is committed is visible to the other one.
+        counted[own].resolve();
+        await counted[own === 0 ? 1 : 0].promise;
+        expect(others).toBe(0);
       });
     await Promise.all([run(0), run(1)]);
 
