@@ -557,6 +557,7 @@ describe('MikroOrmReadRepository', () => {
     { field: 'name', operator: 'contains', value: 'ern' },
     { field: 'name', operator: 'contains', value: 'F' },
     { field: 'name', operator: 'contains', value: '%' },
+    { field: 'name', operator: 'contains', value: '_' },
     { field: 'name', operator: 'contains', value: '0%_\\' },
     { field: 'name', operator: 'contains', value: '' },
     { field: 'name', operator: 'contains', value: null },
@@ -602,6 +603,37 @@ describe('MikroOrmReadRepository', () => {
     const { repository, reference } = await seeded();
 
     expect(await repository.findByCriteria(criteria)).toStrictEqual(await reference.findByCriteria(criteria));
+  });
+
+  it('should break ties by the primary key', async () => {
+    const { plants: repository } = await start();
+    // Stored in reverse, so the order of the table does not hide a missing tie-breaker.
+    for (const plant of [...plants].reverse()) await observer.em.fork().insert(PlantEntity, plant);
+
+    const { items } = await repository.findByCriteria(new Criteria({ sorts: [{ field: 'edible', direction: 'desc' }] }));
+
+    expect(items.map((plant) => plant.id)).toStrictEqual([3, 4, 5, 1, 2]);
+  });
+
+  it('should filter and sort by a field of a relation and of an embeddable', async () => {
+    const { orders, em } = await start();
+    const lines = new MikroOrmReadRepository<string, { id: string }, string>({ em, entity: OrderLineEntity, toView: ({ id }) => id });
+    await orders.save(new Order('o-1', 'A', [{ id: 'l-1', product: 'fern', deliverTo: { city: 'Vigo' } }]));
+    await orders.save(
+      new Order('o-2', 'B', [
+        { id: 'l-2', product: 'fern' },
+        { id: 'l-3', product: 'fern', deliverTo: { city: 'Lugo' } },
+      ]),
+    );
+    const find = async (filter: IFilter, sort: ISort) =>
+      (await lines.findByCriteria(new Criteria({ filters: [filter], sorts: [sort], pagination: { page: 1, pageSize: 9 } }))).items;
+
+    expect(
+      await find({ field: 'order.code', operator: 'eq', value: 'B' }, { field: 'deliverTo.city', direction: 'desc' }),
+    ).toStrictEqual(['l-3', 'l-2']);
+    expect(
+      await find({ field: 'deliverTo.city', operator: 'neq', value: 'Vigo' }, { field: 'order.code', direction: 'asc' }),
+    ).toStrictEqual(['l-2', 'l-3']);
   });
 
   it('should reject a field that the entity does not have', async () => {

@@ -301,9 +301,9 @@ export class OrderViews extends MikroOrmReadRepository<string, OrderRow, OrderVi
 }
 ```
 
-`findByCriteria` takes the `Criteria` of `@QueryCriteria`. Its fields are the properties of the entity, dotted for the ones inside a relation, embeddable or JSON property (`origin.country`). A `neq` also finds nulls, `contains` is case-sensitive, nulls sort last, and the primary key breaks ties, so pages do not overlap. Strings sort by the collation of the database.
+`findByCriteria` takes the `Criteria` of `@QueryCriteria`. Its fields are the properties of the entity, dotted for the ones inside a relation, embeddable or JSON property (`origin.country`). A `neq` also finds nulls, `contains` is case-sensitive, nulls sort last, and the primary key breaks ties, so pages do not overlap. Strings sort by the collation of the database, and so does everything inside a JSON property, numbers included: give a number that you sort by its own column.
 
-Each value must have the type of its column, or PostgreSQL rejects the query: set the `fieldTypes` of `@QueryCriteria` for numbers, dates and booleans. A `uuid` column rejects a text that is not one, and only text columns accept `contains`.
+Each value must have the type of its column, or PostgreSQL may reject the query: set the `fieldTypes` of `@QueryCriteria` for numbers, dates and booleans. A `uuid` column rejects a text that is not one, and `contains` is for text columns.
 
 ## Requirements
 

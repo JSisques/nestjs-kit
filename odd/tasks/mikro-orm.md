@@ -46,13 +46,20 @@ Decided by the parent; public names are fixed. The in-memory adapters of ddd-kit
 
 ### T3: outbox and inbox
 
-Detailed when T2 is merged. Already decided: the outbox keeps the order in which events are appended, not the order of the commits, which keeps the order within one aggregate without serializing every command; the claim of the inbox commits outside the ambient transaction.
+- `MikroOrmPersistenceModule` provides `OUTBOX` (`MikroOrmOutbox`, an `IOutbox`) and `INBOX` (`MikroOrmInbox`, an `IInbox`). `forRoot({ inboxLeaseMs? })`: the contract of `IInbox` asks that the claims of a crashed process expire; 5 minutes by default.
+- The kit exports the entities `OutboxMessageEntity` (`outbox_messages`) and `InboxMessageEntity` (`inbox_messages`). The application adds them to `entities`, so its own migrations create the tables. An application that uses neither registers neither.
+- Every operation joins the running transaction, if there is one, and otherwise commits on its own. None asks for a second connection while the caller holds one: with a full pool that hangs (L10).
+- `append` outside a run throws `UnitOfWorkNotActiveException`. Entries are claimed in the order in which they were appended (an identity column), not in that of the commits, which keeps the order within one aggregate without serializing every command.
+- `claimPending` is a single statement with `FOR UPDATE SKIP LOCKED`, so parallel relays never share an entry. Leases use the clock of the database, which every instance shares.
+- `claim` of the inbox is a single upsert. Outside a run, a parallel claim answers `in-progress`. When the application claims, handles and completes inside one run, a duplicate waits for the first to end, and a crash or a failure discards the claim with the data: each message is handled exactly once. This replaces the first idea, a claim outside the transaction, which needs a second connection and leaves the claim held after a rollback.
+- Events and inbox values are stored as JSON: a payload must be made of what JSON can hold.
+- The SQL honors the schema that the application configures in MikroORM.
 
 ## Tasks
 
 - [x] T1 (S1, S3, S6) Module, unit of work, middlewares, PostgreSQL tests, CI. ADR-0011: MikroORM first, how it is isolated and tested. Worker. Commit `feat(mikro-orm): ...`
 - [x] T2 (S4) Repositories. Inline. Branch `feat/mikro-orm-repositories`.
-- [ ] T3 (S5) Outbox and inbox.
+- [ ] T3 (S5) Outbox and inbox. Worker (context backstop). Branch `feat/mikro-orm-outbox-inbox`, on top of T2. ADR-0012 and the architecture docs of `/mikro-orm`.
 
 Docs in each task: README (module table and usage section), ROADMAP, ADR index, local-setup (Docker).
 
@@ -67,3 +74,5 @@ Docs in each task: README (module table and usage section), ROADMAP, ADR index, 
 - L7: the review inferred that a run could succeed with nothing stored: PostgreSQL aborts the transaction when a statement fails, and answers its COMMIT with a silent rollback. Run against each version: true up to MikroORM 7.2.5, false from 7.2.6, whose driver rejects that COMMIT. The peers are now `^7.2.6` instead of L5, and tests with a caught insert, a caught flush and the flush before a nested run keep it.
 - L8 (user, verbatim): "Tenemos que hacer esta issue https://github.com/JSisques/nestjs-kit/issues/19". T1 was merged in #24; T2 starts.
 - L9 (T2 evidence): `pnpm check` on Node 22.24.0, 236 tests pass; `src/mikro-orm` also passes on MikroORM 7.2.6. S4 is proved by `src/mikro-orm/repositories.spec.ts`, where the filters and orders are compared with `InMemoryReadRepository` over the same rows. ddd-kit does not export `stampEventEnvelopes`, so the write repository repeats it.
+- L10 (T2 review and verification): both found that a repeated create read the stored version through a second connection, which hangs when the pool is full; new ids now take an advisory lock instead. Embeddables were merged with the stored value; they are now replaced. Numbers inside JSON sort as text: documented, not built. The independent verifier ran 310 combinations against `applyCriteria`.
+- L11 (user): agreed to run `gentle-ai sync --agent pi`, which the native review needed.

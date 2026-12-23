@@ -18,8 +18,9 @@ export interface IMikroOrmReadRepositoryOptions<TModel extends object, TView> {
 /**
  * `IReadRepository` over a MikroORM entity. The fields of a `Criteria` are the properties of the entity,
  * dotted for the ones inside a relation, embeddable or JSON property, and each value must have the type
- * of its column. The results are those of `applyCriteria` of ddd-kit, except that strings sort by the
- * collation of the database and that the primary key breaks the ties.
+ * of its column. The results are those of `applyCriteria` of ddd-kit, except that strings, and
+ * everything inside a JSON property, sort by the collation of the database, and that the primary key
+ * breaks the ties.
  */
 export class MikroOrmReadRepository<TId, TModel extends object, TView> implements IReadRepository<TId, TView> {
   constructor(private readonly options: IMikroOrmReadRepositoryOptions<TModel, TView>) {}
