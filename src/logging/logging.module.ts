@@ -2,12 +2,10 @@ import { Module, type DynamicModule, type Provider } from '@nestjs/common';
 import type { Logger } from 'pino';
 
 import { createPino } from './create-pino.js';
+import { LOGGER } from './logger.token.js';
 import type { ILoggingAsyncOptions, ILoggingOptions } from './logging-options.js';
 import { NestPinoLogger } from './nest-pino-logger.js';
 import { PinoLogger } from './pino-logger.js';
-
-/** Injection token of the `ILogger` of ddd-kit. */
-export const LOGGER = Symbol('LOGGER');
 
 const OPTIONS = Symbol('LOGGING_OPTIONS');
 const PINO = Symbol('PINO');
