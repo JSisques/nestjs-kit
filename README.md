@@ -36,7 +36,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
-| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL | `0.2.0` |
+| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, and stores aggregates and views | `0.2.0` |
 
 ## `/context`
 
@@ -232,7 +232,7 @@ When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicato
 
 ## `/mikro-orm`
 
-It implements the unit of work of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
+It implements the unit of work and the repositories of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
 
 ```ts
 import { MikroOrmModule } from '@mikro-orm/nestjs';
@@ -267,6 +267,42 @@ A `run` inside another joins it through a savepoint: an inner failure discards o
 A statement that fails, such as an insert with a repeated key, aborts the whole PostgreSQL transaction, even when the handler catches the error: the command is then rejected and nothing is stored. To go on after such a failure, put that statement in a nested `run`.
 
 `afterCommit(action)` of `MikroOrmUnitOfWork` runs an action once the outermost `run` has committed, outside its transaction, one by one and in order. The actions of a failed run are dropped. A failing action undoes nothing and does not stop the next ones; `run` then rejects with its error, or with an `AggregateError`. A `run` called inside your own `em.transactional` joins it, and its actions run before that transaction commits.
+
+### Repositories
+
+Extend `MikroOrmWriteRepository` for each aggregate. The mapper is the `IPersistenceMapper` of ddd-kit, and its model is a plain object: collections are arrays, and references are ids.
+
+```ts
+interface OrderModel { id: string; code: string; version: number; lines: { id: string; product: string }[] }
+
+@Injectable()
+export class OrderRepository extends MikroOrmWriteRepository<OrderId, Order, OrderModel> {
+  constructor(em: EntityManager, @Inject(UNIT_OF_WORK) unitOfWork: MikroOrmUnitOfWork, @Inject(EVENT_BUS) eventBus: IEventBus) {
+    super({ em, unitOfWork, eventBus, entity: OrderEntity, mapper: new OrderMapper(), populate: ['lines'] });
+  }
+}
+```
+
+- The entity has a single primary key, which stores the id as its primitives, and a `version` declared as a plain integer (`p.integer()`), not with the `version()` of MikroORM.
+- `populate` names the relations that are part of the aggregate, such as its lines. They are loaded and stored with it. To delete the ones that the aggregate no longer has, declare `orphanRemoval` in the relation.
+- `save` and `delete` reject with `VersionConflictException` an aggregate that someone else changed since it was loaded. Load it again and retry, or give up.
+- The recorded events are published in the `EventBus` after the commit. If the command fails, nothing is stored or published: discard the aggregates it saved.
+- Outside a command, each `save` and `delete` has its own transaction.
+
+Extend `MikroOrmReadRepository` for each view, and give it the function that builds the view from the row:
+
+```ts
+@Injectable()
+export class OrderViews extends MikroOrmReadRepository<string, OrderRow, OrderView> {
+  constructor(em: EntityManager) {
+    super({ em, entity: OrderEntity, toView: ({ id, code }) => ({ id, code }) });
+  }
+}
+```
+
+`findByCriteria` takes the `Criteria` of `@QueryCriteria`. Its fields are the properties of the entity, dotted for the ones inside a relation, embeddable or JSON property (`origin.country`). A `neq` also finds nulls, `contains` is case-sensitive, nulls sort last, and the primary key breaks ties, so pages do not overlap. Strings sort by the collation of the database.
+
+Each value must have the type of its column, or PostgreSQL rejects the query: set the `fieldTypes` of `@QueryCriteria` for numbers, dates and booleans. A `uuid` column rejects a text that is not one, and only text columns accept `contains`.
 
 ## Requirements
 

@@ -35,14 +35,23 @@ Decided by the parent; public names are fixed. The in-memory adapters of ddd-kit
 - Two nested runs of one unit at the same time share a connection, and their savepoints would mix. The second one is rejected with an error that says to await the first. This differs from the in-memory adapter and is documented.
 - `afterCommit(action)` of `MikroOrmUnitOfWork` runs an action once the outermost transaction has committed, outside its scope, one by one, in order; the actions of a failed run are dropped. Failures behave as in `InMemoryUnitOfWork`. Outside a run, or after it settled, it throws `UnitOfWorkNotActiveException`. T2 publishes the domain events with it.
 
-### T2 and T3
+### T2: repositories
 
-Written when T1 is merged. Already decided: the version check is in the `WHERE` of the update and conflicts surface at `save`; the outbox keeps the order in which events are appended, not the order of the commits, which keeps the order within one aggregate without serializing every command.
+- `MikroOrmWriteRepository({ em, unitOfWork, eventBus, entity, mapper, populate? })` is an `IWriteRepository` and `IDeleteRepository`; `MikroOrmReadRepository({ em, entity, toView, populate? })` is an `IReadRepository`. The application extends them, one class per aggregate or view.
+- The mapper is the `IPersistenceMapper` of ddd-kit. Its model is a plain object (`toPOJO`): collections are arrays and references are ids, so the mapper knows nothing of MikroORM. `populate` names the relations that are part of the aggregate.
+- The entity has an integer `version` property. The version check is in the `WHERE` of an update that also takes the row lock, so conflicts surface at `save`, as `VersionConflictException`. The children are written after it.
+- Every operation works in a clean fork of the current transaction, after flushing what the application changed through its own `EntityManager`: it sees the database, never a stale identity map.
+- Outside a run, `save` and `delete` open one. Events are stamped, published after the commit and cleared as in `InMemoryWriteRepository`.
+- `Criteria` gives the results of `applyCriteria`: `neq` includes nulls, `contains` is an escaped, case-sensitive `$like`, nulls sort last. The primary key breaks ties, so pages do not overlap. The order of strings is the collation of the database.
+
+### T3: outbox and inbox
+
+Detailed when T2 is merged. Already decided: the outbox keeps the order in which events are appended, not the order of the commits, which keeps the order within one aggregate without serializing every command; the claim of the inbox commits outside the ambient transaction.
 
 ## Tasks
 
 - [x] T1 (S1, S3, S6) Module, unit of work, middlewares, PostgreSQL tests, CI. ADR-0011: MikroORM first, how it is isolated and tested. Worker. Commit `feat(mikro-orm): ...`
-- [ ] T2 (S4) Repositories.
+- [x] T2 (S4) Repositories. Inline. Branch `feat/mikro-orm-repositories`.
 - [ ] T3 (S5) Outbox and inbox.
 
 Docs in each task: README (module table and usage section), ROADMAP, ADR index, local-setup (Docker).
@@ -56,3 +65,5 @@ Docs in each task: README (module table and usage section), ROADMAP, ADR index, 
 - L5 (T1, peers): 7.0.0 passes the check, but `@mikro-orm/postgresql` 7.0.0 declares `@mikro-orm/core` 6 as its peer, so the range is `^7.0.1`. 7.0.1 passes the `check-lowest-peers` steps, and 7.2.16 the check.
 - L6 (T1, design): each run clears the identity map of its transaction (`em.transactional` copies it by default, which leaks the changes of a failed run), and a nested run flushes the outer one first. The outer run waits for a nested one still running before it commits, unlike the in-memory adapter: a nested run that waits for the outer one to end would hang.
 - L7: the review inferred that a run could succeed with nothing stored: PostgreSQL aborts the transaction when a statement fails, and answers its COMMIT with a silent rollback. Run against each version: true up to MikroORM 7.2.5, false from 7.2.6, whose driver rejects that COMMIT. The peers are now `^7.2.6` instead of L5, and tests with a caught insert, a caught flush and the flush before a nested run keep it.
+- L8 (user, verbatim): "Tenemos que hacer esta issue https://github.com/JSisques/nestjs-kit/issues/19". T1 was merged in #24; T2 starts.
+- L9 (T2 evidence): `pnpm check` on Node 22.24.0, 236 tests pass; `src/mikro-orm` also passes on MikroORM 7.2.6. S4 is proved by `src/mikro-orm/repositories.spec.ts`, where the filters and orders are compared with `InMemoryReadRepository` over the same rows. ddd-kit does not export `stampEventEnvelopes`, so the write repository repeats it.
