@@ -8,7 +8,8 @@ import {
   type ValueObject,
 } from '@jsisques/ddd-kit/domain';
 import { storageKey, type IPersistenceMapper } from '@jsisques/ddd-kit/infrastructure';
-import { UniqueConstraintViolationException, wrap, type EntityManager } from '@mikro-orm/core';
+import { wrap, type EntityManager } from '@mikro-orm/core';
+import type { EntityManager as SqlEntityManager } from '@mikro-orm/postgresql';
 
 import type { MikroOrmUnitOfWork } from './mikro-orm-unit-of-work.js';
 import { openEntityManager } from './open-entity-manager.js';
@@ -50,9 +51,6 @@ const stamp = (events: readonly DomainEvent[], handled: IHandledMessage | undefi
  * the aggregate at once. After a run that failed, discard the aggregates it saved and load them again.
  * Outside a run, each write has its own transaction, and a publish that fails leaves the aggregate
  * stored with its events, so that saving it again publishes them again.
- *
- * Two commands that create the same id at the same time: the second one conflicts, and its transaction
- * cannot go on. Saving two new instances with one id in a single run fails with the error of the database.
  */
 export class MikroOrmWriteRepository<
   TId extends ValueObject<unknown, unknown>,
@@ -75,19 +73,19 @@ export class MikroOrmWriteRepository<
     const version = aggregate.version + 1;
     await this.write(aggregate, version, async (em) => {
       const model: IVersionedModel = { ...this.options.mapper.toPersistence(aggregate), version };
-      if (aggregate.version === 0) em.persist(em.create(this.options.entity, model));
-      else em.assign(await this.claim(em, aggregate), model);
-      await this.flush(em, aggregate);
+      if (aggregate.version === 0) {
+        await this.claimNew(em, aggregate);
+        em.persist(em.create(this.options.entity, model));
+      } else {
+        em.assign(await this.claim(em, aggregate), model, { mergeEmbeddedProperties: false });
+      }
+      await em.flush();
     });
   }
 
   async delete(aggregate: TAggregate): Promise<void> {
     await this.write(aggregate, 0, async (em) => {
-      if (aggregate.version === 0) {
-        const stored = await this.storedVersion(em, aggregate.id);
-        if (stored > 0) throw this.conflict(aggregate, stored);
-        return;
-      }
+      if (aggregate.version === 0) return this.claimNew(em, aggregate);
       em.remove(await this.claim(em, aggregate));
       await em.flush();
     });
@@ -125,15 +123,15 @@ export class MikroOrmWriteRepository<
     return row;
   }
 
-  private async flush(em: EntityManager, aggregate: TAggregate): Promise<void> {
-    try {
-      await em.flush();
-    } catch (error) {
-      if (aggregate.version > 0 || !(error instanceof UniqueConstraintViolationException)) throw error;
-      // The failed insert has aborted this transaction, so another connection reads who has the id.
-      const stored = await this.storedVersion(this.options.em.fork({ disableContextResolution: true }), aggregate.id);
-      throw stored > 0 ? this.conflict(aggregate, stored) : error;
-    }
+  /**
+   * Takes an id that nothing is stored under. There is no row to lock yet, so the lock is on the id: a
+   * failed insert would abort the transaction, and the version it met could only be read from another connection.
+   */
+  private async claimNew(em: EntityManager, aggregate: TAggregate): Promise<void> {
+    const key = `${em.getMetadata().get(this.options.entity).tableName}:${storageKey(aggregate.id)}`;
+    await (em as SqlEntityManager).execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [key]);
+    const stored = await this.storedVersion(em, aggregate.id);
+    if (stored > 0) throw this.conflict(aggregate, stored);
   }
 
   private load(em: EntityManager, id: TId): Promise<IVersionedModel | null> {

@@ -39,9 +39,15 @@ import {
 
 class OrderId extends StringValueObject {}
 
+interface IAddress {
+  city: string;
+  zip?: string;
+}
+
 interface ILine {
   id: string;
   product: string;
+  deliverTo?: IAddress;
 }
 
 class OrderChanged extends DomainEvent {
@@ -60,6 +66,7 @@ class Order extends AggregateRoot<OrderId> {
     id: string,
     public code: string,
     public lines: ILine[] = [],
+    public address?: IAddress,
   ) {
     super(new OrderId(id));
   }
@@ -77,11 +84,23 @@ interface IOrderModel {
   code: string;
   version: number;
   lines: ILine[];
+  address?: IAddress | null;
 }
+
+const AddressEmbeddable = defineEntity({
+  name: 'Address',
+  embeddable: true,
+  properties: { city: p.string(), zip: p.string().nullable() },
+});
 
 const OrderLineEntity = defineEntity({
   name: 'OrderLine',
-  properties: { id: p.string().primary(), product: p.string(), order: () => p.manyToOne(OrderEntity) },
+  properties: {
+    id: p.string().primary(),
+    product: p.string(),
+    deliverTo: () => p.embedded(AddressEmbeddable).nullable(),
+    order: () => p.manyToOne(OrderEntity),
+  },
 });
 
 const OrderEntity = defineEntity({
@@ -91,6 +110,7 @@ const OrderEntity = defineEntity({
     id: p.string().primary(),
     code: p.string().unique(),
     version: p.integer(),
+    address: () => p.embedded(AddressEmbeddable).nullable(),
     lines: () => p.oneToMany(OrderLineEntity).mappedBy('order').orphanRemoval().orderBy({ id: 'asc' }),
   },
 });
@@ -123,7 +143,7 @@ const orderMapper: IPersistenceMapper<Order, IOrderModel> = {
       code,
       lines.map((line) => ({ id: line.id, product: line.product })),
     ),
-  toPersistence: ({ id, code, lines, version }) => ({ id: id.toPrimitives(), code, lines, version }),
+  toPersistence: ({ id, code, lines, address, version }) => ({ id: id.toPrimitives(), code, lines, address: address ?? null, version }),
 };
 
 @Injectable()
@@ -285,6 +305,21 @@ describe('MikroOrmWriteRepository', () => {
     expect(await committed()).toStrictEqual(['o-1:A@2[l-2=ivy,l-3=palm]']);
   });
 
+  it('should replace a value object, not merge it, in the aggregate and in its children', async () => {
+    const { orders } = await start();
+    const address = { city: 'Madrid', zip: '28001' };
+    const order = new Order('o-1', 'A', [{ id: 'l-1', product: 'fern', deliverTo: address }], address);
+    await orders.save(order);
+
+    order.address = { city: 'Lugo' };
+    order.lines = [{ id: 'l-1', product: 'fern', deliverTo: { city: 'Vigo' } }];
+    await orders.save(order);
+
+    const stored = await observer.em.fork().findOneOrFail(OrderEntity, 'o-1', { populate: ['lines'] });
+    expect(stored.address).toMatchObject({ city: 'Lugo', zip: null });
+    expect(stored.lines[0]?.deliverTo).toMatchObject({ city: 'Vigo', zip: null });
+  });
+
   it('should reject a stale save, store and publish nothing, and keep the events', async () => {
     const { orders } = await start();
     await orders.save(new Order('o-1', 'A'));
@@ -358,6 +393,17 @@ describe('MikroOrmWriteRepository', () => {
     expect(rejected[0]?.reason).toMatchObject({ code: 'VERSION_CONFLICT', storedVersion: 1, attemptedVersion: 0 });
   });
 
+  it('should reject more duplicates at once than the pool has connections', async () => {
+    const { orders, command } = await start();
+    await orders.save(new Order('o-1', 'A'));
+
+    const create = (n: number) => command(() => orders.save(new Order('o-1', `${n}`)));
+    const results = await Promise.allSettled(Array.from({ length: 20 }, (_, n) => create(n)));
+
+    for (const result of results) expect(result).toMatchObject({ status: 'rejected', reason: { code: 'VERSION_CONFLICT' } });
+    expect(await committed()).toStrictEqual(['o-1:A@1[]']);
+  }, 15_000);
+
   it('should let a command go on after a version conflict that it catches', async () => {
     const { orders, command } = await start();
     await orders.save(new Order('o-1', 'A'));
@@ -366,6 +412,7 @@ describe('MikroOrmWriteRepository', () => {
 
     await command(async () => {
       await expect(orders.save(stale)).rejects.toBeInstanceOf(VersionConflictException);
+      await expect(orders.save(new Order('o-1', 'C'))).rejects.toBeInstanceOf(VersionConflictException);
       await orders.save(new Order('o-2', 'B'));
     });
 

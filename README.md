@@ -287,6 +287,7 @@ export class OrderRepository extends MikroOrmWriteRepository<OrderId, Order, Ord
 - `populate` names the relations that are part of the aggregate, such as its lines. They are loaded and stored with it. To delete the ones that the aggregate no longer has, declare `orphanRemoval` in the relation.
 - `save` and `delete` reject with `VersionConflictException` an aggregate that someone else changed since it was loaded. Load it again and retry, or give up.
 - The recorded events are published in the `EventBus` after the commit. If the command fails, nothing is stored or published: discard the aggregates it saved.
+- A property that the mapper leaves out keeps its stored value; `null` clears it. A value object stored as an embeddable is replaced whole.
 - Outside a command, each `save` and `delete` has its own transaction.
 
 Extend `MikroOrmReadRepository` for each view, and give it the function that builds the view from the row:
