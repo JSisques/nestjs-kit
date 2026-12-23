@@ -35,15 +35,31 @@ Decided by the parent; public names are fixed. The in-memory adapters of ddd-kit
 - Two nested runs of one unit at the same time share a connection, and their savepoints would mix. The second one is rejected with an error that says to await the first. This differs from the in-memory adapter and is documented.
 - `afterCommit(action)` of `MikroOrmUnitOfWork` runs an action once the outermost transaction has committed, outside its scope, one by one, in order; the actions of a failed run are dropped. Failures behave as in `InMemoryUnitOfWork`. Outside a run, or after it settled, it throws `UnitOfWorkNotActiveException`. T2 publishes the domain events with it.
 
-### T2 and T3
+### T2: repositories
 
-Written when T1 is merged. Already decided: the version check is in the `WHERE` of the update and conflicts surface at `save`; the outbox keeps the order in which events are appended, not the order of the commits, which keeps the order within one aggregate without serializing every command.
+- `MikroOrmWriteRepository({ em, unitOfWork, eventBus, entity, mapper, populate? })` is an `IWriteRepository` and `IDeleteRepository`; `MikroOrmReadRepository({ em, entity, toView, populate? })` is an `IReadRepository`. The application extends them, one class per aggregate or view.
+- The mapper is the `IPersistenceMapper` of ddd-kit. Its model is a plain object (`toPOJO`): collections are arrays and references are ids, so the mapper knows nothing of MikroORM. `populate` names the relations that are part of the aggregate.
+- The entity has an integer `version` property. The version check is in the `WHERE` of an update that also takes the row lock, so conflicts surface at `save`, as `VersionConflictException`. The children are written after it.
+- Every operation works in a clean fork of the current transaction, after flushing what the application changed through its own `EntityManager`: it sees the database, never a stale identity map.
+- Outside a run, `save` and `delete` open one. Events are stamped, published after the commit and cleared as in `InMemoryWriteRepository`.
+- `Criteria` gives the results of `applyCriteria`: `neq` includes nulls, `contains` is an escaped, case-sensitive `$like`, nulls sort last. The primary key breaks ties, so pages do not overlap. The order of strings is the collation of the database.
+
+### T3: outbox and inbox
+
+- `MikroOrmPersistenceModule` provides `OUTBOX` (`MikroOrmOutbox`, an `IOutbox`) and `INBOX` (`MikroOrmInbox`, an `IInbox`). `forRoot({ inboxLeaseMs? })`: the contract of `IInbox` asks that the claims of a crashed process expire; 5 minutes by default.
+- The kit exports the entities `OutboxMessageEntity` (`outbox_messages`) and `InboxMessageEntity` (`inbox_messages`). The application adds them to `entities`, so its own migrations create the tables. An application that uses neither registers neither.
+- Every operation joins the running transaction, if there is one, and otherwise commits on its own. None asks for a second connection while the caller holds one: with a full pool that hangs (L10).
+- `append` outside a run throws `UnitOfWorkNotActiveException`. Entries are claimed in the order in which they were appended (an identity column), not in that of the commits, which keeps the order within one aggregate without serializing every command.
+- `claimPending` is a single statement with `FOR UPDATE SKIP LOCKED`, so parallel relays never share an entry. Leases use the clock of the database, which every instance shares.
+- `claim` of the inbox is a single upsert. Outside a run, a parallel claim answers `in-progress`. When the application claims, handles and completes inside one run, a duplicate waits for the first to end, and a crash or a failure discards the claim with the data: each message is handled exactly once. This replaces the first idea, a claim outside the transaction, which needs a second connection and leaves the claim held after a rollback.
+- Events and inbox values are stored as JSON: a payload must be made of what JSON can hold.
+- The SQL honors the schema that the application configures in MikroORM.
 
 ## Tasks
 
 - [x] T1 (S1, S3, S6) Module, unit of work, middlewares, PostgreSQL tests, CI. ADR-0011: MikroORM first, how it is isolated and tested. Worker. Commit `feat(mikro-orm): ...`
-- [ ] T2 (S4) Repositories.
-- [ ] T3 (S5) Outbox and inbox.
+- [x] T2 (S4) Repositories. Inline. Branch `feat/mikro-orm-repositories`.
+- [ ] T3 (S5) Outbox and inbox. Worker (context backstop). Branch `feat/mikro-orm-outbox-inbox`, on top of T2. ADR-0012 and the architecture docs of `/mikro-orm`.
 
 Docs in each task: README (module table and usage section), ROADMAP, ADR index, local-setup (Docker).
 
@@ -56,3 +72,7 @@ Docs in each task: README (module table and usage section), ROADMAP, ADR index, 
 - L5 (T1, peers): 7.0.0 passes the check, but `@mikro-orm/postgresql` 7.0.0 declares `@mikro-orm/core` 6 as its peer, so the range is `^7.0.1`. 7.0.1 passes the `check-lowest-peers` steps, and 7.2.16 the check.
 - L6 (T1, design): each run clears the identity map of its transaction (`em.transactional` copies it by default, which leaks the changes of a failed run), and a nested run flushes the outer one first. The outer run waits for a nested one still running before it commits, unlike the in-memory adapter: a nested run that waits for the outer one to end would hang.
 - L7: the review inferred that a run could succeed with nothing stored: PostgreSQL aborts the transaction when a statement fails, and answers its COMMIT with a silent rollback. Run against each version: true up to MikroORM 7.2.5, false from 7.2.6, whose driver rejects that COMMIT. The peers are now `^7.2.6` instead of L5, and tests with a caught insert, a caught flush and the flush before a nested run keep it.
+- L8 (user, verbatim): "Tenemos que hacer esta issue https://github.com/JSisques/nestjs-kit/issues/19". T1 was merged in #24; T2 starts.
+- L9 (T2 evidence): `pnpm check` on Node 22.24.0, 236 tests pass; `src/mikro-orm` also passes on MikroORM 7.2.6. S4 is proved by `src/mikro-orm/repositories.spec.ts`, where the filters and orders are compared with `InMemoryReadRepository` over the same rows. ddd-kit does not export `stampEventEnvelopes`, so the write repository repeats it.
+- L10 (T2 review and verification): both found that a repeated create read the stored version through a second connection, which hangs when the pool is full; new ids now take an advisory lock instead. Embeddables were merged with the stored value; they are now replaced. Numbers inside JSON sort as text: documented, not built. The independent verifier ran 310 combinations against `applyCriteria`.
+- L11 (user): agreed to run `gentle-ai sync --agent pi`, which the native review needed.

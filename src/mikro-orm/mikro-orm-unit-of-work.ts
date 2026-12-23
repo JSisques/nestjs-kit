@@ -34,6 +34,11 @@ export class MikroOrmUnitOfWork implements IUnitOfWork {
 
   constructor(private readonly orm: MikroORM) {}
 
+  /** Whether the caller is inside a running work, where `afterCommit` can be called. */
+  get isRunning(): boolean {
+    return this.scopes.getStore()?.open === true;
+  }
+
   /**
    * Runs `action` once the outermost transaction has committed, outside its scope, one by one, in
    * the order registered; the actions of a failed run are dropped. A failing action undoes nothing
