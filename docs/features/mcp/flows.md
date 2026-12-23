@@ -1,0 +1,52 @@
+---
+title: MCP flows
+owner: JSisques
+sources:
+  - src/mcp/mcp-endpoint.ts
+  - src/mcp/tool-server.ts
+verified: 2f39ff0
+status: current
+---
+
+# Flows
+
+## Tool call
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as MCP client
+    participant E as McpEndpoint
+    participant A as IAuthenticator
+    participant T as ToolServer
+    participant B as Bus
+    participant L as Logger
+    C->>E: POST /mcp with a bearer token
+    alt the origin is not allowed
+        E-->>C: 403
+    else no token, and anonymous access is off
+        E-->>C: 401
+    else
+        E->>A: authenticate(token)
+        alt rejected
+            A-->>E: UnauthenticatedException
+            E-->>C: 401
+        else accepted
+            A-->>E: userId and tenantId
+            E->>T: Handle, in the context of the user
+            T->>B: The command or query of the tool
+            alt it succeeds
+                B-->>T: Result
+                T-->>C: 200 with the result
+            else it fails
+                B-->>T: Exception
+                T->>L: One error entry, from status 500 on
+                T-->>C: 200 with isError
+            end
+        end
+    end
+```
+
+- A tool that fails answers HTTP 200: in MCP the failure is part of the result, so that the model can read it.
+- Global guards of the application run before all of this.
+- When the client disconnects, the command keeps running.

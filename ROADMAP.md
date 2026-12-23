@@ -10,6 +10,12 @@ When a piece is planned, add it to a release with its issue. When its release is
 |---|---|---|
 | `/mikro-orm` | Repositories, `Criteria`, `IUnitOfWork`, `IOutbox` and `IInbox` to MikroORM 7 on PostgreSQL. Everything is done; only the release is pending | [#19](https://github.com/JSisques/nestjs-kit/issues/19) |
 
+## Next
+
+| Module | What it would connect | Issue |
+|---|---|---|
+| `/mcp` | `McpToolRegistry` to a NestJS controller. Everything is done; only the release is pending | [#10](https://github.com/JSisques/nestjs-kit/issues/10) |
+
 ## Later
 
 Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-labs/nestjs-kit), which this kit replaces. None is scheduled, and each one needs its own decisions first.
@@ -21,6 +27,5 @@ Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-lab
 | `/graphql` | The `graphql` subpath of ddd-kit to `@nestjs/graphql` | [#7](https://github.com/JSisques/nestjs-kit/issues/7) |
 | `/auth` | `IAuthenticator` and `IAuthorizer` to guards | [#8](https://github.com/JSisques/nestjs-kit/issues/8) |
 | `/messaging` | `OutboxRelay` and `IMessagePublisher` / `IMessageConsumer` to a broker | [#9](https://github.com/JSisques/nestjs-kit/issues/9) |
-| `/mcp` | `McpToolRegistry` to a NestJS controller | [#10](https://github.com/JSisques/nestjs-kit/issues/10) |
 
 Not planned as issues, because no project of the owner needs them yet: MongoDB, KurrentDB and a schema registry.

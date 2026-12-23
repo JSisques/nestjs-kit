@@ -7,6 +7,7 @@ sources:
   - src/http/**
   - src/health/**
   - src/mikro-orm/**
+  - src/mcp/**
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
@@ -16,13 +17,13 @@ status: current
 
 # Threat model
 
-The kit runs inside an application, so it covers only what its own modules receive and reveal. It does not authenticate or authorize: `/auth` is on the [roadmap](../../ROADMAP.md), and until then the application does both.
+The kit runs inside an application, so it covers only what its own modules receive and reveal. Only `/mcp` authenticates, with the `IAuthenticator` of the application, and nothing authorizes: `/auth` is on the [roadmap](../../ROADMAP.md), and until then the application does the rest.
 
 ```mermaid
 flowchart LR
     client(["Client"])
     subgraph app["Application with the kit"]
-        modules["/context, /http, /health"]
+        modules["/context, /http, /health, /mcp"]
         logging["/logging"]
         persistence["/mikro-orm"]
     end
@@ -81,6 +82,19 @@ flowchart LR
 | Spoofing | A message with a forged id marks a real one as processed | None: the inbox trusts the id | Consume only from trusted sources |
 
 The connection, its credentials and TLS belong to the MikroORM configuration of the application.
+
+## 5. MCP client → application
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A client calls a tool without a token | 401 before any tool runs, and the application does not start without an `IAuthenticator` | `allowAnonymous` turns this off on purpose |
+| Spoofing | A token issued for another service is used here | None in the kit: it does not read tokens | Check the audience, issuer and expiry in the `IAuthenticator` |
+| Spoofing | A web page reaches an internal server through DNS rebinding | Any `Origin` outside `allowedOrigins` answers 403 | None |
+| Tampering | The arguments do not follow `inputSchema` | None: the schema only informs the client | Validate in `createMessage`, with `validateInput` |
+| Tampering | A text that the model reads makes it call a tool | None: the server cannot tell | Offer only tools that the user may run, and check permissions in the handlers |
+| Information disclosure | The error of a tool reveals a host | From 500 on the message is generic (`toMcpErrorResult`), and the cause goes to the log | Below 500 the message is sent as it is |
+| Denial of service | Many calls, or one batch with up to the limit of the SDK | The body limit of NestJS | No rate limit: add a guard |
+| Elevation of privilege | A user calls a tool that they may not run | None: every tool is listed and callable by any authenticated user | Check permissions in the handlers |
 
 ## Open questions
 

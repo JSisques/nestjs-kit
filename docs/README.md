@@ -18,6 +18,7 @@
 | [http](features/http/README.md) | Answers errors with Problem Details and validates input | [Errors, validation](features/http/flows.md) |
 | [health](features/health/README.md) | Serves liveness and readiness | [Readiness, shutdown](features/health/flows.md) |
 | [mikro-orm](features/mikro-orm/README.md) | Unit of work, repositories, outbox and inbox on PostgreSQL | [Save, relay, inbox](features/mikro-orm/flows.md) |
+| [mcp](features/mcp/README.md) | Serves commands and queries as MCP tools | [Tool call](features/mcp/flows.md) |
 
 ## Decisions
 
