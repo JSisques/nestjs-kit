@@ -48,9 +48,13 @@ export class ProblemDetailsFilter extends BaseExceptionFilter {
   }
 
   override catch(exception: unknown, host: ArgumentsHost): void {
+    // Returning nothing leaves the exception to the default handler of the transport. BaseExceptionFilter
+    // would write an HTTP response to an argument that is not one.
+    if (host.getType() !== 'http') return;
+
     const adapter = this.httpAdapterHost?.httpAdapter;
     const response: unknown = host.getArgByIndex(1);
-    if (!adapter || host.getType() !== 'http' || adapter.isHeadersSent(response)) return super.catch(exception, host);
+    if (!adapter || adapter.isHeadersSent(response)) return super.catch(exception, host);
 
     const request: unknown = host.getArgByIndex(0);
     // Without the query string, which can hold private data.

@@ -21,7 +21,7 @@ import {
   type MiddlewareConsumer,
   type NestModule,
 } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { ExternalContextCreator, NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
@@ -458,6 +458,25 @@ describe.each(adapters)('logging of HttpErrorsModule on %s', (_name, adapter) =>
 });
 
 describe('HttpErrorsModule', () => {
+  // The way @nestjs/graphql runs its resolvers. In NestJS, a filter that returns nothing outside HTTP
+  // leaves the exception to the default handler of the transport, in microservices too.
+  it.each(['graphql', 'rpc'])('should leave the exceptions of a %s context to NestJS', async (type) => {
+    const app = await NestFactory.create(AppModule, new ExpressAdapter(), { logger: false });
+    await app.init();
+    const error = new PlantNotFound();
+    const resolver = {
+      resolve: () => {
+        throw error;
+      },
+    };
+    const run = app
+      .get(ExternalContextCreator)
+      .create(resolver, resolver.resolve, 'resolve', undefined, undefined, undefined, undefined, undefined, type);
+
+    await expect(run({}, { id: '1' }, {}, {})).rejects.toBe(error);
+    await app.close();
+  });
+
   it('should export the pipe for one route', async () => {
     const rejected = new ProblemDetailsValidationPipe().transform({}, { type: 'body', schema: invalid({ message: 'no' }) });
 
