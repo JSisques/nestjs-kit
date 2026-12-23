@@ -264,6 +264,8 @@ export class AppModule {}
 
 A `run` inside another joins it through a savepoint: an inner failure discards only its own changes, and an outer failure discards everything. Objects loaded outside the inner run are other instances than the ones it loads, so change in it only what it loads itself. Unlike the in-memory unit of work of ddd-kit, a second nested `run` while the first runs is rejected: await each one. A nested run that ends after the outer work has settled is discarded and rejects; the outer run waits for it before it commits, so it must not wait for the outer one to end.
 
+A statement that fails, such as an insert with a repeated key, aborts the whole PostgreSQL transaction, even when the handler catches the error: the command is then rejected and nothing is stored. To go on after such a failure, put that statement in a nested `run`.
+
 `afterCommit(action)` of `MikroOrmUnitOfWork` runs an action once the outermost `run` has committed, outside its transaction, one by one and in order. The actions of a failed run are dropped. A failing action undoes nothing and does not stop the next ones; `run` then rejects with its error, or with an `AggregateError`. A `run` called inside your own `em.transactional` joins it, and its actions run before that transaction commits.
 
 ## Requirements
@@ -271,7 +273,7 @@ A `run` inside another joins it through a savepoint: an inner failure discards o
 - NestJS 12.7 or later
 - Node.js `^20.19.0 || ^22.13.0 || >=24`
 - An ESM project
-- For `/mikro-orm`: MikroORM 7.0.1 or later, PostgreSQL and Node.js `>=22.17`
+- For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
 
 ## Documentation
 

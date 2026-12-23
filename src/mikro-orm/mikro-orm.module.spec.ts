@@ -197,6 +197,60 @@ describe('command', () => {
   });
 });
 
+// PostgreSQL aborts a transaction when a statement fails, and answers its COMMIT with a silent rollback.
+// MikroORM rejects it from 7.2.6, which is why the kit asks for that version (ADR-0011).
+describe('failed statement that the work catches', () => {
+  it.each([
+    [
+      'its own insert',
+      async (em: EntityManager) => {
+        await em.insert(Item, { id: 'taken', name: 'again' }).catch(() => {});
+      },
+    ],
+    [
+      'its own flush',
+      async (em: EntityManager) => {
+        em.persist(em.create(Item, { id: 'taken', name: 'again' }));
+        await em.flush().catch(() => {});
+      },
+    ],
+    [
+      'the flush before a nested run',
+      async (em: EntityManager, unit: MikroOrmUnitOfWork) => {
+        em.persist(em.create(Item, { id: 'taken', name: 'again' }));
+        await unit.run(() => {}).catch(() => {});
+      },
+    ],
+  ])('should reject the run, and drop its actions, after %s', async (_name, fail) => {
+    const { command, em, unit, insert } = await start();
+    await observer.em.fork().insert(Item, { id: 'taken', name: 'first' });
+    const actions: string[] = [];
+
+    const run = command(async () => {
+      await insert('lost');
+      unit.afterCommit(async () => void actions.push('published'));
+      await fail(em, unit);
+      return 'success';
+    });
+
+    await expect(run).rejects.toThrow(/transaction (is|was) aborted/i);
+    expect(actions).toStrictEqual([]);
+    expect(await committed()).toStrictEqual(['taken:first']);
+  });
+
+  it('should commit the outer changes when the failure stays inside a nested run', async () => {
+    const { command, em, unit, insert } = await start();
+    await observer.em.fork().insert(Item, { id: 'taken', name: 'first' });
+
+    await command(async () => {
+      await insert('kept');
+      await unit.run(() => em.insert(Item, { id: 'taken', name: 'again' })).catch(() => {});
+    });
+
+    expect(await committed()).toStrictEqual(['kept:kept', 'taken:first']);
+  });
+});
+
 describe('nested run', () => {
   it('should commit its changes with the outer ones, and see what the outer work has not flushed', async () => {
     const { command, unit, add, rename } = await start();
