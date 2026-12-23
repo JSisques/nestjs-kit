@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`. See the [requirements](#requirements).
+`/logging` also needs `pino`, and `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -36,6 +36,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
+| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL | `0.2.0` |
 
 ## `/context`
 
@@ -229,11 +230,48 @@ When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicato
 | `readyPath` | `/health/ready` | Path of readiness |
 | `timeoutMs` | `5000` | Time each indicator has to answer |
 
+## `/mikro-orm`
+
+It implements the unit of work of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
+
+```ts
+import { MikroOrmModule } from '@mikro-orm/nestjs';
+import { CqrsModule } from '@jsisques/nestjs-kit/cqrs';
+import {
+  ENTITY_MANAGER_MIDDLEWARE,
+  MikroOrmPersistenceModule,
+  UNIT_OF_WORK_MIDDLEWARE,
+} from '@jsisques/nestjs-kit/mikro-orm';
+
+@Module({
+  imports: [
+    ContextModule,
+    MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities }),
+    MikroOrmPersistenceModule.forRoot(),
+    CqrsModule.forRoot({
+      commandMiddlewares: [UNIT_OF_WORK_MIDDLEWARE],
+      queryMiddlewares: [ENTITY_MANAGER_MIDDLEWARE],
+      eventMiddlewares: [ENTITY_MANAGER_MIDDLEWARE],
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+- `UNIT_OF_WORK_MIDDLEWARE` runs each command in a transaction with its own identity map. The injected `EntityManager` joins it, and it is flushed and committed when the handler succeeds.
+- `ENTITY_MANAGER_MIDDLEWARE` gives each query and event its own `EntityManager`, also outside an HTTP request. Without it, MikroORM rejects the global one there.
+- `UNIT_OF_WORK` is the `IUnitOfWork`, a `MikroOrmUnitOfWork`, for work outside a command.
+
+A `run` inside another joins it through a savepoint: an inner failure discards only its own changes, and an outer failure discards everything. Objects loaded outside the inner run are other instances than the ones it loads, so change in it only what it loads itself. Unlike the in-memory unit of work of ddd-kit, a second nested `run` while the first runs is rejected: await each one. A nested run that ends after the outer work has settled is discarded and rejects; the outer run waits for it before it commits, so it must not wait for the outer one to end.
+
+`afterCommit(action)` of `MikroOrmUnitOfWork` runs an action once the outermost `run` has committed, outside its transaction, one by one and in order. The actions of a failed run are dropped. A failing action undoes nothing and does not stop the next ones; `run` then rejects with its error, or with an `AggregateError`. A `run` called inside your own `em.transactional` joins it, and its actions run before that transaction commits.
+
 ## Requirements
 
 - NestJS 12.7 or later
 - Node.js `^20.19.0 || ^22.13.0 || >=24`
 - An ESM project
+- For `/mikro-orm`: MikroORM 7.0.1 or later, PostgreSQL and Node.js `>=22.17`
 
 ## Documentation
 

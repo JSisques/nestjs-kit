@@ -1,0 +1,57 @@
+# MikroORM module
+
+`/mikro-orm` implements the persistence ports of ddd-kit with MikroORM 7 on PostgreSQL. Issue #19, release 0.2.0.
+Three pull requests, one per task. Checks: test-first with `pnpm vitest run src/mikro-orm`, then `pnpm check`.
+
+## Specs
+
+Quoted from issue #19 and the owner's answers:
+
+- S1: "PostgreSQL, tested in CI against a real server"
+- S2: "`0.2.0` ships everything: repositories, unit of work, outbox and inbox."
+- S3: "una transacción por comando y un `EntityManager` separado para cada petición y mensaje"
+- S4: "leer, guardar, filtrar con `Criteria` y detectar cuándo dos procesos modifican lo mismo a la vez"
+- S5: "los eventos se guardan en la misma transacción que los datos, y un mensaje repetido no se procesa dos veces"
+- S6: "An application installs only the ORM it uses: each module has its own subpath and optional peers (ADR-0003)."
+
+## Design
+
+Decided by the parent; public names are fixed. The in-memory adapters of ddd-kit are the reference for behavior.
+
+### Common
+
+- The application configures MikroORM with `@mikro-orm/nestjs`. The kit only injects `MikroORM` from `@mikro-orm/core`, never calls `forRoot` for the application, never enables `allowGlobalContext`, and does not import `@mikro-orm/nestjs` outside the tests.
+- `@mikro-orm/core` and `@mikro-orm/postgresql` are optional peers. MikroORM needs Node `>=22.17`; the minimum of the kit does not change, because the peer is optional (ADR-0004). On an older Node the tests of `src/mikro-orm` are left out by `vitest.config.ts`, with a message.
+- Tests run against PostgreSQL 18 in a container that `@testcontainers/postgresql` starts, so `pnpm check` is the same command locally, in CI and in `publish.yml`. Without Docker they fail; they are never skipped in silence.
+- Entities in the tests use `defineEntity` or `EntitySchema`, not decorators.
+
+### T1: unit of work
+
+- `MikroOrmPersistenceModule.forRoot()`, global. Not `MikroOrmModule`, which `@mikro-orm/nestjs` has.
+- `UNIT_OF_WORK` (an `IUnitOfWork`) is a `MikroOrmUnitOfWork`. `run` opens a transaction with `em.transactional`, so an `EntityManager` that the application injects joins it.
+- `UNIT_OF_WORK_MIDDLEWARE`: the `UnitOfWorkCommandBusMiddleware` of ddd-kit over it, for `commandMiddlewares` of `CqrsModule`.
+- `ENTITY_MANAGER_MIDDLEWARE`: runs a message inside `RequestContext.create`, for queries and events handled outside an HTTP request. Inside a unit of work the transaction still wins.
+- A `run` inside another joins it through a savepoint: an inner failure discards only its own changes, and an outer failure discards everything.
+- Two nested runs of one unit at the same time share a connection, and their savepoints would mix. The second one is rejected with an error that says to await the first. This differs from the in-memory adapter and is documented.
+- `afterCommit(action)` of `MikroOrmUnitOfWork` runs an action once the outermost transaction has committed, outside its scope, one by one, in order; the actions of a failed run are dropped. Failures behave as in `InMemoryUnitOfWork`. Outside a run, or after it settled, it throws `UnitOfWorkNotActiveException`. T2 publishes the domain events with it.
+
+### T2 and T3
+
+Written when T1 is merged. Already decided: the version check is in the `WHERE` of the update and conflicts surface at `save`; the outbox keeps the order in which events are appended, not the order of the commits, which keeps the order within one aggregate without serializing every command.
+
+## Tasks
+
+- [x] T1 (S1, S3, S6) Module, unit of work, middlewares, PostgreSQL tests, CI. ADR-0011: MikroORM first, how it is isolated and tested. Worker. Commit `feat(mikro-orm): ...`
+- [ ] T2 (S4) Repositories.
+- [ ] T3 (S5) Outbox and inbox.
+
+Docs in each task: README (module table and usage section), ROADMAP, ADR index, local-setup (Docker).
+
+## Log
+
+- L1 (user, verbatim): "acuerdate de añadir una issue para meter mikro-orm tambien"
+- L2 (user, verbatim): "Usará mikro-orm", to which ORM the next project uses.
+- L3 (user): from a questionnaire, PostgreSQL and "Todo a la vez" for 0.2.0.
+- L4 (T1 evidence): `pnpm check` on Node 26.12.1, 8 files and 184 tests pass in 11 s; on Node 20.19.0, 162 pass and `src/mikro-orm` is left out with its message; `vitest run` on 24.0.0, 184 pass. S1 and S3 are proved by `src/mikro-orm/mikro-orm.module.spec.ts`, S6 by `src/cqrs/imports.spec.ts`. The first RED was only the missing module; removing the flush, the `clear`, the wait or the clean fork from the unit of work each makes a test fail.
+- L5 (T1, peers): 7.0.0 passes the check, but `@mikro-orm/postgresql` 7.0.0 declares `@mikro-orm/core` 6 as its peer, so the range is `^7.0.1`. 7.0.1 passes the `check-lowest-peers` steps, and 7.2.16 the check.
+- L6 (T1, design): each run clears the identity map of its transaction (`em.transactional` copies it by default, which leaks the changes of a failed run), and a nested run flushes the outer one first. The outer run waits for a nested one still running before it commits, unlike the in-memory adapter: a nested run that waits for the outer one to end would hang.
