@@ -26,9 +26,11 @@ Quoted from issue #10 and the owner's answers:
 
 ## Tasks
 
-- [ ] T1 (S1-S4) Module, tests, README, ADR-0013, architecture docs. Inline. Branch `feat/mcp`. Risk: item 2 (authentication).
+- [x] T1 (S1-S4) Module, tests, README, ADR-0013, architecture docs. Inline. Branch `feat/mcp`. Risk: item 2 (authentication).
 
 ## Log
 
 - L1 (user, verbatim): "Tenemos que hacer esta issue https://github.com/JSisques/nestjs-kit/issues/10"
 - L2 (user): from two questionnaires, the answers quoted in S2 to S4.
+- L3 (T1 evidence): `pnpm check` passes; S1 to S4 are proved by `src/mcp/mcp.module.spec.ts`, on Express and Fastify, and the isolation of the SDK by `src/cqrs/imports.spec.ts`. Code in f401adb, corrections of L4 in the next commit.
+- L4 (review and verification): the native review approved f401adb and asked for two tests, now added: identity headers of an anonymous request, and the console logger. The independent verifier found that a batch that cancels its own request hung forever, fixed by ignoring cancellations, and that an authenticator that resolves to nothing let the request in as anonymous, now a 401. Both have tests that failed before. Two calls with one id in a batch both run and give one answer: invalid JSON-RPC, left to the SDK.

@@ -11,7 +11,7 @@ import { Global, Injectable, Module, Scope, VersioningType, type INestApplicatio
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ContextModule } from '../context/index.js';
 import { CommandHandler, CqrsModule, QueryHandler } from '../cqrs/index.js';
@@ -105,13 +105,14 @@ class LoggerModule {}
 
 const server = { name: 'shop', version: '1.2.3' };
 
-const appModule = ({ options = {}, imports = [IdentityModule], providers = [] }: {
+const appModule = ({ options = {}, imports = [IdentityModule], providers = [], logger = LoggerModule }: {
   options?: Partial<IMcpOptions>;
   imports?: NonNullable<Parameters<typeof Module>[0]['imports']>;
   providers?: Provider[];
+  logger?: typeof LoggerModule | undefined;
 } = {}) => {
   @Module({
-    imports: [LoggerModule, CqrsModule.forRoot({ observability: false }), OrdersModule, UsersModule, ...imports, McpModule.forRoot({ server, ...options })],
+    imports: [logger, CqrsModule.forRoot({ observability: false }), OrdersModule, UsersModule, ...imports, McpModule.forRoot({ server, ...options })],
     providers,
   })
   class AppModule {}
@@ -147,6 +148,7 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
       body: typeof body === 'string' ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(2000),
     });
 
   const call = (name: string, args: Record<string, unknown> = {}) => ({
@@ -290,7 +292,7 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
   it('should serve as anonymous with allowAnonymous, whatever the client says', async () => {
     await start(appModule({ options: { allowAnonymous: true }, imports: [] }));
 
-    for (const headers of [{}, { authorization: 'Bearer user-1' }]) {
+    for (const headers of [{}, { authorization: 'Bearer user-1' }, { 'x-user-id': 'admin', 'x-tenant-id': 'admin' }]) {
       const response = await post(call('who-am-i'), headers);
       expect(await response.text()).toContain(String.raw`{\"userId\":null,\"tenantId\":null,`);
     }
@@ -348,6 +350,40 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
     expect(logged).toStrictEqual([
       { level: 'error', message: 'MCP tool failed', fields: { tool: 'place-order', error: new Error('s3cret host'), correlationId: 'call-1' } },
     ]);
+  });
+
+  it('should log to the console without a logger of the application', async () => {
+    @Module({})
+    class NoLogger {}
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await start(appModule({ logger: NoLogger }));
+
+    await post(call('place-order', { sku: 'broken' }), { authorization: 'Bearer user-1' });
+
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]?.[0])).toContain('MCP tool failed');
+    error.mockRestore();
+  });
+
+  it.each([
+    ['after', (request: object, cancel: object) => [request, cancel]],
+    ['before', (request: object, cancel: object) => [cancel, request]],
+  ])('should answer a batch that cancels its own request %s sending it', async (_case, batch) => {
+    await start();
+    const cancel = { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } };
+
+    const response = await post(batch(placeOrder, cancel), { authorization: 'Bearer user-1' });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('order-pot');
+  });
+
+  it.each([null, undefined, {}])('should answer 401 and run nothing when the authenticator resolves to %o', async (principal) => {
+    const broken = { provide: AUTHENTICATOR, useValue: { authenticate: () => Promise.resolve(principal) } };
+    await start(appModule({ imports: [], providers: [broken] }));
+
+    expect((await post(placeOrder, { authorization: 'Bearer user-1' })).status).toBe(401);
+    expect(placed).toStrictEqual([]);
   });
 
   it('should answer a protocol error to an unknown tool and to malformed messages', async () => {

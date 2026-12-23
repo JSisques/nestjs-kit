@@ -51,7 +51,10 @@ export class McpEndpoint implements OnModuleInit {
     const token = authorization?.match(/^Bearer +(\S+)$/i)?.[1];
     try {
       if (!this.authenticator || token === undefined) throw new UnauthenticatedException();
-      return await this.authenticator.authenticate(token);
+      const principal = (await this.authenticator.authenticate(token)) as Partial<IPrincipal> | null | undefined;
+      // Breaks the contract, but it must not run as anonymous.
+      if (!principal?.userId) throw new UnauthenticatedException();
+      return principal as IPrincipal;
     } catch (error) {
       if (!(error instanceof UnauthenticatedException)) throw error;
       challenge(authorization === undefined ? 'Bearer' : 'Bearer error="invalid_token"');

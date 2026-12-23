@@ -421,7 +421,7 @@ export class PlaceOrderTool implements IMcpTool<string> {
 }
 ```
 
-The message goes through the buses of `CqrsModule`, and its result is sent as JSON; `serializeResult` changes that. A repeated name stops the start, and so does a tool that is transient or request-scoped, directly or through a dependency.
+The message goes through the buses of `CqrsModule`, and its result is sent as JSON; `serializeResult` changes that. A repeated name stops the start, and so does a tool class that is transient or request-scoped, directly or through a dependency. `validateInput` comes from `@jsisques/ddd-kit/transport`.
 
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
@@ -434,7 +434,7 @@ The endpoint is a controller: the global prefix, versioning, guards and body lim
 
 ### Transport
 
-It speaks Streamable HTTP without sessions: each `POST` is answered with JSON on its own, so any instance can take it. The server cannot send notifications to the client, and `GET` and `DELETE` answer 405.
+It speaks Streamable HTTP without sessions: each `POST` is answered with JSON on its own, so any instance can take it. The server cannot send notifications to the client, it ignores the ones that cancel a request, and `GET` and `DELETE` answer 405.
 
 A request with an `Origin` header, which browsers send, answers 403 unless `allowedOrigins` lists it. A web page also needs the CORS of NestJS.
 
@@ -444,7 +444,7 @@ Each request carries `Authorization: Bearer <token>`. The module gives the token
 
 | Request | Answer |
 |---|---|
-| Without a token, or with one that the authenticator rejects with `UnauthenticatedException` | 401 with `WWW-Authenticate`; no tool runs |
+| Without a token, or with one that the authenticator rejects with `UnauthenticatedException` or resolves without a `userId` | 401 with `WWW-Authenticate`; no tool runs |
 | The authenticator fails for another reason | 500, or the status that `HttpErrorsModule` declares for its code |
 
 The kit does not check permissions: do it in the handlers. It does not publish OAuth metadata either, so give the token to the client in its configuration.

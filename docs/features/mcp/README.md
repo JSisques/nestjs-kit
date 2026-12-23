@@ -47,6 +47,7 @@ flowchart LR
 
 - **A new `Server` and transport per request.** Without sessions, the SDK does not let requests share them. The registry of tools is built once.
 - **The transport of the SDK for web standards.** It takes a `Request` and returns a `Response`, so Express and Fastify share the code, and the answer goes through the adapter as any other.
+- **Cancellations are ignored.** The SDK never answers a cancelled request, but its JSON mode waits for every answer of the batch, so one that cancels its own request would hang.
 - **The user is in the execution context, not in an argument.** `runWithMessage` wraps the whole call, so `createMessage` of the tool reads it as well as the handler.
 - **The 401 is an `UnauthorizedException` of NestJS.** The application gets the right status also without `HttpErrorsModule`.
 
