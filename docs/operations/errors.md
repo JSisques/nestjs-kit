@@ -6,6 +6,7 @@ sources:
   - src/http/**
   - src/health/**
   - src/logging/write.ts
+  - src/mikro-orm/**
   - src/shared/**
 verified: ece3709
 status: current
@@ -29,6 +30,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
 | `HealthAggregator requires timeoutMs to be a number > 0` | An invalid `timeoutMs` | ddd-kit, `HealthAggregator` |
+| `MikroOrmPersistenceModule: inboxLeaseMs must be a finite number > 0` | An invalid `inboxLeaseMs` | `src/mikro-orm/mikro-orm.module.ts` |
 | `UnknownElementException` of NestJS | A token in `commandMiddlewares`, `queryMiddlewares` or `eventMiddlewares` that no module provides | `src/cqrs/cqrs.module.ts:CqrsModule.get` |
 
 ## A request fails
@@ -45,6 +47,17 @@ With `HttpErrorsModule.forRoot`, the client gets Problem Details. "Retryable" me
 | `INTERNAL_ERROR` | 500 | Anything else | `An unexpected error occurred.` | Unknown |
 
 To find the cause of a 500, take `x-correlation-id` from the response, which `ContextModule` adds, and search the log for the entry `Request failed` with that `correlationId`.
+
+## Persistence fails
+
+These come from `/mikro-orm`. A request that lets one through answers as the table above says.
+
+| Error | HTTP | Cause | What to do |
+|---|---|---|---|
+| `VersionConflictException`, code `VERSION_CONFLICT` | 409 | `save` or `delete` of an aggregate that someone else changed, or a new one whose id is stored | Load it again and retry, or give up |
+| `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
+| `A nested run of this unit of work is still running: await it before starting another one` | 500 | Two nested runs of one unit at the same time | Await the first before the second |
+| `relation "outbox_messages" does not exist`, or `inbox_messages` | 500 | The entity is missing from `entities`, or its migration did not run. The application starts and fails on first use | Add the entity and run the migration |
 
 ## Entries in the log
 

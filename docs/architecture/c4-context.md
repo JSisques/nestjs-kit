@@ -11,7 +11,7 @@ status: current
 
 # System context
 
-`@jsisques/nestjs-kit` is a library. It has no process, database or deployment of its own: it runs inside each NestJS application that installs it. It connects the contracts of `@jsisques/ddd-kit` to NestJS ([ADR-0001](../decisions/0001-the-kit-connects-ddd-kit-to-nestjs.md)).
+`@jsisques/nestjs-kit` is a library. It has no process, database or deployment of its own (`/mikro-orm` uses the database of the application): it runs inside each NestJS application that installs it. It connects the contracts of `@jsisques/ddd-kit` to NestJS ([ADR-0001](../decisions/0001-the-kit-connects-ddd-kit-to-nestjs.md)).
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,9 @@ flowchart LR
         ddd["ddd-kit<br/>Contracts and framework-free logic"]
         nest["NestJS 12<br/>on Express or Fastify"]
         pino["pino<br/>(optional)"]
+        mikro["MikroORM 7<br/>(optional)"]
     end
+    db[("PostgreSQL")]
     npm["npm registry"]
     client -->|"Sends HTTP requests to"| app
     orchestrator -->|"Probes liveness and readiness of"| app
@@ -31,6 +33,8 @@ flowchart LR
     kit -->|"Implements and wires the ports of"| ddd
     kit -->|"Extends"| nest
     kit -->|"Writes logs with"| pino
+    kit -->|"Stores data with"| mikro
+    mikro -->|"Reads and writes"| db
     npm -->|"Delivers the package to"| app
 ```
 
@@ -40,6 +44,8 @@ flowchart LR
 | `@jsisques/ddd-kit` | Owns the ports, the buses, the execution context and the Problem Details format | Required peer |
 | `@nestjs/common`, `@nestjs/core` | The framework | Required peers |
 | `pino` | Writes the entries of `/logging` | Optional peer |
+| `@mikro-orm/core`, `@mikro-orm/postgresql` | Run the persistence of `/mikro-orm`; the application configures them, with `@mikro-orm/nestjs` | Optional peers |
+| PostgreSQL | Stores the data, the outbox and the inbox | Through the MikroORM of the application |
 | npm registry | Distributes the package; see [release and publish](../operations/release-and-publish.md) | Trusted publishing (OIDC) |
 
 The version ranges are in `package.json:peerDependencies`. The application and the kit must share a single copy of ddd-kit, because two copies break `instanceof` and the context store ([ADR-0003](../decisions/0003-one-package-with-a-subpath-per-module.md)).
@@ -55,6 +61,7 @@ flowchart TB
     cqrs["/cqrs"]
     http["/http"]
     health["/health"]
+    mikroorm["/mikro-orm"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
     shared["src/shared<br/>(internal)"]
     logging --> token
@@ -66,6 +73,6 @@ flowchart TB
     health --> shared
 ```
 
-The arrows are the only imports between folders. `/context` imports no other module: it meets the rest through ddd-kit.
+The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http` and `/health` do not load pino, which is optional. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health` and `/mikro-orm` do not load pino, which is optional, and that only `/mikro-orm` loads MikroORM. The root entry point, `src/index.ts`, exports nothing.

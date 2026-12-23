@@ -49,7 +49,7 @@ Decided by the parent; public names are fixed. The in-memory adapters of ddd-kit
 - `MikroOrmPersistenceModule` provides `OUTBOX` (`MikroOrmOutbox`, an `IOutbox`) and `INBOX` (`MikroOrmInbox`, an `IInbox`). `forRoot({ inboxLeaseMs? })`: the contract of `IInbox` asks that the claims of a crashed process expire; 5 minutes by default.
 - The kit exports the entities `OutboxMessageEntity` (`outbox_messages`) and `InboxMessageEntity` (`inbox_messages`). The application adds them to `entities`, so its own migrations create the tables. An application that uses neither registers neither.
 - Every operation joins the running transaction, if there is one, and otherwise commits on its own. None asks for a second connection while the caller holds one: with a full pool that hangs (L10).
-- `append` outside a run throws `UnitOfWorkNotActiveException`. Entries are claimed in the order in which they were appended (an identity column), not in that of the commits, which keeps the order within one aggregate without serializing every command.
+- `append` outside a run throws `UnitOfWorkNotActiveException`. Entries are claimed in the order in which they were appended (a sequence), not in that of the commits, which keeps the order within one aggregate without serializing every command.
 - `claimPending` is a single statement with `FOR UPDATE SKIP LOCKED`, so parallel relays never share an entry. Leases use the clock of the database, which every instance shares.
 - `claim` of the inbox is a single upsert. Outside a run, a parallel claim answers `in-progress`. When the application claims, handles and completes inside one run, a duplicate waits for the first to end, and a crash or a failure discards the claim with the data: each message is handled exactly once. This replaces the first idea, a claim outside the transaction, which needs a second connection and leaves the claim held after a rollback.
 - Events and inbox values are stored as JSON: a payload must be made of what JSON can hold.
@@ -59,7 +59,7 @@ Decided by the parent; public names are fixed. The in-memory adapters of ddd-kit
 
 - [x] T1 (S1, S3, S6) Module, unit of work, middlewares, PostgreSQL tests, CI. ADR-0011: MikroORM first, how it is isolated and tested. Worker. Commit `feat(mikro-orm): ...`
 - [x] T2 (S4) Repositories. Inline. Branch `feat/mikro-orm-repositories`.
-- [ ] T3 (S5) Outbox and inbox. Worker (context backstop). Branch `feat/mikro-orm-outbox-inbox`, on top of T2. ADR-0012 and the architecture docs of `/mikro-orm`.
+- [x] T3 (S5) Outbox and inbox. Worker (context backstop). Branch `feat/mikro-orm-outbox-inbox`, on top of T2. ADR-0012 and the architecture docs of `/mikro-orm`.
 
 Docs in each task: README (module table and usage section), ROADMAP, ADR index, local-setup (Docker).
 
@@ -76,3 +76,6 @@ Docs in each task: README (module table and usage section), ROADMAP, ADR index, 
 - L9 (T2 evidence): `pnpm check` on Node 22.24.0, 236 tests pass; `src/mikro-orm` also passes on MikroORM 7.2.6. S4 is proved by `src/mikro-orm/repositories.spec.ts`, where the filters and orders are compared with `InMemoryReadRepository` over the same rows. ddd-kit does not export `stampEventEnvelopes`, so the write repository repeats it.
 - L10 (T2 review and verification): both found that a repeated create read the stored version through a second connection, which hangs when the pool is full; new ids now take an advisory lock instead. Embeddables were merged with the stored value; they are now replaced. Numbers inside JSON sort as text: documented, not built. The independent verifier ran 310 combinations against `applyCriteria`.
 - L11 (user): agreed to run `gentle-ai sync --agent pi`, which the native review needed.
+- L12 (T3 evidence): `pnpm check` passes with 278 tests, and `src/mikro-orm` on MikroORM 7.2.6. S5 is proved by `src/mikro-orm/outbox-inbox.spec.ts`. The parent added the unique index on `position`.
+- L13 (T3 review and verification): the review approved it. The verifier found that the SQL of the outbox and inbox always went to `public`, whatever the `search_path`; fixed with a test. Also added after them: `processed_at` in the inbox, so that old rows can be deleted; all column names pinned; the order of the outbox documented as holding with one relay at a time.
+- L14 (user, verbatim): "y si crealas y haz esto tambien Quedan dos mejoras menores de tests: probar una estrategia de nombres de columnas personalizada y liberar siempre la transacción en el test de reclamaciones paralelas." The first test found that `.name()` of MikroORM does not pin the column, although its docs call it an alias of `fieldName`: the entities now use `fieldName`.

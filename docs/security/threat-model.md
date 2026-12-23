@@ -6,6 +6,7 @@ sources:
   - src/logging/**
   - src/http/**
   - src/health/**
+  - src/mikro-orm/**
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
@@ -23,7 +24,9 @@ flowchart LR
     subgraph app["Application with the kit"]
         modules["/context, /http, /health"]
         logging["/logging"]
+        persistence["/mikro-orm"]
     end
+    db[("PostgreSQL")]
     readers(["Readers of the log"])
     ci["GitHub Actions"]
     npm["npm registry"]
@@ -32,6 +35,7 @@ flowchart LR
     logging -->|"2. Log entries"| readers
     ci -->|"3. Publishes the package to"| npm
     npm -->|"Installed by"| app
+    persistence -->|"4. Queries and stored payloads"| db
 ```
 
 ## 1. Client → application
@@ -65,6 +69,18 @@ flowchart LR
 | Tampering | A compromised action or tool changes the package | `pnpm install --frozen-lockfile` and `pnpm check` run before publishing | Actions are pinned by tag, not by commit, and `publish.yml` installs `npm@latest` |
 | Tampering | A malicious update of a dependency is merged | CI runs on each pull request | `renovate.json` merges updates on its own when the checks pass |
 | Elevation of privilege | The release token is misused | The [setup](../operations/release-and-publish.md) asks for a fine-grained token for this repository only | Its real scope is in the settings of GitHub and was not checked |
+
+## 4. Application → PostgreSQL
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Tampering | SQL in a filter value or a message id | MikroORM escapes every value | None |
+| Information disclosure | A client filters by a private column or relation | `parseCriteria` accepts only the fields of the `FilterFieldRegistry` | `MikroOrmReadRepository` accepts any property of the entity: build a `Criteria` from client input only through the registry |
+| Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events and inbox values are stored in clear | Do not put secrets in payloads, and restrict who can read the tables |
+| Denial of service | The inbox grows with every message id | None: processed rows are never deleted | Delete old rows from the application by `processed_at`, once their messages cannot arrive again |
+| Spoofing | A message with a forged id marks a real one as processed | None: the inbox trusts the id | Consume only from trusted sources |
+
+The connection, its credentials and TLS belong to the MikroORM configuration of the application.
 
 ## Open questions
 

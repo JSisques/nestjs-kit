@@ -32,3 +32,8 @@ status: current
 | Health indicator | A provider that checks one dependency | A metric | `@HealthIndicator` |
 | Liveness | Whether the process answers; an orchestrator restarts what fails it | Readiness | `/health/live` |
 | Readiness | Whether the instance can take traffic; failing it does not ask for a restart | Liveness | `/health/ready` |
+| Unit of work | Work whose changes are committed together or not at all | A database connection | `IUnitOfWork`, `UNIT_OF_WORK` |
+| Outbox | Integration events stored with the data until a relay delivers them | The `EventBus`, which works inside one process | `IOutbox`, `OUTBOX` |
+| Inbox | The ids of received messages, so a repeated one is not processed twice | A queue of incoming messages | `IInbox`, `INBOX` |
+| Claim | Taking an outbox entry or a message id so that nobody else takes it | A claim of an authentication token | `claimPending`, `IInbox.claim` |
+| Lease | How long a claim lasts when nothing ends it | A database lock | `leaseMs`, `inboxLeaseMs` |
