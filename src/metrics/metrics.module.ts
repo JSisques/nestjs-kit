@@ -9,6 +9,7 @@ import { toRoute } from '../shared/to-route.js';
 import { recordHttpRequests } from './http-metrics.js';
 import { OpenTelemetryMetrics } from './open-telemetry-metrics.js';
 import { OPTIONS, type IMetricsOptions } from './options.js';
+import { observeProcess } from './process-metrics.js';
 
 // timingSafeEqual needs both sides of one length.
 const hash = (token: string): Buffer => createHash('sha256').update(token).digest();
@@ -21,6 +22,8 @@ export class MetricsModule implements OnModuleInit {
     @Inject(METRICS) private readonly metrics: OpenTelemetryMetrics,
     @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
   ) {
+    if (options.process !== false) observeProcess(metrics.meter);
+
     // As in `ContextModule`: before the body parser and the routes, so what they reject is recorded too.
     if (options.http === false) return;
     host.init$.subscribe(() => {
