@@ -8,7 +8,7 @@ When a piece is planned, add it to a release with its issue. When its release is
 
 | Module | What it would connect | Issue |
 |---|---|---|
-| `/mikro-orm` | Repositories, `Criteria`, `IUnitOfWork`, `IOutbox` and `IInbox` to MikroORM 7 on PostgreSQL. The unit of work and the repositories are done | [#19](https://github.com/JSisques/nestjs-kit/issues/19) |
+| `/mikro-orm` | Repositories, `Criteria`, `IUnitOfWork`, `IOutbox` and `IInbox` to MikroORM 7 on PostgreSQL. Everything is done; only the release is pending | [#19](https://github.com/JSisques/nestjs-kit/issues/19) |
 
 ## Later
 

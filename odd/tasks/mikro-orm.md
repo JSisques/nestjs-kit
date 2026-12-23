@@ -59,7 +59,7 @@ Decided by the parent; public names are fixed. The in-memory adapters of ddd-kit
 
 - [x] T1 (S1, S3, S6) Module, unit of work, middlewares, PostgreSQL tests, CI. ADR-0011: MikroORM first, how it is isolated and tested. Worker. Commit `feat(mikro-orm): ...`
 - [x] T2 (S4) Repositories. Inline. Branch `feat/mikro-orm-repositories`.
-- [ ] T3 (S5) Outbox and inbox. Worker (context backstop). Branch `feat/mikro-orm-outbox-inbox`, on top of T2. ADR-0012 and the architecture docs of `/mikro-orm`.
+- [x] T3 (S5) Outbox and inbox. Worker (context backstop). Branch `feat/mikro-orm-outbox-inbox`, on top of T2. ADR-0012 and the architecture docs of `/mikro-orm`.
 
 Docs in each task: README (module table and usage section), ROADMAP, ADR index, local-setup (Docker).
 
@@ -76,3 +76,4 @@ Docs in each task: README (module table and usage section), ROADMAP, ADR index, 
 - L9 (T2 evidence): `pnpm check` on Node 22.24.0, 236 tests pass; `src/mikro-orm` also passes on MikroORM 7.2.6. S4 is proved by `src/mikro-orm/repositories.spec.ts`, where the filters and orders are compared with `InMemoryReadRepository` over the same rows. ddd-kit does not export `stampEventEnvelopes`, so the write repository repeats it.
 - L10 (T2 review and verification): both found that a repeated create read the stored version through a second connection, which hangs when the pool is full; new ids now take an advisory lock instead. Embeddables were merged with the stored value; they are now replaced. Numbers inside JSON sort as text: documented, not built. The independent verifier ran 310 combinations against `applyCriteria`.
 - L11 (user): agreed to run `gentle-ai sync --agent pi`, which the native review needed.
+- L12 (T3 evidence): `pnpm check` passes with 278 tests, and `src/mikro-orm` on MikroORM 7.2.6. S5 is proved by `src/mikro-orm/outbox-inbox.spec.ts`. The parent added the unique index on `position`.

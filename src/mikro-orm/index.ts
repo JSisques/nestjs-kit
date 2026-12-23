@@ -1,3 +1,6 @@
+export { InboxMessageEntity } from './inbox-message.entity.js';
+export { MikroOrmInbox } from './mikro-orm-inbox.js';
+export { MikroOrmOutbox } from './mikro-orm-outbox.js';
 export { MikroOrmReadRepository, type IMikroOrmReadRepositoryOptions } from './mikro-orm-read-repository.js';
 export { MikroOrmUnitOfWork } from './mikro-orm-unit-of-work.js';
 export {
@@ -5,5 +8,6 @@ export {
   type IMikroOrmWriteRepositoryOptions,
   type IVersionedModel,
 } from './mikro-orm-write-repository.js';
-export { MikroOrmPersistenceModule } from './mikro-orm.module.js';
-export { ENTITY_MANAGER_MIDDLEWARE, UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE } from './tokens.js';
+export { MikroOrmPersistenceModule, type IMikroOrmPersistenceOptions } from './mikro-orm.module.js';
+export { OutboxMessageEntity } from './outbox-message.entity.js';
+export { ENTITY_MANAGER_MIDDLEWARE, INBOX, OUTBOX, UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE } from './tokens.js';

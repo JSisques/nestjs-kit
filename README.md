@@ -36,7 +36,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
-| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, and stores aggregates and views | `0.2.0` |
+| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox and the inbox | `0.2.0` |
 
 ## `/context`
 
@@ -232,7 +232,7 @@ When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicato
 
 ## `/mikro-orm`
 
-It implements the unit of work and the repositories of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
+It implements the unit of work, the repositories, the outbox and the inbox of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
 
 ```ts
 import { MikroOrmModule } from '@mikro-orm/nestjs';
@@ -304,6 +304,81 @@ export class OrderViews extends MikroOrmReadRepository<string, OrderRow, OrderVi
 `findByCriteria` takes the `Criteria` of `@QueryCriteria`. Its fields are the properties of the entity, dotted for the ones inside a relation, embeddable or JSON property (`origin.country`). A `neq` also finds nulls, `contains` is case-sensitive, nulls sort last, and the primary key breaks ties, so pages do not overlap. Strings sort by the collation of the database, and so does everything inside a JSON property, numbers included: give a number that you sort by its own column.
 
 Each value must have the type of its column, or PostgreSQL may reject the query: set the `fieldTypes` of `@QueryCriteria` for numbers, dates and booleans. A `uuid` column rejects a text that is not one, and `contains` is for text columns.
+
+### Outbox and inbox
+
+The outbox stores integration events in the same transaction as the data. The inbox makes a repeated message run once. Add their entities to MikroORM, so your migrations create the `outbox_messages` and `inbox_messages` tables:
+
+```ts
+import { InboxMessageEntity, OutboxMessageEntity } from '@jsisques/nestjs-kit/mikro-orm';
+
+MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities: [...entities, OutboxMessageEntity, InboxMessageEntity] });
+```
+
+An application that uses neither registers neither. Both use the schema that MikroORM is configured with.
+
+Append inside the command, after you save the aggregate:
+
+```ts
+@CommandHandler(PlaceOrder)
+export class PlaceOrderHandler implements ICommandHandler<PlaceOrder> {
+  constructor(
+    private readonly orders: OrderRepository,
+    @Inject(OUTBOX) private readonly outbox: IOutbox,
+  ) {}
+
+  readonly execute = async (command: PlaceOrder) => {
+    const order = Order.place(command.id);
+    await this.orders.save(order);
+    await this.outbox.append(
+      generateIntegrationEvent({ name: 'order.placed', occurredAt: new Date(), payload: { orderId: command.id } }),
+    );
+  };
+}
+```
+
+The event is committed or discarded with the data. Outside a `run`, `append` throws `UnitOfWorkNotActiveException`. Domain event handlers run after the commit, so they cannot append.
+
+Entries are delivered in the order in which they were appended, not committed. `save` locks the row of the aggregate, so appending after it keeps the order within one aggregate.
+
+The kit does not send anything. Run the `OutboxRelay` of ddd-kit with your own publisher and dead letter queue, and call `relay()` when you want to deliver:
+
+```ts
+const relay = new OutboxRelay(outbox, publisher, deadLetterQueue);
+await relay.relay();
+```
+
+Delivery is at least once. Parallel relays never claim the same entry at the same time. A sent or discarded entry is deleted.
+
+To handle a message exactly once, claim, handle and complete it inside one `run`:
+
+```ts
+await unitOfWork.run(async () => {
+  const claim = await inbox.claim(event.eventId);
+  if (claim.status === 'processed') return;
+  if (claim.status === 'in-progress') throw new MessageInProgressException(`Event ${event.eventId}`);
+  await handle(event);
+  await inbox.complete(event.eventId, claim.token);
+});
+```
+
+A duplicate waits for the first run to end. If that run fails or the process dies, the claim is discarded with the data. This covers what the handler writes in the transaction. It does not cover other effects, such as an HTTP call.
+
+`DuplicateDropEventBusMiddleware` of ddd-kit does the same steps: call its `handle` inside the `run`. When a database error aborts the transaction, its release fails too and goes to `onReleaseError`. The rollback frees the message anyway.
+
+Outside a `run`, each operation commits on its own. A duplicate gets `in-progress` while the claim lasts. The claim of a process that died expires after `inboxLeaseMs`. The handler may then run again, so it must tolerate that.
+
+```ts
+MikroOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
+```
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `inboxLeaseMs` | `300000` (5 minutes) | How long a claim that nothing completes or releases keeps others out |
+
+Events and inbox values are stored as JSON, so use only what JSON can hold. `occurredAt` comes back as a `Date`. A date inside a payload comes back as a string.
+
+The kit never deletes processed inbox rows. The table grows with every message id.
 
 ## Requirements
 

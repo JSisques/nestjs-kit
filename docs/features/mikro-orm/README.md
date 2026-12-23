@@ -1,0 +1,79 @@
+---
+title: MikroORM persistence
+owner: JSisques
+sources:
+  - src/mikro-orm/**
+verified: 819f100
+status: current
+---
+
+# MikroORM persistence
+
+`MikroOrmPersistenceModule` implements the unit of work, the repositories, the outbox and the inbox of ddd-kit with MikroORM 7 on PostgreSQL ([ADR-0011](../../decisions/0011-mikro-orm-comes-first-as-an-optional-peer.md), [ADR-0012](../../decisions/0012-the-outbox-and-inbox-share-the-transaction.md)). For usage and options, see [`/mikro-orm` in the README](../../../README.md#mikro-orm).
+
+## Components (C4 level 3)
+
+```mermaid
+flowchart TB
+    subgraph app["Application"]
+        handler["Command handler"]
+        repos["Repositories that extend the kit's"]
+        relay["OutboxRelay and message consumer"]
+    end
+    subgraph kit["/mikro-orm"]
+        module["MikroOrmPersistenceModule"]
+        uow["MikroOrmUnitOfWork"]
+        write["MikroOrmWriteRepository"]
+        read["MikroOrmReadRepository"]
+        outbox["MikroOrmOutbox"]
+        inbox["MikroOrmInbox"]
+    end
+    orm["MikroORM of the application"]
+    db[("PostgreSQL")]
+    module -->|"Provides"| uow
+    module -->|"Provides"| outbox
+    module -->|"Provides"| inbox
+    handler -->|"Loads and saves with"| repos
+    handler -->|"Appends to"| outbox
+    repos -->|"Extend"| write
+    repos -->|"Extend"| read
+    relay -->|"Claims entries from"| outbox
+    relay -->|"Claims message ids in"| inbox
+    write -->|"Runs in"| uow
+    uow -->|"Opens transactions of"| orm
+    write -->|"Uses"| orm
+    read -->|"Uses"| orm
+    outbox -->|"Runs SQL through"| orm
+    inbox -->|"Runs SQL through"| orm
+    orm -->|"Reads and writes"| db
+```
+
+| Component | Responsibility | Code |
+|---|---|---|
+| `MikroOrmPersistenceModule` | Global module; provides the unit of work, the two middlewares, the outbox and the inbox | `src/mikro-orm/mikro-orm.module.ts` |
+| Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE`, `ENTITY_MANAGER_MIDDLEWARE`, `OUTBOX`, `INBOX` | `src/mikro-orm/tokens.ts` |
+| `MikroOrmUnitOfWork` | `run` over `em.transactional`, savepoints for nested runs, `afterCommit` | `src/mikro-orm/mikro-orm-unit-of-work.ts` |
+| `MikroOrmWriteRepository` | Saves and deletes aggregates with a version check, and publishes their events after the commit | `src/mikro-orm/mikro-orm-write-repository.ts` |
+| `MikroOrmReadRepository` | Finds views by id or `Criteria` | `src/mikro-orm/mikro-orm-read-repository.ts`, `src/mikro-orm/criteria-to-query.ts` |
+| `MikroOrmOutbox` | Stores integration events and leases them to relays | `src/mikro-orm/mikro-orm-outbox.ts` |
+| `MikroOrmInbox` | Claims, completes and releases message ids | `src/mikro-orm/mikro-orm-inbox.ts` |
+| `OutboxMessageEntity`, `InboxMessageEntity` | The two tables, for the migrations of the application | `src/mikro-orm/outbox-message.entity.ts`, `src/mikro-orm/inbox-message.entity.ts` |
+
+## Design notes
+
+- **The application configures MikroORM.** The module only injects `MikroORM`.
+- **One connection per caller.** Every operation joins the running transaction, or commits on its own. A second connection would hang when the pool is full.
+- **Repositories see the database.** Each operation flushes what the application changed, then works in a clean fork.
+- **A nested run must be awaited.** A second one at the same time is rejected, because both would share a connection.
+- **Outbox and inbox are SQL.** The table name is quoted with the schema of MikroORM. Column names are fixed in the entities.
+- **Leases use the clock of the database**, which every instance shares.
+- **JSON columns are `json`, not `jsonb`**, which rejects the character U+0000 and reorders keys.
+
+## Depends on / used by
+
+- Uses: ddd-kit (`application`, `domain`, `infrastructure`), `@mikro-orm/core`, `@mikro-orm/postgresql`, `@nestjs/common` and PostgreSQL. It loads neither pino nor `@mikro-orm/nestjs` (`src/cqrs/imports.spec.ts`).
+- Used by: the application. Its middlewares plug into [cqrs](../cqrs/README.md).
+
+## See also
+
+[Flows](flows.md) · [Errors](../../operations/errors.md) · [Threat model](../../security/threat-model.md)

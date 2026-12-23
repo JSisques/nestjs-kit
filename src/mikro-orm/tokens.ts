@@ -6,3 +6,9 @@ export const UNIT_OF_WORK_MIDDLEWARE = Symbol('UNIT_OF_WORK_MIDDLEWARE');
 
 /** Token of the middleware that gives each message its own `EntityManager`, for queries and events. */
 export const ENTITY_MANAGER_MIDDLEWARE = Symbol('ENTITY_MANAGER_MIDDLEWARE');
+
+/** Injection token of the `IOutbox` of ddd-kit, which is a `MikroOrmOutbox`. */
+export const OUTBOX = Symbol('OUTBOX');
+
+/** Injection token of the `IInbox` of ddd-kit, which is a `MikroOrmInbox`. */
+export const INBOX = Symbol('INBOX');

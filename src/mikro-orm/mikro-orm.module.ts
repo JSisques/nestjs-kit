@@ -3,8 +3,15 @@ import { UnitOfWorkCommandBusMiddleware } from '@jsisques/ddd-kit/infrastructure
 import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Module, type DynamicModule } from '@nestjs/common';
 
+import { MikroOrmInbox } from './mikro-orm-inbox.js';
+import { MikroOrmOutbox } from './mikro-orm-outbox.js';
 import { MikroOrmUnitOfWork } from './mikro-orm-unit-of-work.js';
-import { ENTITY_MANAGER_MIDDLEWARE, UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE } from './tokens.js';
+import { ENTITY_MANAGER_MIDDLEWARE, INBOX, OUTBOX, UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE } from './tokens.js';
+
+export interface IMikroOrmPersistenceOptions {
+  /** How long an inbox claim of a process that crashed keeps others out. 5 minutes by default. */
+  readonly inboxLeaseMs?: number;
+}
 
 /**
  * Provides the persistence of ddd-kit over MikroORM. Import it once, in the root module, next to the
@@ -12,7 +19,10 @@ import { ENTITY_MANAGER_MIDDLEWARE, UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE } from
  */
 @Module({})
 export class MikroOrmPersistenceModule {
-  static forRoot(): DynamicModule {
+  static forRoot({ inboxLeaseMs = 300_000 }: IMikroOrmPersistenceOptions = {}): DynamicModule {
+    if (!Number.isFinite(inboxLeaseMs) || inboxLeaseMs <= 0) {
+      throw new TypeError('MikroOrmPersistenceModule: inboxLeaseMs must be a finite number > 0');
+    }
     return {
       module: MikroOrmPersistenceModule,
       global: true,
@@ -24,6 +34,12 @@ export class MikroOrmPersistenceModule {
           inject: [UNIT_OF_WORK],
         },
         {
+          provide: OUTBOX,
+          useFactory: (orm: MikroORM, unitOfWork: MikroOrmUnitOfWork) => new MikroOrmOutbox(orm.em, unitOfWork),
+          inject: [MikroORM, UNIT_OF_WORK],
+        },
+        { provide: INBOX, useFactory: (orm: MikroORM) => new MikroOrmInbox(orm.em, inboxLeaseMs), inject: [MikroORM] },
+        {
           provide: ENTITY_MANAGER_MIDDLEWARE,
           useFactory: (orm: MikroORM): IBusMiddleware<Command<unknown>> => ({
             handle: (_message, next) => RequestContext.create(orm.em, next),
@@ -31,7 +47,7 @@ export class MikroOrmPersistenceModule {
           inject: [MikroORM],
         },
       ],
-      exports: [UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE, ENTITY_MANAGER_MIDDLEWARE],
+      exports: [UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE, ENTITY_MANAGER_MIDDLEWARE, OUTBOX, INBOX],
     };
   }
 }
