@@ -20,7 +20,8 @@
     "health-check",
     "problem-details",
     "mikro-orm",
-    "mcp"
+    "mcp",
+    "metrics"
   ],
   "packageManager": "pnpm@12.30.1",
   "engines": {
@@ -63,6 +64,10 @@
       "types": "./dist/mcp/index.d.ts",
       "default": "./dist/mcp/index.js"
     },
+    "./metrics": {
+      "types": "./dist/metrics/index.d.ts",
+      "default": "./dist/metrics/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -80,6 +85,9 @@
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@nestjs/common": "^12.7.0",
     "@nestjs/core": "^12.7.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/exporter-prometheus": "^0.303.0",
+    "@opentelemetry/sdk-metrics": "^3.2.0",
     "pino": "^10.0.0"
   },
   "peerDependenciesMeta": {
@@ -90,6 +98,15 @@
       "optional": true
     },
     "@modelcontextprotocol/sdk": {
+      "optional": true
+    },
+    "@opentelemetry/api": {
+      "optional": true
+    },
+    "@opentelemetry/exporter-prometheus": {
+      "optional": true
+    },
+    "@opentelemetry/sdk-metrics": {
       "optional": true
     },
     "pino": {
@@ -108,6 +125,9 @@
     "@nestjs/platform-express": "^12.7.6",
     "@nestjs/platform-fastify": "^12.7.6",
     "@nestjs/testing": "^12.7.6",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/exporter-prometheus": "^0.303.0",
+    "@opentelemetry/sdk-metrics": "^3.2.0",
     "@testcontainers/postgresql": "^12.2.3",
     "@types/node": "^26.6.11",
     "eslint": "^10.16.0",

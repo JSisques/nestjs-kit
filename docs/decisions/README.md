@@ -25,3 +25,4 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0011](0011-mikro-orm-comes-first-as-an-optional-peer.md) | MikroORM comes first, as an optional peer tested against PostgreSQL | Accepted |
 | [0012](0012-the-outbox-and-inbox-share-the-transaction.md) | The outbox and the inbox share the transaction of the data | Accepted |
 | [0013](0013-mcp-has-no-sessions-and-authenticates-each-request.md) | MCP has no sessions, and authenticates each request | Accepted |
+| [0014](0014-metrics-use-opentelemetry-behind-a-token.md) | Metrics use OpenTelemetry, behind a token | Accepted |

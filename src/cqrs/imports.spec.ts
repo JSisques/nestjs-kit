@@ -50,7 +50,7 @@ it('should not load pino from /health', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
-it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mcp/index.ts'])(
+it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mcp/index.ts', 'metrics/index.ts'])(
   'should not load MikroORM from %s',
   (entry) => {
     const packages = packagesImportedBy([new URL(entry, src)]);
@@ -66,7 +66,7 @@ it('should load neither pino nor @mikro-orm/nestjs from /mikro-orm', () => {
   expect(packages.filter((name) => name.startsWith('pino') || name === '@mikro-orm/nestjs')).toStrictEqual([]);
 });
 
-it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts'])(
+it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'metrics/index.ts'])(
   'should not load the MCP SDK from %s',
   (entry) => {
     const packages = packagesImportedBy([new URL(entry, src)]);
@@ -79,5 +79,21 @@ it('should not load pino from /mcp', () => {
   const packages = packagesImportedBy([new URL('mcp/index.ts', src)]);
 
   expect(packages).toContain('@jsisques/ddd-kit/mcp');
+  expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
+});
+
+it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'mcp/index.ts'])(
+  'should not load OpenTelemetry from %s',
+  (entry) => {
+    const packages = packagesImportedBy([new URL(entry, src)]);
+
+    expect(packages.filter((name) => name.startsWith('@opentelemetry'))).toStrictEqual([]);
+  },
+);
+
+it('should not load pino from /metrics', () => {
+  const packages = packagesImportedBy([new URL('metrics/index.ts', src)]);
+
+  expect(packages).toContain('@opentelemetry/sdk-metrics');
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });

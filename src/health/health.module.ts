@@ -7,11 +7,9 @@ import { DiscoveryModule, DiscoveryService, HttpAdapterHost, ModuleRef } from '@
 import { LOGGER } from '../logging/logger.token.js';
 import { assertSingleton } from '../shared/assert-singleton.js';
 import { findProvider } from '../shared/find-provider.js';
+import { toRoute } from '../shared/to-route.js';
 import { HEALTH_INDICATOR } from './health-indicator.decorator.js';
 import { OPTIONS, type IHealthOptions } from './options.js';
-
-// As in a controller, the leading slash is optional. The adapters need it: without it, Express never matches.
-const toRoute = (path: string): string => (path.startsWith('/') ? path : `/${path}`);
 
 /** Serves liveness and readiness from the health indicators of the application. Import `forRoot` once, in the root module. */
 @Module({})

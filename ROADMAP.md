@@ -15,6 +15,7 @@ When a piece is planned, add it to a release with its issue. When its release is
 | Module | What it would connect | Issue |
 |---|---|---|
 | `/mcp` | `McpToolRegistry` to a NestJS controller. Everything is done; only the release is pending | [#10](https://github.com/JSisques/nestjs-kit/issues/10) |
+| `/metrics` | `IMetrics` to Prometheus through OpenTelemetry. Everything is done; only the release is pending | [#6](https://github.com/JSisques/nestjs-kit/issues/6) |
 
 ## Later
 
@@ -23,7 +24,6 @@ Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-lab
 | Module | What it would connect | Issue |
 |---|---|---|
 | `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox` | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
-| `/metrics` | `IMetrics` to Prometheus, with a `/metrics` endpoint | [#6](https://github.com/JSisques/nestjs-kit/issues/6) |
 | `/graphql` | The `graphql` subpath of ddd-kit to `@nestjs/graphql` | [#7](https://github.com/JSisques/nestjs-kit/issues/7) |
 | `/auth` | `IAuthenticator` and `IAuthorizer` to guards | [#8](https://github.com/JSisques/nestjs-kit/issues/8) |
 | `/messaging` | `OutboxRelay` and `IMessagePublisher` / `IMessageConsumer` to a broker | [#9](https://github.com/JSisques/nestjs-kit/issues/9) |

@@ -8,6 +8,7 @@ sources:
   - src/logging/write.ts
   - src/mikro-orm/**
   - src/mcp/**
+  - src/metrics/**
   - src/shared/**
 verified: ece3709
 status: current
@@ -30,6 +31,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be an MCP tool: …` | The same two causes, in a tool | `src/shared/assert-singleton.ts` |
 | `McpToolRegistry: a tool named "<name>" is already registered` | Two tools share a `name` | ddd-kit, `McpToolRegistry` |
 | `McpModule: provide an IAuthenticator under AUTHENTICATOR, or set allowAnonymous to serve the tools to anyone.` | No module provides `AUTHENTICATOR` | `src/mcp/mcp-endpoint.ts` |
+| `MetricsModule: set a token, or set allowAnonymous to serve the metrics to anyone.` | `token` is missing or empty, often because its environment variable is not set | `src/metrics/metrics.module.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
 | `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
@@ -78,6 +80,10 @@ These come from `/mcp`, with or without `HttpErrorsModule`.
 | 405 | `GET` or `DELETE`: there are no streams or sessions | None: clients handle it |
 | 200 with a JSON-RPC `error` | An unknown tool or method | Fix the client |
 | 200 with `isError` | The tool failed; its `code` and `status` are those of the exception | From 500 on, search the log for `MCP tool failed` |
+
+## A scrape fails
+
+`/metrics` answers 401 without a body, also with `HttpErrorsModule`. `WWW-Authenticate: Bearer` means that no token came; with `error="invalid_token"`, that it is not the one of `MetricsModule`. Set the same one in `authorization.credentials` of Prometheus.
 
 ## Entries in the log
 
