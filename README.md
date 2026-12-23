@@ -1,11 +1,20 @@
 # @jsisques/nestjs-kit
 
 [![ci](https://github.com/JSisques/nestjs-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/JSisques/nestjs-kit/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
 NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
-> **Status:** not on npm yet. `/context`, `/logging`, `/cqrs`, `/http` and `/health` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
+> **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
+
+## Install
+
+```sh
+npm install @jsisques/nestjs-kit @jsisques/ddd-kit
+```
+
+`/logging` also needs `pino`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -222,7 +231,7 @@ When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicato
 
 ## Requirements
 
-- NestJS 12
+- NestJS 12.7 or later
 - Node.js `^20.19.0 || ^22.13.0 || >=24`
 - An ESM project
 
