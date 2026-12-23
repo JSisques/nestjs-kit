@@ -15,7 +15,7 @@ When a piece is planned, add it to a release with its issue. When its release is
 | Module | What it would connect | Issue |
 |---|---|---|
 | `/mcp` | `McpToolRegistry` to a NestJS controller. Everything is done; only the release is pending | [#10](https://github.com/JSisques/nestjs-kit/issues/10) |
-| `/metrics` | `IMetrics` to Prometheus through OpenTelemetry. Everything is done; only the release is pending | [#6](https://github.com/JSisques/nestjs-kit/issues/6) |
+| `/metrics` | `IMetrics` and the duration of HTTP requests to Prometheus through OpenTelemetry. Everything is done; only the release is pending | [#6](https://github.com/JSisques/nestjs-kit/issues/6), [#33](https://github.com/JSisques/nestjs-kit/issues/33) |
 
 ## Later
 

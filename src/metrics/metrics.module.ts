@@ -6,6 +6,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { METRICS } from '../cqrs/tokens.js';
 import { bearerToken } from '../shared/bearer-token.js';
 import { toRoute } from '../shared/to-route.js';
+import { recordHttpRequests } from './http-metrics.js';
 import { OpenTelemetryMetrics } from './open-telemetry-metrics.js';
 import { OPTIONS, type IMetricsOptions } from './options.js';
 
@@ -19,7 +20,14 @@ export class MetricsModule implements OnModuleInit {
     @Inject(OPTIONS) private readonly options: IMetricsOptions,
     @Inject(METRICS) private readonly metrics: OpenTelemetryMetrics,
     @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
-  ) {}
+  ) {
+    // As in `ContextModule`: before the body parser and the routes, so what they reject is recorded too.
+    if (options.http === false) return;
+    host.init$.subscribe(() => {
+      // An application context emits too, with no adapter.
+      if (host.httpAdapter) recordHttpRequests(host.httpAdapter, metrics.meter);
+    });
+  }
 
   static forRoot(options: IMetricsOptions): DynamicModule {
     return {

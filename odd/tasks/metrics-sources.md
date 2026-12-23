@@ -20,7 +20,7 @@ From the issues and the owner's answers. "Las dos activas": "Como la observabili
 
 - **HTTP.** `http.server.request.duration`, unit `s`, bucket boundaries of the conventions (0.005 to 10), attributes `http.request.method`, `http.response.status_code` and `http.route`. In `/metrics` it is `http_server_request_duration`, in seconds, unlike the bus metrics, which ddd-kit records in milliseconds: the README says so.
   - Registered when the adapter is ready (`HttpAdapterHost.init$`, as `ContextModule` does), so it also covers what the body parser or a guard rejects.
-  - Express: a middleware that waits for the `close` of the response and reads the route that Express matched. Fastify: an `onResponse` hook with `request.routeOptions.url` and `reply.elapsedTime`, because a middleware gets the raw request, without the route.
+  - Express: a middleware that waits for the `close` of the response and reads the route that Express matched. Express also takes module middlewares and the not-found handler under a prefix for routes, so the not-found handler of the adapter is wrapped to drop the route. Fastify: hooks, because a middleware gets the raw request, without the route. `onResponse` does not run when the client leaves, nor `onRequest` when CORS answers a preflight, so both are used and each request is recorded once.
   - A client that leaves before the answer is recorded without a status.
   - `/health` and `/metrics` are recorded as any other route; a query leaves them out by `http_route`.
 - **Process.** Observable instruments, read when a reader collects: `process.cpu.time` (`cpu.mode`: `user`, `system`; `s`), `process.memory.usage` (`By`), `v8js.memory.heap.used` (per `v8js.heap.space.name`; `By`) and `nodejs.eventloop.time` (`nodejs.eventloop.state`: `active`, `idle`; `s`). All are absolute or cumulative readings: nothing is reset, so several readers do not disturb each other, and there is no timer to stop.
@@ -28,7 +28,7 @@ From the issues and the owner's answers. "Las dos activas": "Como la observabili
 
 ## Tasks
 
-- [ ] T1 (S1-S3) HTTP. Branch `feat/metrics-http`, on `feat/metrics`. Worker (context backstop). Risk: none.
+- [x] T1 (S1-S3) HTTP. Branch `feat/metrics-http`, on `feat/metrics`. Worker (context backstop). Risk: none.
 - [ ] T2 (S4-S5) Process. Branch `feat/metrics-process`, on T1. Worker. Risk: none.
 - [ ] T3 (S6-S8) Readers. Branch `feat/metrics-readers`, on T2. Worker. Risk: item 2 (the start check of the token changes).
 
@@ -37,3 +37,5 @@ From the issues and the owner's answers. "Las dos activas": "Como la observabili
 - L1 (user, verbatim): "Como de complicado es hacer esto? Qué queda fuera: métricas del proceso (CPU, memoria), métricas de las peticiones HTTP y otros destinos como OTLP. La issue no los pedía. y debería ir aqui o en ddd-kit?"
 - L2 (user, verbatim): "Crea las issues correspondientes e implementalas, hazme las preguntas que necesites"
 - L3 (user): from a questionnaire, "PRs apilados", "Las dos activas", "La app pasa el lector" and "Sin token no se sirve", as quoted in the specs.
+- L4 (T1 evidence): RED, 18 of 20 new tests failed; the two of `http: false` passed, since nothing was recorded. GREEN: `pnpm check` passes. S1 to S3 are proved by `src/metrics/http-metrics.spec.ts` on Express and Fastify. The design of the routes changed as written above, after tests that failed.
+- L5 (found, not fixed here): `ContextModule` throws an uncaught error in an application context, because `init$` emits there with no adapter. It is in 0.1.0. Reproduced; it needs its own issue.

@@ -474,6 +474,7 @@ export class AppModule {}
 | `token` | required | The bearer token that Prometheus sends |
 | `allowAnonymous` | `false` | Without a `token`, serves the metrics to anyone |
 | `path` | `/metrics` | Path of the endpoint |
+| `http` | `true` | Records the duration of every HTTP request |
 
 Without a `token`, or with an empty one, the application does not start, unless `allowAnonymous` says that anyone may read the metrics. Any other token answers 401. Use a long random one, and give it to Prometheus:
 
@@ -499,6 +500,22 @@ With the observability of `CqrsModule`, every command, query and batch of events
 
 A batch of several events is one message, whose `message` joins their names with commas.
 
+Every HTTP request, unless `http` is `false`, with the names of the OpenTelemetry conventions:
+
+| Metric | Type | Labels |
+|---|---|---|
+| `http_server_request_duration` | Histogram, in seconds | `http_request_method`, `http_response_status_code`, `http_route` |
+
+- This one is in seconds; `bus_message_duration` is in milliseconds.
+- `http_route` is the template, such as `/orders/:id`, never the URL. A request that matches no route has none, and neither has one that is rejected before a route is found, such as a body that Express cannot parse.
+- A client that leaves before the answer is recorded without `http_response_status_code`.
+- On Fastify, the preflights that CORS answers have the route `*`.
+- `/health` and `/metrics` are recorded too. To leave them out of a query:
+
+```promql
+sum(rate(http_server_request_duration_count{http_route!~".*/(health|metrics)(/.*)?"}[5m]))
+```
+
 For your own metrics, inject `METRICS`, also exported by `/cqrs`:
 
 ```ts
@@ -509,10 +526,10 @@ this.metrics.observe('payment.duration', 120); // payment_duration
 ```
 
 - Name metrics and tags with letters, digits, `.` and `_`, starting with a letter. Prometheus gets each `.` as `_`, so `a.b` and `a_b` collide.
-- The buckets of a histogram go from 0 to 10000, meant for milliseconds.
+- The buckets of your histograms go from 0 to 10000, meant for milliseconds.
 - Use tags with few values, never ids: OpenTelemetry keeps up to 2000 combinations per metric and groups the rest under `otel_metric_overflow`.
 - Metrics live in the memory of each instance and start from zero with it, so Prometheus has to scrape every instance.
-- It does not record metrics of the process, such as CPU or memory, or of HTTP requests.
+- It does not record metrics of the process, such as CPU or memory.
 
 ## Requirements
 
