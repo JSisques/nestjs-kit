@@ -1,7 +1,10 @@
 import { pino, type Level, type Logger } from 'pino';
 
+import { summarizeHttp } from './summarize-http.js';
+
 // Redacting copies the fields, and the copy of a Date or a URL loses its value.
-function toPlain(value: unknown): unknown {
+function toPlain(field: unknown): unknown {
+  const value = summarizeHttp(field);
   const { toJSON } = (value ?? {}) as { toJSON?: unknown };
   return typeof toJSON === 'function' ? toJSON.call(value) : value;
 }
@@ -10,7 +13,7 @@ function toPlain(value: unknown): unknown {
 export function write(logger: Logger, level: Level, message: string, fields: () => Readonly<Record<string, unknown>>): void {
   try {
     try {
-      const entries = Object.entries(fields()).map(([key, value]) => [
+      const entries = Object.entries(summarizeHttp(fields()) as object).map(([key, value]) => [
         key,
         value instanceof Error ? pino.stdSerializers.err(value) : toPlain(value),
       ]);

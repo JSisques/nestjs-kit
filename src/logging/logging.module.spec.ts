@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 
 import { runWithMessage, type ILogger } from '@jsisques/ddd-kit/application';
-import { Controller, Get, Inject, Injectable, Logger, Module, type INestApplication } from '@nestjs/common';
+import { Controller, Get, Inject, Injectable, Logger, Module, Req, Res, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
@@ -234,7 +234,19 @@ const meet = (): Promise<void> =>
 
 @Controller()
 class OrderController {
-  constructor(@Inject(LOGGER) private readonly logger: ILogger) {}
+  constructor(
+    @Inject(LOGGER) private readonly logger: ILogger,
+    @Inject(NestPinoLogger) private readonly nest: NestPinoLogger,
+  ) {}
+
+  @Get('whole-request')
+  wholeRequest(@Req() req: object, @Res({ passthrough: true }) res: { header(name: string, value: string): unknown }) {
+    res.header('set-cookie', 'sid=s3cret');
+    this.logger.log('info', 'whole request', { req, res });
+    this.logger.log('info', 'request as fields', req as Record<string, unknown>);
+    this.nest.log({ req });
+    this.nest.log(req);
+  }
 
   @Get('orders')
   async orders() {
@@ -287,6 +299,19 @@ describe.each([
       const ids = entries.filter((entry) => entry['msg'] === msg).map((entry) => entry['correlationId']);
       expect(ids.sort()).toStrictEqual(['one', 'two']);
     }
+  });
+
+  it('should summarize a whole request or response, without its credentials', async () => {
+    await fetch(`${url}/whole-request`, { headers: { authorization: 's3cret', cookie: 'sid=s3cret' } });
+
+    expect(byMessage('whole request')).toMatchObject({
+      req: { method: 'GET', url: '/whole-request', headers: { authorization: '[Redacted]', cookie: '[Redacted]' } },
+      // pino gives no status until the headers are sent.
+      res: { statusCode: null },
+    });
+    expect(byMessage('request as fields')).toMatchObject({ method: 'GET', url: '/whole-request' });
+    expect(entries).toHaveLength(4);
+    expect(JSON.stringify(entries)).not.toContain('s3cret');
   });
 
   it('should write an unhandled exception with its stack and correlation id', async () => {
