@@ -12,6 +12,7 @@ import { Inject, Module, type DynamicModule, type InjectionToken, type OnModuleI
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
 
 import { LOGGER } from '../logging/logger.token.js';
+import { assertSingleton } from '../shared/assert-singleton.js';
 import { findProvider } from '../shared/find-provider.js';
 import type { ICqrsOptions } from './cqrs-options.js';
 import { COMMAND_HANDLED, EVENTS_HANDLED, QUERY_HANDLED } from './decorators.js';
@@ -20,15 +21,6 @@ import { COMMAND_BUS, EVENT_BUS, METRICS, QUERY_BUS } from './tokens.js';
 const OPTIONS = Symbol('CQRS_OPTIONS');
 
 const NO_METRICS: IMetrics = { increment: () => {}, observe: () => {} };
-
-type InstanceWrapper = ReturnType<DiscoveryService['getProviders']>[number];
-
-function assertSingleton(wrapper: InstanceWrapper, name: string): void {
-  const reason = !wrapper.isDependencyTreeStatic()
-    ? 'request-scoped, directly or through a dependency'
-    : wrapper.isTransient && 'transient';
-  if (reason) throw new Error(`${name} cannot be a handler: it is ${reason}. Handlers must be singletons.`);
-}
 
 /** Provides the buses of ddd-kit and registers their handlers. Import it once, in the root module. */
 @Module({})
@@ -102,7 +94,7 @@ export class CqrsModule implements OnModuleInit {
       const events = Reflect.getMetadata(EVENTS_HANDLED, type);
       if (!command && !query && !events) continue;
 
-      assertSingleton(wrapper, type.name);
+      assertSingleton(wrapper, type.name, 'a handler', 'Handlers must be singletons.');
       registered.add(instance);
       if (command) this.commands.register(command, instance as never);
       if (query) this.queries.register(query, instance as never);

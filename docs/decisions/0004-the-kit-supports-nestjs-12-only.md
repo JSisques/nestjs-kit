@@ -5,11 +5,13 @@
 
 ## Decision
 
-The kit supports NestJS 12 and ships ESM only. It supports the same Node.js versions as ddd-kit: `^20.19.0 || ^22.13.0 || >=24`.
+The kit supports NestJS 12, from 12.7.0, and ships ESM only. It supports the same Node.js versions as ddd-kit: `^20.19.0 || ^22.13.0 || >=24`.
 
 ## Context
 
 NestJS 12 ships as ESM, as ddd-kit does. Supporting NestJS 11 too would add a CI matrix and compatibility code.
+
+The kit uses pieces that NestJS added after 12.0.0, and before 12.7.0 a response that failed after its headers were sent looked complete to the client. The `check-lowest-peers` job of CI runs the tests on the lowest version of each peer.
 
 Vitest 5 emits the decorator metadata that NestJS needs to inject by type, so the tests need no extra compiler. `tests/toolchain/dependency-injection.spec.ts` fails if that stops being true.
 
