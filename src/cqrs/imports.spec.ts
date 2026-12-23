@@ -42,3 +42,10 @@ it('should import no @nestjs/cqrs anywhere', () => {
 
   expect(packagesImportedBy(files).filter((name) => name.startsWith('@nestjs/cqrs'))).toStrictEqual([]);
 });
+
+it('should not load pino from /health', () => {
+  const packages = packagesImportedBy([new URL('health/index.ts', src)]);
+
+  expect(packages).toContain('@jsisques/ddd-kit/transport');
+  expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
+});

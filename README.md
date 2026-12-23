@@ -5,7 +5,7 @@
 
 NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
-> **Status:** not on npm yet. `/context`, `/logging`, `/cqrs` and `/http` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
+> **Status:** not on npm yet. `/context`, `/logging`, `/cqrs`, `/http` and `/health` are implemented. The [roadmap](ROADMAP.md) lists what comes first.
 
 ## Which kit does a piece belong to?
 
@@ -26,7 +26,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/logging` | Binds the `ILogger` port and adds the correlation id of the request to each entry | `0.1.0` |
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
-| `/health` | Serves liveness and readiness from the `HealthAggregator` of ddd-kit | `0.1.0` |
+| `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 
 ## `/context`
 
@@ -170,6 +170,55 @@ A rejected request answers 400 with `code` `INVALID_REQUEST` and every issue in 
 @Get()
 list(@QueryCriteria({ fields: new FilterFieldRegistry({ name: ['eq'] }), maxPageSize: 100 }) criteria: Criteria) {}
 ```
+
+## `/health`
+
+It serves liveness and readiness from the health indicators of the application. It works on Express and Fastify.
+
+```ts
+import { HealthModule } from '@jsisques/nestjs-kit/health';
+
+@Module({ imports: [ContextModule, HealthModule.forRoot(), OrdersModule] })
+export class AppModule {}
+
+const app = await NestFactory.create(AppModule);
+app.enableShutdownHooks();
+```
+
+Mark each indicator with `@HealthIndicator()` and list it in the `providers` of any module; it needs no `@Injectable()`. TypeScript rejects a class that does not implement `IHealthIndicator`.
+
+```ts
+@HealthIndicator()
+export class DatabaseIndicator implements IHealthIndicator {
+  readonly name = 'database';
+
+  constructor(private readonly database: Database) {}
+
+  async check(): Promise<IHealthResult> {
+    await this.database.ping();
+    return { status: 'healthy' };
+  }
+}
+```
+
+A repeated name stops the start, and so does an indicator that is transient or request-scoped, directly or through a dependency.
+
+| Route | What it answers |
+|---|---|
+| `GET /health/live` | Always 200 `{"status":"healthy"}`, without running any indicator: an orchestrator restarts what fails it, and a dependency that is down is no reason to restart |
+| `GET /health/ready` | Runs every indicator: 200, or 503 when one is unhealthy, throws or does not answer in time, with the `status` of each |
+
+The answer says which dependency fails and nothing else. Each failing indicator writes one `warn` entry per readiness check with its `indicator`, `details` and `error`, through the `ILogger` under `LOGGER` (also exported by `/health`) or else the `ConsoleLogger` of ddd-kit, so pino is not needed.
+
+The routes belong to the HTTP adapter, not to a controller: the global prefix, the versioning, and the global guards, interceptors and pipes do not apply to them.
+
+When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicators":{}}` without running any indicator, and liveness keeps answering 200. Call `app.enableShutdownHooks()` so that a signal starts that shutdown. The server stops accepting connections when the shutdown hooks end, so with a fast shutdown a probe may never see the 503. With the `return503OnClosing` option of NestJS, both probes get the 503 of NestJS instead.
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `livePath` | `/health/live` | Path of liveness |
+| `readyPath` | `/health/ready` | Path of readiness |
+| `timeoutMs` | `5000` | Time each indicator has to answer |
 
 ## Requirements
 
