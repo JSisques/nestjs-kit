@@ -23,7 +23,7 @@ pnpm check
 | `test` | Runs every test once |
 | `build` | Compiles `src` without specs to `dist`. It does not empty `dist` first |
 
-CI repeats it on the lowest version of each Node.js line in `engines`. Change the matrix of `ci.yml` when `engines` changes, and add every new job to the `needs` of `ci-ok`, the job that the branch protection of `main` requires.
+CI repeats it on the lowest version of each Node.js line in `engines`. Change the matrix of `ci.yml` when `engines` changes, and add every new job to the `needs` of `ci-ok`, the job that the branch protection of `main` requires. CodeQL runs in its own workflow and is required apart.
 
 ## Add a module
 

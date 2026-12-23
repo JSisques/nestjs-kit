@@ -17,7 +17,7 @@ The modules themselves are not part of this feature: each one has its own issue.
 
 - [x] T1 (S2, S5, S6) Scaffold the package, CI, CodeQL, release-please, publish and Renovate. Inline.
 - [x] T2 (S1, S3-S7) README, ROADMAP, ADRs and operations docs. Inline.
-- [ ] T3 (S2) GitHub settings, labels and branch protection as in ddd-kit. Inline.
+- [x] T3 (S2) GitHub settings, labels and branch protection as in ddd-kit. Inline.
 - [x] T4 (S7) Milestones and issues. Inline.
 
 ## Log
@@ -26,3 +26,4 @@ The modules themselves are not part of this feature: each one has its own issue.
 - L2 (user decisions): S4-S7, chosen from a questionnaire.
 - L3: `main` starts with a minimal commit so the scaffold goes through a pull request. T1 is `d3fcaeb`; `pnpm check` passes. NestJS injects by type under Vitest 5 without another compiler.
 - L4: T4 created issues #1 to #10 and the milestones "Release 0.1.0" and "Later".
+- L5: Pull request #11 opened with CI and CodeQL green. Native review approved without corrections; independent verification found no blockers. T3 done: same settings and branch protection as ddd-kit.
