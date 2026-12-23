@@ -30,3 +30,5 @@ Quoted from issue #6 and the owner's answers:
 - L1 (user, verbatim): "Tenemos que hacer esta issue https://github.com/JSisques/nestjs-kit/issues/6"
 - L2 (user): from a questionnaire, "Token bearer obligatorio (recomendada)"; for the library, "Explicame las diferencias y tradeoffs", and after the comparison, "con opentelemetry".
 - L3 (T1 evidence): RED, `/metrics` did not exist. GREEN: `pnpm check` passes with 405 tests. S1 to S4 are proved by `src/metrics/metrics.module.spec.ts`, on Express and Fastify, and the isolation of OpenTelemetry by `src/cqrs/imports.spec.ts`.
+- L4 (verification): the independent verifier found S1 to S4 met, with no blocker. Of its advisories, a token with whitespace now stops the start, with a test that failed before; the README explains names and batches of events; and the range of `sdk-metrics` is `~3.2.0`, because the exporter pins it. Importing `forRoot` twice stays unsupported, as in the other modules.
+- L5 (evidence): a real Prometheus in Docker scraped a packaged build: `up` with the token, with and without metrics, and 401 without it. `promtool check metrics` reports nothing.

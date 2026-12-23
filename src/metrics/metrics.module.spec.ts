@@ -122,6 +122,8 @@ describe.each(adapters)('MetricsModule on %s', (_name, adapter) => {
     ['no credentials', '', 'Bearer'],
     ['another token', 'Bearer wrong', 'Bearer error="invalid_token"'],
     ['the start of the token', `Bearer ${TOKEN.slice(0, -1)}`, 'Bearer error="invalid_token"'],
+    ['another letter case', `Bearer ${TOKEN.toUpperCase()}`, 'Bearer error="invalid_token"'],
+    ['more after the token', `Bearer ${TOKEN} x`, 'Bearer error="invalid_token"'],
     ['another scheme', `Basic ${TOKEN}`, 'Bearer error="invalid_token"'],
   ])('should answer 401 without any metric to %s', async (_case, authorization, challenge) => {
     (await start({ token: TOKEN })).get<IMetrics>(METRICS).increment('logins');
@@ -155,6 +157,10 @@ describe.each(adapters)('MetricsModule on %s', (_name, adapter) => {
     ['with an empty token', { token: '' }],
   ])('should not start %s', async (_case, options) => {
     await expect(start(options)).rejects.toThrow('MetricsModule: set a token, or set allowAnonymous to serve the metrics to anyone.');
+  });
+
+  it('should not start with a token that no header can carry', async () => {
+    await expect(start({ token: `${TOKEN}\n` })).rejects.toThrow('MetricsModule: the token cannot contain whitespace.');
   });
 
   it.each(['/internal/metrics', 'internal/metrics'])('should serve the configured path %s instead of the default one', async (path) => {

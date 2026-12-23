@@ -497,6 +497,8 @@ With the observability of `CqrsModule`, every command, query and batch of events
 | `bus_message_total` | Counter | `message`, `outcome` (`success` or `error`) |
 | `bus_message_duration` | Histogram, in milliseconds | The same |
 
+A batch of several events is one message, whose `message` joins their names with commas.
+
 For your own metrics, inject `METRICS`, also exported by `/cqrs`:
 
 ```ts
@@ -506,6 +508,7 @@ this.metrics.increment('orders.placed', { country: 'es' }); // orders_placed_tot
 this.metrics.observe('payment.duration', 120); // payment_duration
 ```
 
+- Name metrics and tags with letters, digits, `.` and `_`, starting with a letter. Prometheus gets each `.` as `_`, so `a.b` and `a_b` collide.
 - The buckets of a histogram go from 0 to 10000, meant for milliseconds.
 - Use tags with few values, never ids: OpenTelemetry keeps up to 2000 combinations per metric and groups the rest under `otel_metric_overflow`.
 - Metrics live in the memory of each instance and start from zero with it, so Prometheus has to scrape every instance.
@@ -518,7 +521,7 @@ this.metrics.observe('payment.duration', 120); // payment_duration
 - An ESM project
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
-- For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2 or later, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
+- For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
 
 ## Documentation
 

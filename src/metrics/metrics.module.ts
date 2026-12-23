@@ -39,6 +39,8 @@ export class MetricsModule implements OnModuleInit {
     if (!token && !allowAnonymous) {
       throw new Error('MetricsModule: set a token, or set allowAnonymous to serve the metrics to anyone.');
     }
+    // Such as the final line break of a secret file: every scrape would answer 401.
+    if (token && /\s/.test(token)) throw new Error('MetricsModule: the token cannot contain whitespace.');
 
     // An application context without HTTP has no adapter.
     const adapter = this.host.httpAdapter;
