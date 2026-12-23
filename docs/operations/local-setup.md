@@ -18,6 +18,7 @@ status: current
 |---|---|---|
 | Node.js | `^20.19.0 \|\| ^22.13.0 \|\| >=24` (CI uses 26, and the lowest version of each line) | `package.json:engines`, `.github/workflows/ci.yml` |
 | pnpm | `12.30.1` | `package.json:packageManager` |
+| Docker | Running | The tests of `src/mikro-orm` start PostgreSQL 18 in a container and remove it |
 
 ## Install and check
 
@@ -25,6 +26,8 @@ status: current
 pnpm install
 pnpm check
 ```
+
+Without Docker the tests fail. On a Node.js older than 22.17, which MikroORM needs, the tests of `src/mikro-orm` are left out with a message ([ADR-0011](../decisions/0011-mikro-orm-comes-first-as-an-optional-peer.md)).
 
 `pnpm check` is what CI runs. It chains these scripts and stops at the first failure:
 
