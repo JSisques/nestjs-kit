@@ -152,3 +152,14 @@ describe.each([
     expect(seenByRootMiddleware).toBe('early-1');
   });
 });
+
+it('should start in an application without HTTP', async () => {
+  @Module({ imports: [ContextModule] })
+  class WorkerModule {}
+  const context = await NestFactory.createApplicationContext(WorkerModule, { logger: false, abortOnError: false });
+
+  // rxjs throws the error of a subscriber in a timer: it has to run here, where Vitest fails on an uncaught error.
+  await new Promise((resolve) => setTimeout(resolve));
+
+  await context.close();
+});

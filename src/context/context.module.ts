@@ -18,6 +18,9 @@ export class ContextModule {
   constructor(@Inject(HttpAdapterHost) host: HttpAdapterHost) {
     // Not a module middleware: NestJS adds those after the body parser, so a request that the parser
     // rejects would have no context. `init$` emits as soon as the application has its adapter.
-    host.init$.subscribe(() => host.httpAdapter.use(openExecutionContext));
+    host.init$.subscribe(() => {
+      // It emits too in an application context without HTTP, which has no adapter.
+      if (host.httpAdapter) host.httpAdapter.use(openExecutionContext);
+    });
   }
 }
