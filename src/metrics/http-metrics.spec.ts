@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   RequestMethod,
+  Sse,
   UseGuards,
   type CanActivate,
   type INestApplication,
@@ -17,6 +18,7 @@ import {
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { NEVER, startWith } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MetricsModule, type IMetricsOptions } from './index.js';
@@ -38,6 +40,11 @@ class OrderController {
   @Get('boom')
   boom() {
     throw new Error('Boom');
+  }
+
+  @Sse('events')
+  events() {
+    return NEVER.pipe(startWith({ data: 'placed' }));
   }
 
   @Get('private')
@@ -187,6 +194,16 @@ describe.each([
     release();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await counts()).toStrictEqual([series('GET', undefined, '/orders/slow')]);
+  });
+
+  it('should keep the status of a stream that its client closes', async () => {
+    await start();
+    const client = new AbortController();
+    const response = await fetch(`${url}/orders/events`, { signal: client.signal });
+    expect(response.status).toBe(200);
+    client.abort();
+
+    await vi.waitFor(async () => expect(await counts()).toStrictEqual([series('GET', 200, '/orders/events')]));
   });
 
   it('should record nothing of HTTP with http: false', async () => {

@@ -32,7 +32,7 @@ export function recordHttpRequests(adapter: AbstractHttpAdapter, meter: Meter): 
     histogram.record(seconds, {
       'http.request.method': method,
       // A client that left before the answer got no status.
-      ...(response.writableFinished ? { 'http.response.status_code': response.statusCode } : {}),
+      ...(response.headersSent ? { 'http.response.status_code': response.statusCode } : {}),
       ...(route === undefined ? {} : { 'http.route': route }),
     });
 

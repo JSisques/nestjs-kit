@@ -509,6 +509,8 @@ Every HTTP request, unless `http` is `false`, with the names of the OpenTelemetr
 - This one is in seconds; `bus_message_duration` is in milliseconds.
 - `http_route` is the template, such as `/orders/:id`, never the URL. A request that matches no route has none, and neither has one that is rejected before a route is found, such as a body that Express cannot parse.
 - A client that leaves before the answer is recorded without `http_response_status_code`.
+- A stream is recorded when it ends, with its whole duration.
+- On Express, a module middleware that answers by itself leaves its own pattern as the route, such as `/{*path}`.
 - On Fastify, the preflights that CORS answers have the route `*`.
 - `/health` and `/metrics` are recorded too. To leave them out of a query:
 
