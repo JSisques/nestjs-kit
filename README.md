@@ -75,7 +75,7 @@ app.useLogger(app.get(NestPinoLogger));
 
 Entries written while a request or a message is handled carry its `correlationId`; for requests, import `ContextModule`.
 
-The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. A whole request or response, of Node, Express or Fastify, is written as a summary with its method, URL, headers and status, when it is the logged object or a top-level field. Headers are hidden only in those places, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
+The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. A whole request or response of an HTTP/1 server, with Node, Express or Fastify, is written as a summary with its method, URL, headers and status, when it is the logged object or a top-level field. Outgoing requests and HTTP/2 objects are not summarized. Headers are hidden only in those places, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
 
 ## Requirements
 
