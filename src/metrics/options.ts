@@ -7,4 +7,6 @@ export interface IMetricsOptions {
   readonly allowAnonymous?: boolean;
   /** `/metrics` by default. */
   readonly path?: string;
+  /** Records the duration of every HTTP request. `true` by default. */
+  readonly http?: boolean;
 }

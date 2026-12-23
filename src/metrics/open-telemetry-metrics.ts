@@ -9,7 +9,7 @@ export class OpenTelemetryMetrics implements IMetrics {
   private readonly exporter = new PrometheusExporter({ preventServerStart: true });
   // Without target_info and scope labels, which would say the same for every metric.
   private readonly serializer = new PrometheusSerializer(undefined, false, undefined, true, true);
-  private readonly meter = new MeterProvider({ readers: [this.exporter] }).getMeter('@jsisques/nestjs-kit');
+  readonly meter = new MeterProvider({ readers: [this.exporter] }).getMeter('@jsisques/nestjs-kit');
   private readonly counters = new Map<string, Counter>();
   private readonly histograms = new Map<string, Histogram>();
 
