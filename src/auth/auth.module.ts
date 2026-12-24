@@ -4,7 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './auth.guard.js';
 import { OPTIONS, type IAuthOptions } from './options.js';
 
-/** Asks every route for a credential, unless it is `@Public()`. Import `forRoot` once, in the root module, next to `ContextModule`. */
+/** Asks every route and resolver for a credential, unless it is `@Public()`. Import `forRoot` once, in the root module, next to `ContextModule`. */
 @Module({})
 export class AuthModule {
   static forRoot(options: IAuthOptions): DynamicModule {

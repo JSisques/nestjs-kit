@@ -1,5 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
+import { currentHandledMessage } from '@jsisques/ddd-kit/application';
 import {
   ForbiddenException as PermissionDeniedException,
   UnauthenticatedException,
@@ -18,13 +19,13 @@ import {
 import { HttpAdapterHost, ModuleRef, Reflector } from '@nestjs/core';
 
 import { ContextModule } from '../context/context.module.js';
-import { setPrincipal } from '../context/request-message.js';
+import { RequestMessage, setPrincipal } from '../context/request-message.js';
 import { authenticate } from '../shared/authenticate.js';
 import { bearerChallenge, bearerToken } from '../shared/bearer-token.js';
 import { findProvider } from '../shared/find-provider.js';
+import { PERMISSIONS } from '../shared/permissions.js';
 import { PUBLIC } from '../shared/public.decorator.js';
 import { cookieValue } from './cookie-value.js';
-import { PERMISSIONS } from './decorators.js';
 import { OPTIONS, type IAuthOptions } from './options.js';
 import { AUTHORIZER } from './tokens.js';
 
@@ -34,10 +35,12 @@ interface ICredential {
   readonly authenticator: IAuthenticator;
 }
 
-/** Lets a request through when it carries a valid credential and its user holds the permissions of the route. */
+/** Lets a request through when it carries a valid credential and its user holds the permissions of the route or resolver. */
 export class AuthGuard implements CanActivate, OnModuleInit {
   private credentials: readonly ICredential[] = [];
   private authorizer: IAuthorizer | undefined;
+  // GraphQL runs the guard once per field, and all of them carry the credential of one request.
+  private readonly ofGraphql = new WeakMap<RequestMessage, Promise<IPrincipal>>();
 
   constructor(
     @Inject(OPTIONS) private readonly options: IAuthOptions,
@@ -60,15 +63,31 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     const targets = [context.getClass(), context.getHandler()];
     const permissions = this.reflector.getAllAndMerge<string[]>(PERMISSIONS, targets);
     if (permissions.length === 0 && this.reflector.getAllAndOverride<true | undefined>(PUBLIC, targets)) return true;
-    if (context.getType() !== 'http') throw new Error('AuthModule: only HTTP routes can be authenticated.');
 
-    const { headers } = context.switchToHttp().getRequest<{ headers: IncomingHttpHeaders }>();
-    const principal = await this.authenticate(headers, context.switchToHttp().getResponse());
-    await this.authorize(principal, permissions);
+    await this.authorize(await this.principalOf(context), permissions);
     return true;
   }
 
-  private async authenticate(headers: IncomingHttpHeaders, response: unknown): Promise<IPrincipal> {
+  private principalOf(context: ExecutionContext): Promise<IPrincipal> {
+    const type = context.getType<string>();
+    if (type === 'http') {
+      const http = context.switchToHttp();
+      return this.authenticate(http.getRequest<{ headers: IncomingHttpHeaders }>().headers, http.getResponse());
+    }
+    // Not the request in the context of GraphQL: the application builds it, and could keep that of another user.
+    const request = currentHandledMessage();
+    if (type !== 'graphql' || !(request instanceof RequestMessage)) throw new Error('AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.');
+
+    let principal = this.ofGraphql.get(request);
+    if (!principal) {
+      principal = this.authenticate(request.headers);
+      this.ofGraphql.set(request, principal);
+    }
+    return principal;
+  }
+
+  // Without `response` it sends no challenge: that of GraphQL is a 200, with the 401 of each field in its errors.
+  private async authenticate(headers: IncomingHttpHeaders, response?: unknown): Promise<IPrincipal> {
     let cookieDecided = false;
     try {
       for (const { name, cookie, authenticator } of this.credentials) {
@@ -83,7 +102,7 @@ export class AuthGuard implements CanActivate, OnModuleInit {
       throw new UnauthenticatedException();
     } catch (error) {
       if (!(error instanceof UnauthenticatedException)) throw error;
-      if (this.credentials.some(({ cookie }) => cookie === undefined)) {
+      if (response !== undefined && this.credentials.some(({ cookie }) => cookie === undefined)) {
         // After a rejected cookie, the token was not tried: it may be valid.
         const challenge = bearerChallenge(cookieDecided ? undefined : headers.authorization);
         this.host.httpAdapter.setHeader(response, 'WWW-Authenticate', challenge);

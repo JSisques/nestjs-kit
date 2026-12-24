@@ -4,7 +4,7 @@ owner: JSisques
 sources:
   - src/graphql/**
   - src/shared/**
-verified: e5e4ac5
+verified: 7e0de9b
 status: current
 ---
 
@@ -34,6 +34,7 @@ flowchart LR
 | Component | Responsibility | Code |
 |---|---|---|
 | `GraphqlModule` | Checks `maxComplexity` and builds the options of the driver | `src/graphql/graphql.module.ts` |
+| `assertPermissionsRun` | Refuses `@RequirePermissions` on a field when its guards are off | `src/graphql/assert-permissions-run.ts` |
 | `complexityLimit` | Refuses an operation above the limit, or one that cannot be counted | `src/graphql/complexity-limit.ts` |
 | `formatErrors` | Gives each error its code and status, hides the internals and logs them | `src/graphql/format-errors.ts` |
 | `CriteriaArg` | Builds the `Criteria` of the argument and checks its fields | `src/graphql/criteria-arg.decorator.ts` |
@@ -46,6 +47,7 @@ flowchart LR
 - **A field costs at least 1.** `complexity` functions read arguments that nobody has checked yet, and multiply a selection that can cost 0: a negative page size would pay for the rest of the query, and a list of `__typename` would be free.
 - **An interface costs what its objects declare.** The resolver that runs is that of an object, so the highest cost counts.
 - **A `GraphQLError` without a code is hidden.** graphql-js throws one when it cannot serialize a value, with the value in its message.
+- **A permission that nobody checks does not start.** NestJS runs no guard for a `@ResolveField` without `fieldResolverEnhancers: ['guards']` ([ADR-0019](../../decisions/0019-auth-is-a-global-guard-over-named-credentials.md)). The module reads the metadata of `src/shared/permissions.ts`, without importing `/auth`.
 - **The global pipes do not see `Criteria`.** `@CriteriaArg` tells NestJS that the parameter is an `Object`: a `ValidationPipe` with `whitelist` would take the input for a `Criteria` and drop its filters.
 - **`autoTransformHttpErrors` is off.** The `formatError` of the kit maps the `HttpException`, and needs what was thrown as it was.
 - **The providers are looked up per error.** `ErrorStatuses` and `LOGGER` may not exist yet when the options of the driver are built.

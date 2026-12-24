@@ -11,7 +11,7 @@ import { RequestMessage, runWithPrincipal } from './request-message.js';
 function openExecutionContext(req: IncomingMessage, res: ServerResponse, next: () => void): void {
   const { responseCorrelationId, correlationId, causationId, userId, tenantId } = executionContextFromHeaders(req.headers);
   res.setHeader('x-correlation-id', responseCorrelationId);
-  const message = new RequestMessage({ correlationId, causationId, userId, tenantId });
+  const message = new RequestMessage({ correlationId, causationId, userId, tenantId }, req.headers);
   void runWithPrincipal(message, () => runWithMessage(message, next));
 }
 
