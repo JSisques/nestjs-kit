@@ -27,6 +27,6 @@ Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-lab
 
 | Module | What it would connect | Issue |
 |---|---|---|
-| `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox`, `IDeadLetterQueue` and `IEventStore`, on PostgreSQL. The unit of work and the repositories are done | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
+| `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox`, `IDeadLetterQueue` and `IEventStore`, on PostgreSQL. The unit of work, the repositories, the outbox, the inbox and the dead letter queue are done | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
 
 Not planned as issues, because no project of the owner needs them yet: MongoDB, KurrentDB and a schema registry.

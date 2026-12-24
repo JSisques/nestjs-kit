@@ -4,6 +4,8 @@ owner: JSisques
 sources:
   - src/mikro-orm/**
   - src/shared/write-aggregate.ts
+  - src/shared/sql-*.ts
+  - src/shared/messaging-tokens.ts
 verified: e5e4ac5
 status: current
 ---
@@ -62,14 +64,14 @@ flowchart TB
 | Component | Responsibility | Code |
 |---|---|---|
 | `MikroOrmPersistenceModule` | Global module; provides the unit of work, the two middlewares, the outbox, the inbox, the event store and the dead letter queue | `src/mikro-orm/mikro-orm.module.ts` |
-| Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE`, `ENTITY_MANAGER_MIDDLEWARE`, `OUTBOX`, `INBOX`, `EVENT_STORE`, `DEAD_LETTER_QUEUE` | `src/mikro-orm/tokens.ts` |
+| Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE`, `ENTITY_MANAGER_MIDDLEWARE`, `OUTBOX`, `INBOX`, `EVENT_STORE`, `DEAD_LETTER_QUEUE` | `src/mikro-orm/tokens.ts`, `src/shared/messaging-tokens.ts` (shared with `/typeorm`) |
 | `MikroOrmUnitOfWork` | `run` over `em.transactional`, savepoints for nested runs, `afterCommit` | `src/mikro-orm/mikro-orm-unit-of-work.ts`, `src/shared/scoped-unit-of-work.ts` (shared with `/typeorm`) |
 | `MikroOrmWriteRepository` | Saves and deletes aggregates with a version check, and publishes their events after the commit | `src/mikro-orm/mikro-orm-write-repository.ts`, `src/shared/write-aggregate.ts` (shared with `/typeorm`) |
 | `MikroOrmReadRepository` | Finds views by id or `Criteria` | `src/mikro-orm/mikro-orm-read-repository.ts`, `src/mikro-orm/criteria-to-query.ts` |
-| `MikroOrmOutbox` | Stores integration events and leases them to relays | `src/mikro-orm/mikro-orm-outbox.ts` |
-| `MikroOrmInbox` | Claims, completes and releases message ids, and deletes the old processed ones | `src/mikro-orm/mikro-orm-inbox.ts` |
+| `MikroOrmOutbox` | Stores integration events and leases them to relays | `src/mikro-orm/mikro-orm-outbox.ts`, `src/shared/sql-outbox.ts` (shared with `/typeorm`) |
+| `MikroOrmInbox` | Claims, completes and releases message ids, and deletes the old processed ones | `src/mikro-orm/mikro-orm-inbox.ts`, `src/shared/sql-inbox.ts` (shared with `/typeorm`) |
 | `MikroOrmEventStore` | Appends events to streams with a version check, and reads one stream or all of them | `src/mikro-orm/mikro-orm-event-store.ts` |
-| `MikroOrmDeadLetterQueue` | Keeps the events that were given up, with their last error | `src/mikro-orm/mikro-orm-dead-letter-queue.ts` |
+| `MikroOrmDeadLetterQueue` | Keeps the events that were given up, with their last error | `src/mikro-orm/mikro-orm-dead-letter-queue.ts`, `src/shared/sql-dead-letter-queue.ts` (shared with `/typeorm`) |
 | `OutboxMessageEntity`, `InboxMessageEntity`, `StoredEventEntity`, `DeadLetterMessageEntity` | The four tables, for the migrations of the application | `src/mikro-orm/outbox-message.entity.ts`, `src/mikro-orm/inbox-message.entity.ts`, `src/mikro-orm/stored-event.entity.ts`, `src/mikro-orm/dead-letter-message.entity.ts` |
 
 ## Design notes
@@ -78,7 +80,7 @@ flowchart TB
 - **One connection per caller.** Every operation joins the running transaction, or commits on its own. A second connection would hang when the pool is full.
 - **Repositories see the database.** Each operation flushes what the application changed, then works in a clean fork.
 - **A nested run must be awaited.** A second one at the same time is rejected, because both would share a connection.
-- **Outbox, inbox, event store and dead letter queue are SQL.** The table name is quoted with the schema of MikroORM, or left to the `search_path` when it has none. Column names are fixed in the entities.
+- **Outbox, inbox, event store and dead letter queue are SQL.** The table name is quoted with the schema of MikroORM, or left to the `search_path` when it has none. Column names are fixed in the entities. The SQL of all but the event store is in `src/shared`, over `ISqlSession` (`src/mikro-orm/mikro-orm-session.ts`).
 - **Appends to the event store run one at a time**, so positions are committed in order and a reader that resumes skips nothing.
 - **Leases use the clock of the database**, which every instance shares.
 - **Recording a dead letter does not fail for the shape of its error**, or the message would be delivered again for ever. What JSON cannot hold is stored as text.

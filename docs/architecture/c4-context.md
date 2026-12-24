@@ -114,13 +114,12 @@ flowchart TB
     health --> shared
     mcp --> shared
     messaging --> token
-    messaging -->|"Port tokens"| mikroorm
     messaging --> shared
     mcp -->|"Principal"| context
     auth -->|"Principal"| context
     auth --> shared
 ```
 
-The arrows are the only imports between folders. `/context`, `/mikro-orm` and `/typeorm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` imports only the tokens of `/mikro-orm`, not its code.
+The arrows are the only imports between folders. `/context`, `/mikro-orm` and `/typeorm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` takes its port tokens from `src/shared`, which `/mikro-orm` and `/typeorm` also export, so it imports neither.
 
 `src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/auth` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/typeorm` loads TypeORM, that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/metrics` loads OpenTelemetry, and that only `/messaging` loads BullMQ and ioredis. The root entry point, `src/index.ts`, exports nothing.

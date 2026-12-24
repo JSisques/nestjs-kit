@@ -5,21 +5,26 @@ sources:
   - src/typeorm/**
   - src/shared/scoped-unit-of-work.ts
   - src/shared/write-aggregate.ts
+  - src/shared/sql-*.ts
+  - src/shared/messaging-tokens.ts
 verified: fdd64a2
 status: current
 ---
 
 # TypeORM persistence
 
-`TypeOrmPersistenceModule` implements the unit of work and the repositories of ddd-kit with TypeORM 1 on PostgreSQL ([ADR-0021](../../decisions/0021-typeorm-writes-through-the-manager-of-the-unit-of-work.md)). For usage, see [`/typeorm` in the README](../../../README.md#typeorm).
+`TypeOrmPersistenceModule` implements the unit of work, the repositories, the outbox, the inbox and the dead letter queue of ddd-kit with TypeORM 1 on PostgreSQL ([ADR-0012](../../decisions/0012-the-outbox-and-inbox-share-the-transaction.md), [ADR-0021](../../decisions/0021-typeorm-writes-through-the-manager-of-the-unit-of-work.md)). For usage, see [`/typeorm` in the README](../../../README.md#typeorm).
 
 | Component | Responsibility | Code |
 |---|---|---|
-| `TypeOrmPersistenceModule` | Global module; provides the unit of work and its middleware | `src/typeorm/typeorm.module.ts` |
-| Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE` | `src/typeorm/tokens.ts` |
+| `TypeOrmPersistenceModule` | Global module; provides the unit of work, its middleware, the outbox, the inbox and the dead letter queue | `src/typeorm/typeorm.module.ts` |
+| Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE`, `OUTBOX`, `INBOX`, `DEAD_LETTER_QUEUE` | `src/typeorm/tokens.ts`, `src/shared/messaging-tokens.ts` |
 | `TypeOrmUnitOfWork` | `run` over the transactions of TypeORM, and `manager` | `src/typeorm/typeorm-unit-of-work.ts` |
 | `TypeOrmWriteRepository` | Saves and deletes aggregates with a version check, and publishes their events after the commit | `src/typeorm/typeorm-write-repository.ts`, `src/typeorm/aggregate-tree.ts`, `src/typeorm/to-row.ts` |
 | `TypeOrmReadRepository` | Finds views by id or `Criteria` | `src/typeorm/typeorm-read-repository.ts`, `src/typeorm/criteria-to-query.ts` |
+| `TypeOrmOutbox`, `TypeOrmInbox`, `TypeOrmDeadLetterQueue` | The ports over their tables | `src/typeorm/typeorm-outbox.ts`, `src/typeorm/typeorm-inbox.ts`, `src/typeorm/typeorm-dead-letter-queue.ts` |
+| `OutboxMessageEntity`, `InboxMessageEntity`, `DeadLetterMessageEntity` | The three tables, for the migrations of the application | `src/typeorm/outbox-message.entity.ts`, `src/typeorm/inbox-message.entity.ts`, `src/typeorm/dead-letter-message.entity.ts` |
+| `SqlOutbox`, `SqlInbox`, `SqlDeadLetterQueue` | The SQL of those ports, shared with `/mikro-orm` over `ISqlSession` | `src/shared/sql-outbox.ts`, `src/shared/sql-inbox.ts`, `src/shared/sql-dead-letter-queue.ts`, `src/typeorm/typeorm-session.ts` |
 | `writeAggregate` | Stamps, stores, publishes and clears, shared with `/mikro-orm` | `src/shared/write-aggregate.ts` |
 | `ScopedUnitOfWork` | Nested runs and `afterCommit`, shared with `/mikro-orm` | `src/shared/scoped-unit-of-work.ts` |
 
@@ -35,11 +40,13 @@ status: current
 - **An embedded object is completed with nulls** before `save`, which would keep the columns it does not have.
 - **`findByCriteria` selects the ids first**, grouped by root row, and then loads those rows: a join that filters or sorts neither cuts nor repeats them.
 - **Only names found in the metadata reach the SQL text.** Values and the keys inside a JSON column are parameters.
+- **The outbox, the inbox and the dead letter queue ask a query runner**, not `manager.query`, which answers an UPDATE or a DELETE with another shape. The shared SQL has `?` placeholders, which their session numbers.
+- **Their tables are those of `/mikro-orm`**, which `src/typeorm/tables.spec.ts` compares in PostgreSQL.
 
 ## Depends on / used by
 
 - Uses: ddd-kit (`application`, `domain`, `infrastructure`), `typeorm`, `@nestjs/common` and PostgreSQL. It loads neither pino nor `@nestjs/typeorm` (`src/cqrs/imports.spec.ts`).
-- Used by: the application. Its middleware plugs into [cqrs](../cqrs/README.md).
+- Used by: the application. Its middleware plugs into [cqrs](../cqrs/README.md), and [messaging](../messaging/README.md) takes its port tokens.
 
 ## See also
 

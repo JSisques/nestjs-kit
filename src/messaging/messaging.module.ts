@@ -29,7 +29,7 @@ import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
 import { Queue, UnrecoverableError, Worker, type IRedisClient as RedisClient, type Job } from 'bullmq';
 
 import { LOGGER } from '../logging/logger.token.js';
-import { DEAD_LETTER_QUEUE, INBOX, OUTBOX } from '../mikro-orm/tokens.js';
+import { DEAD_LETTER_QUEUE, INBOX, OUTBOX } from '../shared/messaging-tokens.js';
 import { assertSingleton } from '../shared/assert-singleton.js';
 import { findProvider } from '../shared/find-provider.js';
 import { IntegrationEventConsumer } from './integration-event-consumer.js';
