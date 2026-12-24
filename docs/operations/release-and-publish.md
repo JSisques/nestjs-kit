@@ -26,7 +26,7 @@ Both steps need the owner's accounts:
 1. Every push to `main` runs `release-please.yml`. It opens or updates a release pull request once there is a commit that changes the version: `feat`, `fix`, `perf` or a breaking change.
 2. If the tables of `/mikro-orm` or `/typeorm` changed, it is a breaking change. Just before merging, add the SQL that it needs to the notes in the body of the release pull request, which become those of the release. A later push to `main` writes that body again.
 3. Merging that pull request creates the tag and the GitHub release.
-4. The release triggers `publish.yml`, which runs `pnpm check` and publishes with OIDC. To repeat it, run the workflow by hand with the tag.
+4. The release triggers `publish.yml`, which runs `pnpm check` and publishes with OIDC. To repeat it, run the workflow by hand with the tag. If the fault is in `publish.yml`, merge the fix into `main` first and run it from `main`: rerunning the failed run uses the old file.
 
 Pull requests are squashed, so their title is the commit that release-please reads. Mark a breaking change in the title with `!`, for example `feat(cqrs)!: ...`. While the version is `0.x` it bumps the minor version.
 
@@ -41,9 +41,13 @@ Renovate opens a pull request for each update, on Mondays, once its version is t
 | Major version | A person |
 | Anything in `.github/workflows/`: actions and the version of Node.js | A person |
 
+With three update pull requests open, Renovate opens no more of those that wait for a person. The ones it merges itself have no such limit.
+
 `publish.yml` can publish to npm, so read the changes of an action before merging its update. Actions are pinned to a commit, with the full version in a comment that Renovate needs to update them. A new action needs both.
 
 `publish.yml` uses the npm that comes with its exact version of Node.js. Trusted publishing needs npm 11.5.1 or later.
+
+The `check` job of `ci.yml` uses the same version of Node.js as `publish.yml`, so the pull request finds a version that breaks the install, the tests or the build. Only a release runs `npm publish`. Change both together.
 
 ## Verify
 
