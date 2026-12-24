@@ -15,7 +15,7 @@ sources:
   - src/messaging/**
   - src/auth/**
   - src/shared/**
-verified: ede4b8b
+verified: 8175d45
 status: current
 ---
 
@@ -42,6 +42,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `AuthModule: "<a>" and "<b>" read the same place of the request.` | Two credentials use the same cookie, or two have no `cookie` | `src/auth/auth.module.ts` |
 | `GraphqlModule: maxComplexity must be a finite number > 0` | `maxComplexity` is missing or not positive, often an environment variable that is not set | `src/graphql/graphql.module.ts` |
 | `GraphqlModule: <option> is not accepted` | An option that the kit owns, or subscriptions, which would skip the limit | `src/graphql/graphql.module.ts` |
+| `GraphqlModule: <class>.<method> is a field with @RequirePermissions, which NestJS ignores. Set fieldResolverEnhancers: ['guards'].` | A `@ResolveField`, or its class, declares permissions that nobody would check | `src/graphql/assert-permissions-run.ts` |
 | `MetricsModule: set a token or readers, or set allowAnonymous to serve the metrics to anyone.` | `token` is missing or empty, often because its environment variable is not set, and there are no `readers` | `src/metrics/metrics.module.ts` |
 | `MetricsModule: the token cannot contain whitespace.` | Often the final line break of a secret file | `src/metrics/metrics.module.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
@@ -84,7 +85,7 @@ With `AuthModule`, also without `HttpErrorsModule`:
 | 401 | No credential, or its authenticator rejected it. `WWW-Authenticate` comes only if one of the credentials is a token | Sign in again, or mark the route `@Public()` |
 | 403 | The user lacks a permission of the route or its controller | Grant it |
 | 500, `AuthModule: provide an IAuthorizer under AUTHORIZER to use @RequirePermissions.` | No module provides `AUTHORIZER` | Provide it |
-| `AuthModule: only HTTP routes can be authenticated.` | The global guard ran for something else, such as a GraphQL resolver | Mark it `@Public()` and authenticate it in the application |
+| `AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.` | The global guard ran for something else, such as a message of a WebSocket gateway | Mark it `@Public()` and authenticate it in the application |
 
 ## Persistence fails
 
@@ -134,6 +135,7 @@ These come from `/graphql`, with or without `HttpErrorsModule`. Each error has i
 | 400 `INVALID_REQUEST` | A scalar of the application rejected a value | Fix the client |
 | 200 with `INVALID_REQUEST` | `@CriteriaArg` rejected a value or the page; every issue in `errors` | Fix the client |
 | 200 with `INVALID_FILTER_FIELD` | A filter or sort outside the `FilterFieldRegistry` | Fix the client |
+| 200 with `UNAUTHORIZED` or `FORBIDDEN` | The guard of `/auth` rejected that field; the others ran | Sign in again or grant the permission |
 | 200 with the code of an exception, or the name of a status | A resolver or a guard failed | Below 500 the message says why; from 500 on, search the log for `GraphQL request failed` |
 
 ## A scrape fails

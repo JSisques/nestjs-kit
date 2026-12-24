@@ -42,7 +42,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 | `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, over BullMQ on Redis | Next |
-| `/auth` | Asks each route for a credential and its permissions, and tells which credential was used | Next |
+| `/auth` | Asks each route and GraphQL resolver for a credential and its permissions, and tells which credential was used | Next |
 
 ## `/context`
 
@@ -772,7 +772,7 @@ import { GraphqlModule } from '@jsisques/nestjs-kit/graphql';
 export class AppModule {}
 ```
 
-Use it instead of `GraphQLModule.forRoot`. Resolvers, types and guards are those of `@nestjs/graphql`.
+Use it instead of `GraphQLModule.forRoot`. Resolvers, types and guards are those of `@nestjs/graphql`. With [`/auth`](#in-graphql-resolvers), every query and mutation needs a credential unless it is `@Public()`.
 
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
@@ -1086,11 +1086,37 @@ const github = currentPrincipal()?.credential === 'mcp' ? this.bot : this.user;
 
 It is `undefined` without an authenticated request, such as in a message that comes from the outbox: put the credential in the message if its handler needs it.
 
+### In GraphQL resolvers
+
+The guard also runs for the queries and mutations of [`/graphql`](#graphql), with the same `credentials` and decorators. There is nothing to configure:
+
+```ts
+@Resolver(() => Order)
+export class OrdersResolver {
+  @Query(() => [Order], { nullable: true })
+  orders(@CurrentPrincipal() { userId }: ICurrentPrincipal) {}
+
+  @RequirePermissions('orders.write')
+  @Mutation(() => Order, { nullable: true })
+  placeOrder() {}
+
+  @Public()
+  @Query(() => String)
+  version() {}
+}
+```
+
+- **Each field answers for itself.** Without a valid credential, or without a permission, that field does not run and the others do. If its type does not accept `null`, GraphQL leaves the whole `data` as `null`, although the other queries ran.
+- **The client reads the error in `extensions`:** `{ "code": "UNAUTHORIZED", "status": 401 }` or `{ "code": "FORBIDDEN", "status": 403 }`. The HTTP status is 200, and no `WWW-Authenticate` is sent.
+- **The credential is authenticated once per request**, however many fields it asks for. The permissions are checked in each field.
+- **A `@Public()` field may see a principal** when it shares the request with one that is not public: do not rely on it being `undefined`.
+- **Fields of an object (`@ResolveField`).** NestJS runs no guard for them unless `GraphqlModule.forRoot` has `fieldResolverEnhancers: ['guards']`. Without it, the application does not start if one of them, or its class, has `@RequirePermissions`. With it, every `@ResolveField` needs a credential unless it is `@Public()`, and the permissions are checked for each item of a list.
+
 ### What it does not cover
 
 - **CSRF.** Browsers send the cookie on their own: set `SameSite`, `HttpOnly` and `Secure` on it.
 - **Routes that are not controllers.** `/health` and `/metrics` do not go through guards.
-- **GraphQL and WebSockets.** The guard rejects every resolver, and every message of a gateway, that is not `@Public()`; authenticate those in the application.
+- **WebSockets.** The guard rejects every message of a gateway that is not `@Public()`; authenticate those in the application.
 - **Microservices.** NestJS runs no global guard for one that `connectMicroservice` adds, so its handlers are open. With `inheritAppConfig: true`, the guard rejects those that are not `@Public()`.
 
 ## Requirements
