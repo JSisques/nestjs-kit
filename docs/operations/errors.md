@@ -10,7 +10,7 @@ sources:
   - src/mcp/**
   - src/metrics/**
   - src/shared/**
-verified: ece3709
+verified: e5e4ac5
 status: current
 ---
 
@@ -64,7 +64,7 @@ These come from `/mikro-orm`. A request that lets one through answers as the tab
 | `VersionConflictException`, code `VERSION_CONFLICT` | 409 | `save` or `delete` of an aggregate that someone else changed, or a new one whose id is stored | Load it again and retry, or give up |
 | `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
 | `A nested run of this unit of work is still running: await it before starting another one` | 500 | Two nested runs of one unit at the same time | Await the first before the second |
-| `relation "outbox_messages" does not exist`, or `inbox_messages` | 500 | The entity is missing from `entities`, or its migration did not run. The application starts and fails on first use | Add the entity and run the migration |
+| `relation "outbox_messages" does not exist`, or `inbox_messages`, or `dead_letter_messages` | 500 | The entity is missing from `entities`, or its migration did not run. The application starts and fails on first use | Add the entity and run the migration |
 
 ## An MCP request fails
 

@@ -3,13 +3,13 @@ title: MikroORM persistence
 owner: JSisques
 sources:
   - src/mikro-orm/**
-verified: 819f100
+verified: e5e4ac5
 status: current
 ---
 
 # MikroORM persistence
 
-`MikroOrmPersistenceModule` implements the unit of work, the repositories, the outbox and the inbox of ddd-kit with MikroORM 7 on PostgreSQL ([ADR-0011](../../decisions/0011-mikro-orm-comes-first-as-an-optional-peer.md), [ADR-0012](../../decisions/0012-the-outbox-and-inbox-share-the-transaction.md)). For usage and options, see [`/mikro-orm` in the README](../../../README.md#mikro-orm).
+`MikroOrmPersistenceModule` implements the unit of work, the repositories, the outbox, the inbox and the dead letter queue of ddd-kit with MikroORM 7 on PostgreSQL ([ADR-0011](../../decisions/0011-mikro-orm-comes-first-as-an-optional-peer.md), [ADR-0012](../../decisions/0012-the-outbox-and-inbox-share-the-transaction.md)). For usage and options, see [`/mikro-orm` in the README](../../../README.md#mikro-orm).
 
 ## Components (C4 level 3)
 
@@ -27,37 +27,42 @@ flowchart TB
         read["MikroOrmReadRepository"]
         outbox["MikroOrmOutbox"]
         inbox["MikroOrmInbox"]
+        deadLetters["MikroOrmDeadLetterQueue"]
     end
     orm["MikroORM of the application"]
     db[("PostgreSQL")]
     module -->|"Provides"| uow
     module -->|"Provides"| outbox
     module -->|"Provides"| inbox
+    module -->|"Provides"| deadLetters
     handler -->|"Loads and saves with"| repos
     handler -->|"Appends to"| outbox
     repos -->|"Extend"| write
     repos -->|"Extend"| read
     relay -->|"Claims entries from"| outbox
     relay -->|"Claims message ids in"| inbox
+    relay -->|"Records what it gives up in"| deadLetters
     write -->|"Runs in"| uow
     uow -->|"Opens transactions of"| orm
     write -->|"Uses"| orm
     read -->|"Uses"| orm
     outbox -->|"Runs SQL through"| orm
     inbox -->|"Runs SQL through"| orm
+    deadLetters -->|"Runs SQL through"| orm
     orm -->|"Reads and writes"| db
 ```
 
 | Component | Responsibility | Code |
 |---|---|---|
-| `MikroOrmPersistenceModule` | Global module; provides the unit of work, the two middlewares, the outbox and the inbox | `src/mikro-orm/mikro-orm.module.ts` |
-| Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE`, `ENTITY_MANAGER_MIDDLEWARE`, `OUTBOX`, `INBOX` | `src/mikro-orm/tokens.ts` |
+| `MikroOrmPersistenceModule` | Global module; provides the unit of work, the two middlewares, the outbox, the inbox and the dead letter queue | `src/mikro-orm/mikro-orm.module.ts` |
+| Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE`, `ENTITY_MANAGER_MIDDLEWARE`, `OUTBOX`, `INBOX`, `DEAD_LETTER_QUEUE` | `src/mikro-orm/tokens.ts` |
 | `MikroOrmUnitOfWork` | `run` over `em.transactional`, savepoints for nested runs, `afterCommit` | `src/mikro-orm/mikro-orm-unit-of-work.ts` |
 | `MikroOrmWriteRepository` | Saves and deletes aggregates with a version check, and publishes their events after the commit | `src/mikro-orm/mikro-orm-write-repository.ts` |
 | `MikroOrmReadRepository` | Finds views by id or `Criteria` | `src/mikro-orm/mikro-orm-read-repository.ts`, `src/mikro-orm/criteria-to-query.ts` |
 | `MikroOrmOutbox` | Stores integration events and leases them to relays | `src/mikro-orm/mikro-orm-outbox.ts` |
 | `MikroOrmInbox` | Claims, completes and releases message ids | `src/mikro-orm/mikro-orm-inbox.ts` |
-| `OutboxMessageEntity`, `InboxMessageEntity` | The two tables, for the migrations of the application | `src/mikro-orm/outbox-message.entity.ts`, `src/mikro-orm/inbox-message.entity.ts` |
+| `MikroOrmDeadLetterQueue` | Keeps the events that were given up, with their last error | `src/mikro-orm/mikro-orm-dead-letter-queue.ts` |
+| `OutboxMessageEntity`, `InboxMessageEntity`, `DeadLetterMessageEntity` | The three tables, for the migrations of the application | `src/mikro-orm/outbox-message.entity.ts`, `src/mikro-orm/inbox-message.entity.ts`, `src/mikro-orm/dead-letter-message.entity.ts` |
 
 ## Design notes
 
@@ -65,8 +70,9 @@ flowchart TB
 - **One connection per caller.** Every operation joins the running transaction, or commits on its own. A second connection would hang when the pool is full.
 - **Repositories see the database.** Each operation flushes what the application changed, then works in a clean fork.
 - **A nested run must be awaited.** A second one at the same time is rejected, because both would share a connection.
-- **Outbox and inbox are SQL.** The table name is quoted with the schema of MikroORM, or left to the `search_path` when it has none. Column names are fixed in the entities.
+- **Outbox, inbox and dead letter queue are SQL.** The table name is quoted with the schema of MikroORM, or left to the `search_path` when it has none. Column names are fixed in the entities.
 - **Leases use the clock of the database**, which every instance shares.
+- **Recording a dead letter does not fail for the shape of its error**, or the message would be delivered again for ever. What JSON cannot hold is stored as text.
 - **JSON columns are `json`, not `jsonb`**, which rejects the character U+0000 and reorders keys.
 
 ## Depends on / used by

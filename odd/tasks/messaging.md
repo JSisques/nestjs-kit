@@ -1,0 +1,39 @@
+# Messaging module
+
+`/messaging` runs the relay of the outbox and the consumer of ddd-kit with the application, over BullMQ. Issue #9.
+One pull request. Checks: test-first with `pnpm vitest run src/messaging src/mikro-orm`, then `pnpm check`. Worktree `nestjs-kit-messaging`, branch `feat/messaging`.
+
+## Specs
+
+Quoted from issue #9 and the owner's answers:
+
+- S1: "Runs `OutboxRelay` and `MessageConsumerPipeline` with the life cycle of the application".
+- S2: "connects `IMessagePublisher` and `IMessageConsumer` to a broker."
+- S3: "To decide first: the broker (the old kit used Kafka)." → "BullMQ sobre Redis": "cada evento va a un consumidor, y para varios hay que publicar en una cola por suscriptor. No garantiza el orden con varios workers."
+- S4: "It needs a durable outbox, so it goes after the TypeORM module." → `/mikro-orm` already has one, so it does not wait for #5.
+- S5: who provides the durable dead letter queue → "Tabla en /mikro-orm": "El kit añade una implementación en PostgreSQL con su entidad, como el outbox y el inbox. La aplicación crea la migración."
+
+## Design
+
+- `MessagingModule.forRoot({ connection, relay?: { queues, intervalMs? }, consumer?: { queue, concurrency?, retry? } })`. A process may run one, both or none.
+- Every event goes to every queue of `relay.queues`, one per subscriber. A consumer skips the events that it has no handler for.
+- `@IntegrationEventHandler(contract, ...)` marks a handler and registers its contracts; the payload it gets is the output of the schema.
+- The job is the envelope of the event as JSON. Its payload is checked inside the pipeline, so an invalid one becomes a dead letter that can be replayed. Only a broken envelope goes to the failed jobs of BullMQ.
+- No `jobId`: the inbox already drops duplicates, and BullMQ would ignore a job whose id it still keeps.
+- When `deliver` rejects, BullMQ delivers the job again without a limit of attempts.
+- `MESSAGE_CONSUMER` is exported, to replay a dead letter with `deliver`.
+- `bullmq` 6 and `ioredis` are optional peers that only `/messaging` loads. In BullMQ 6 `ioredis` is itself a peer.
+- `OUTBOX`, `INBOX` and `DEAD_LETTER_QUEUE` are injected as required, from a global module, and also exported by `/messaging`. `/messaging` imports the tokens of `src/mikro-orm/tokens.ts` and never MikroORM.
+- Relay loop: `relay()`, wait `intervalMs` (1000), repeat, never two at once. A failure is logged as `warn` and the next pass tries again. Started in `onApplicationBootstrap`.
+- Shutdown in `onModuleDestroy`, before the database closes: the relay takes no new entry and waits for the one in progress, the worker waits for its running jobs, then the connections close. A Redis that is down must not hang the shutdown or the relay for ever, nor crash the process with an unhandled `error` event.
+- The kit stays on ddd-kit 0.3; #44 upgrades it.
+
+## Tasks
+
+- [ ] T1 (S5) `MikroOrmDeadLetterQueue`, its entity, token, tests and docs. Inline.
+- [ ] T2 (S1-S4, S5 tokens) `/messaging`, tests, README, ADR-0015, architecture docs. Inline. Risk: item 4 (shutdown while messages run).
+
+## Log
+
+- L1 (user, verbatim): "En un worktree propio tenemos que hacer esta https://github.com/JSisques/nestjs-kit/issues/9"
+- L2 (user): from a questionnaire, broker "BullMQ sobre Redis (recomendada)"; dead letters "Tabla en /mikro-orm (recomendada)". `house-radar` already runs BullMQ, and `homelab` removed Kafka.

@@ -5,7 +5,7 @@ sources:
   - src/*/index.ts
   - src/*/tokens.ts
   - src/logging/logger.token.ts
-verified: ece3709
+verified: e5e4ac5
 status: current
 ---
 
@@ -35,6 +35,7 @@ status: current
 | Unit of work | Work whose changes are committed together or not at all | A database connection | `IUnitOfWork`, `UNIT_OF_WORK` |
 | Outbox | Integration events stored with the data until a relay delivers them | The `EventBus`, which works inside one process | `IOutbox`, `OUTBOX` |
 | Inbox | The ids of received messages, so a repeated one is not processed twice | A queue of incoming messages | `IInbox`, `INBOX` |
+| Dead letter | An event that was given up, kept with its last error so it can be replayed | A failed job of a queue | `IDeadLetterQueue`, `DEAD_LETTER_QUEUE` |
 | Claim | Taking an outbox entry or a message id so that nobody else takes it | A claim of an authentication token | `claimPending`, `IInbox.claim` |
 | Lease | How long a claim lasts when nothing ends it | A database lock | `leaseMs`, `inboxLeaseMs` |
 | MCP | Model Context Protocol, with which an AI client lists and calls the tools of a server | An HTTP API for people or programs | `McpModule` |

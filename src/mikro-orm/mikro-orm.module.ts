@@ -3,10 +3,18 @@ import { UnitOfWorkCommandBusMiddleware } from '@jsisques/ddd-kit/infrastructure
 import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Module, type DynamicModule } from '@nestjs/common';
 
+import { MikroOrmDeadLetterQueue } from './mikro-orm-dead-letter-queue.js';
 import { MikroOrmInbox } from './mikro-orm-inbox.js';
 import { MikroOrmOutbox } from './mikro-orm-outbox.js';
 import { MikroOrmUnitOfWork } from './mikro-orm-unit-of-work.js';
-import { ENTITY_MANAGER_MIDDLEWARE, INBOX, OUTBOX, UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE } from './tokens.js';
+import {
+  DEAD_LETTER_QUEUE,
+  ENTITY_MANAGER_MIDDLEWARE,
+  INBOX,
+  OUTBOX,
+  UNIT_OF_WORK,
+  UNIT_OF_WORK_MIDDLEWARE,
+} from './tokens.js';
 
 export interface IMikroOrmPersistenceOptions {
   /** How long an inbox claim of a process that crashed keeps others out. 5 minutes by default. */
@@ -39,6 +47,7 @@ export class MikroOrmPersistenceModule {
           inject: [MikroORM, UNIT_OF_WORK],
         },
         { provide: INBOX, useFactory: (orm: MikroORM) => new MikroOrmInbox(orm.em, inboxLeaseMs), inject: [MikroORM] },
+        { provide: DEAD_LETTER_QUEUE, useFactory: (orm: MikroORM) => new MikroOrmDeadLetterQueue(orm.em), inject: [MikroORM] },
         {
           provide: ENTITY_MANAGER_MIDDLEWARE,
           useFactory: (orm: MikroORM): IBusMiddleware<Command<unknown>> => ({
@@ -47,7 +56,7 @@ export class MikroOrmPersistenceModule {
           inject: [MikroORM],
         },
       ],
-      exports: [UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE, ENTITY_MANAGER_MIDDLEWARE, OUTBOX, INBOX],
+      exports: [UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE, ENTITY_MANAGER_MIDDLEWARE, OUTBOX, INBOX, DEAD_LETTER_QUEUE],
     };
   }
 }

@@ -36,7 +36,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
-| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox and the inbox | `0.2.0` |
+| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox and the dead letter queue | `0.2.0` |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 
@@ -234,7 +234,7 @@ When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicato
 
 ## `/mikro-orm`
 
-It implements the unit of work, the repositories, the outbox and the inbox of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
+It implements the unit of work, the repositories, the outbox, the inbox and the dead letter queue of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
 
 ```ts
 import { MikroOrmModule } from '@mikro-orm/nestjs';
@@ -383,6 +383,18 @@ MikroOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
 Events and inbox values are stored as JSON, so use only what JSON can hold. `occurredAt` comes back as a `Date`. A date inside a payload comes back as a string.
 
 The kit never deletes processed inbox rows, so the table grows with every message. Delete the old ones by `processed_at`, once their messages cannot arrive again.
+
+### Dead letters
+
+`DEAD_LETTER_QUEUE` is the `IDeadLetterQueue` of ddd-kit, which keeps the events that were given up. Add `DeadLetterMessageEntity` to the `entities`, and create a migration for its table, `dead_letter_messages`.
+
+```ts
+const [entry] = await deadLetters.readAll();
+await consumer.deliver(entry.event);
+await deadLetters.remove(entry.id);
+```
+
+`readAll` returns the entries in the order in which they were recorded. Each one has the `event`, the `attempts`, the time in `recordedAt` and the `lastError` as plain data: the name, message, stack, code and cause of an `Error`. Deliver the event again to replay it, then remove the entry, in that order: a failure between the two handles the event twice instead of losing it. `remove` ignores an unknown id.
 
 ## `/mcp`
 

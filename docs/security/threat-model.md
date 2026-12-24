@@ -12,7 +12,7 @@ sources:
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
-verified: ece3709
+verified: e5e4ac5
 status: current
 ---
 
@@ -78,7 +78,8 @@ flowchart LR
 |---|---|---|---|
 | Tampering | SQL in a filter value or a message id | MikroORM escapes every value | None |
 | Information disclosure | A client filters by a private column or relation | `parseCriteria` accepts only the fields of the `FilterFieldRegistry` | `MikroOrmReadRepository` accepts any property of the entity: build a `Criteria` from client input only through the registry |
-| Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events and inbox values are stored in clear | Do not put secrets in payloads, and restrict who can read the tables |
+| Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events, inbox values and the errors of dead letters, with their stack and causes, are stored in clear | Do not put secrets in payloads or error messages, and restrict who can read the tables |
+| Denial of service | The dead letter table grows with every message that fails | None: entries stay until they are removed | Watch the table, and replay or remove its entries |
 | Denial of service | The inbox grows with every message id | None: processed rows are never deleted | Delete old rows from the application by `processed_at`, once their messages cannot arrive again |
 | Spoofing | A message with a forged id marks a real one as processed | None: the inbox trusts the id | Consume only from trusted sources |
 
