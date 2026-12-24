@@ -8,6 +8,7 @@ sources:
   - src/health/**
   - src/mikro-orm/**
   - src/mcp/**
+  - src/graphql/**
   - src/metrics/**
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
@@ -24,7 +25,7 @@ The kit runs inside an application, so it covers only what its own modules recei
 flowchart LR
     client(["Client"])
     subgraph app["Application with the kit"]
-        modules["/context, /http, /health, /mcp, /metrics"]
+        modules["/context, /http, /health, /mcp, /graphql, /metrics"]
         logging["/logging"]
         persistence["/mikro-orm"]
     end
@@ -110,6 +111,18 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Denial of service | A tag with an id creates one series per value | OpenTelemetry limits each metric to 2000 combinations of tags and groups the rest | Use tags with few values |
 | Information disclosure | The metrics leave to the destination of a reader | Only the `readers` that the application passes; none by default | The kit does not protect that connection: use TLS and the credentials of the destination in the exporter |
 | Denial of service | Repeated scrapes | Without the token nothing is serialized | No rate limit, and global guards do not apply |
+
+## 7. GraphQL client → application
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A client runs a query without a token | None: the module authenticates nobody | Add the guards of the application to the resolvers |
+| Denial of service | A huge or deep query, or many aliases | `maxComplexity`, required, refuses it before any resolver. Above 10000 nodes it is not counted and not run | A field costs 1 unless `complexity` says otherwise, and introspection is free. No rate limit |
+| Denial of service | A huge page | `maxPageSize` of `@CriteriaArg` | It is optional: always set it. The limit counts the page only if the `complexity` of the field does |
+| Denial of service | One request with many operations | `allowBatchedHttpRequests` of Apollo is off by default | If you turn it on, the limit is per operation, not per request |
+| Elevation of privilege | A client filters or sorts by a private field | `@CriteriaArg` rejects any field or operator outside the `FilterFieldRegistry` | It covers only the `criteria` argument |
+| Information disclosure | An error reveals a query or a host | From 500 on the message is generic, and no stacktrace is sent | Below 500 the message is sent as it is. `includeStacktraceInErrorResponses: true` sends the stacks |
+| Information disclosure | A client reads the schema or uses GraphiQL | Off when `NODE_ENV` is `production` (defaults of Apollo and NestJS) | Elsewhere both are on: set `introspection` and `graphiql` in a public environment |
 
 ## Open questions
 

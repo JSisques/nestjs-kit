@@ -21,7 +21,8 @@
     "problem-details",
     "mikro-orm",
     "mcp",
-    "metrics"
+    "metrics",
+    "graphql"
   ],
   "packageManager": "pnpm@12.30.1",
   "engines": {
@@ -68,6 +69,10 @@
       "types": "./dist/metrics/index.d.ts",
       "default": "./dist/metrics/index.js"
     },
+    "./graphql": {
+      "types": "./dist/graphql/index.d.ts",
+      "default": "./dist/graphql/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -79,18 +84,26 @@
     "prepack": "pnpm build"
   },
   "peerDependencies": {
+    "@apollo/server": "^5.5.5",
     "@jsisques/ddd-kit": "^0.5.0",
     "@mikro-orm/core": "^7.2.6",
     "@mikro-orm/postgresql": "^7.2.6",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@nestjs/apollo": "^14.3.0",
     "@nestjs/common": "^12.7.0",
     "@nestjs/core": "^12.7.0",
+    "@nestjs/graphql": "^14.3.0",
     "@opentelemetry/api": "~1.10.0",
     "@opentelemetry/exporter-prometheus": "^0.303.0",
     "@opentelemetry/sdk-metrics": "~3.2.0",
+    "graphql": "^16.11.0",
+    "graphql-query-complexity": "^2.0.0",
     "pino": "^10.0.0"
   },
   "peerDependenciesMeta": {
+    "@apollo/server": {
+      "optional": true
+    },
     "@mikro-orm/core": {
       "optional": true
     },
@@ -98,6 +111,12 @@
       "optional": true
     },
     "@modelcontextprotocol/sdk": {
+      "optional": true
+    },
+    "@nestjs/apollo": {
+      "optional": true
+    },
+    "@nestjs/graphql": {
       "optional": true
     },
     "@opentelemetry/api": {
@@ -109,19 +128,30 @@
     "@opentelemetry/sdk-metrics": {
       "optional": true
     },
+    "graphql": {
+      "optional": true
+    },
+    "graphql-query-complexity": {
+      "optional": true
+    },
     "pino": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@apollo/server": "^5.5.5",
+    "@as-integrations/express5": "^1.1.2",
+    "@as-integrations/fastify": "^3.1.0",
     "@jsisques/ddd-kit": "^0.5.0",
     "@jsisques/eslint-config": "^0.4.0",
     "@mikro-orm/core": "^7.2.16",
     "@mikro-orm/nestjs": "^7.1.0",
     "@mikro-orm/postgresql": "^7.2.16",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@nestjs/apollo": "^14.3.0",
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
+    "@nestjs/graphql": "^14.3.0",
     "@nestjs/platform-express": "^12.7.6",
     "@nestjs/platform-fastify": "^12.7.6",
     "@nestjs/testing": "^12.7.6",
@@ -131,6 +161,8 @@
     "@testcontainers/postgresql": "^12.2.3",
     "@types/node": "^26.6.11",
     "eslint": "^10.16.0",
+    "graphql": "^16.15.0",
+    "graphql-query-complexity": "^2.0.0",
     "pino": "^10.4.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
