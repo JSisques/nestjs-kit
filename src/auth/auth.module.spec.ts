@@ -311,10 +311,10 @@ describe.each(adapters)('AuthModule on %s', (_name, adapter) => {
     expect(runs).toBe(0);
   });
 
-  it('should not try the token when the session is rejected', async () => {
+  it('should not try the token when the session is rejected, nor say that it is invalid', async () => {
     await start();
 
-    expect((await get('/me', { cookie: 'sid=expired', authorization: 'Bearer api-ana' })).status).toBe(401);
+    expect(await get('/me', { cookie: 'sid=expired', authorization: 'Bearer api-ana' })).toMatchObject({ status: 401, challenge: 'Bearer' });
     expect(seenTokens).toStrictEqual(['expired']);
   });
 

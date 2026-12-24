@@ -35,3 +35,4 @@ Quoted from issue #8 and the comment of its owner:
 - L5 (user, verbatim): "Haz las sugerencias y añadelas a la pr". Done: tests of a POST with a body and of the command and event handlers behind the guard, and no start with empty `credentials`, whose test failed before.
 - L6 (merge of main): `/graphql` (#50) took ADR-0018, so this one is 0019. The rejection of resolvers is now tested with a real one.
 - L7 (user, verbatim): "Aplica las sugerencias", of the second review. Done: `setPrincipal` turns a missing tenant into null, whose test failed before, and tests of an authorizer that fails and of an anonymous `/mcp` call behind a guard of the application.
+- L8 (user, verbatim): "Corrige la sugerencia añadela a la pr", of the third review. Done: the 401 to a rejected cookie no longer says that the token of the request is invalid. Its test failed before.

@@ -69,11 +69,13 @@ export class AuthGuard implements CanActivate, OnModuleInit {
   }
 
   private async authenticate(headers: IncomingHttpHeaders, response: unknown): Promise<IPrincipal> {
+    let cookieDecided = false;
     try {
       for (const { name, cookie, authenticator } of this.credentials) {
         const token = cookie === undefined ? bearerToken(headers.authorization) : cookieValue(headers.cookie, cookie);
         // An empty cookie is one that was cleared.
         if (!token) continue;
+        cookieDecided = cookie !== undefined;
         const principal = await authenticate(authenticator, token);
         setPrincipal({ userId: principal.userId, tenantId: principal.tenantId, credential: name });
         return principal;
@@ -82,7 +84,9 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     } catch (error) {
       if (!(error instanceof UnauthenticatedException)) throw error;
       if (this.credentials.some(({ cookie }) => cookie === undefined)) {
-        this.host.httpAdapter.setHeader(response, 'WWW-Authenticate', bearerChallenge(headers.authorization));
+        // After a rejected cookie, the token was not tried: it may be valid.
+        const challenge = bearerChallenge(cookieDecided ? undefined : headers.authorization);
+        this.host.httpAdapter.setHeader(response, 'WWW-Authenticate', challenge);
       }
       // Of NestJS, which answers 401 without HttpErrorsModule too.
       throw new UnauthorizedException(error.message, { cause: error });
