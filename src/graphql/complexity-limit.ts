@@ -1,6 +1,6 @@
 import type { ApolloServerPlugin, BaseContext } from '@apollo/server';
 import { ApolloServerErrorCode } from '@apollo/server/errors';
-import { GraphQLError, isInterfaceType, type GraphQLSchema } from 'graphql';
+import { getArgumentValues, getVariableValues, GraphQLError, isInterfaceType, type GraphQLSchema } from 'graphql';
 import { fieldExtensionsEstimator, getComplexity, type ComplexityEstimatorArgs } from 'graphql-query-complexity';
 
 import { unwrap } from './format-errors.js';
@@ -9,17 +9,21 @@ const declared = fieldExtensionsEstimator();
 
 /** The cost of a field, with that of its selection. */
 const costIn =
-  (schema: GraphQLSchema) =>
+  (schema: GraphQLSchema, variables: Record<string, unknown>) =>
   (args: ComplexityEstimatorArgs): number => {
-    const { type, field, childComplexity } = args;
+    const { type, field, node, childComplexity } = args;
     // Free: GraphiQL loads by introspection, and clients add __typename on their own.
     if (field.name.startsWith('__')) return 0;
 
     // Through an interface, the resolver that runs is that of an object, which may declare its own cost.
     const objects = isInterfaceType(type) ? schema.getPossibleTypes(type) : [];
-    const fields = [field, ...objects.flatMap((object) => object.getFields()[field.name] ?? [])];
-    const costs = fields.map((candidate) => {
-      const cost = declared({ ...args, field: candidate });
+    const candidates = objects.flatMap((object) => {
+      const own = object.getFields()[field.name];
+      // With its own arguments: an object can add some, or change their defaults.
+      return own ? [{ ...args, type: object, field: own, args: getArgumentValues(own, node, variables) }] : [];
+    });
+    const costs = [args, ...candidates].map((candidate) => {
+      const cost = declared(candidate);
       return typeof cost === 'number' && !Number.isNaN(cost) ? cost : childComplexity + 1;
     });
     // At least 1: the resolver runs, whatever a function makes of the arguments and of a selection that costs 0.
@@ -44,14 +48,17 @@ export function complexityLimit(maxComplexity: number): ApolloServerPlugin<BaseC
           if (!operation) return Promise.resolve();
           // Not the name in the request, which can be an empty string.
           const operationName = operation.name?.value;
+          const variables = request.variables ?? {};
+          // Without `coerced` they are wrong, and getComplexity says so.
+          const { coerced = {} } = getVariableValues(schema, operation.variableDefinitions ?? [], variables);
           let complexity: number;
           try {
             complexity = getComplexity({
               schema,
               query: document,
-              variables: request.variables ?? {},
+              variables,
               ...(operationName === undefined ? {} : { operationName }),
-              estimators: [costIn(schema)],
+              estimators: [costIn(schema, coerced)],
             });
           } catch (error) {
             if (!(error instanceof GraphQLError)) throw error;

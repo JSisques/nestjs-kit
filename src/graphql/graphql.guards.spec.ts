@@ -22,6 +22,24 @@ class Cart extends HasLines {
   id!: string;
 }
 
+@ObjectType()
+class Item {
+  @Field(() => String)
+  name!: string;
+}
+
+@InterfaceType()
+abstract class HasItems {
+  @Field(() => [Item])
+  items!: Item[];
+}
+
+@ObjectType({ implements: () => [HasItems] })
+class Shop extends HasItems {
+  @Field(() => String)
+  id!: string;
+}
+
 const ran: string[] = [];
 const logged: string[] = [];
 
@@ -55,6 +73,20 @@ class CartResolver {
   }
 }
 
+@Resolver(() => Shop)
+class ShopResolver {
+  @Query(() => Shop)
+  shop() {
+    return { id: '1' };
+  }
+
+  @ResolveField('items', () => [Item], { complexity: ({ args, childComplexity }) => childComplexity * (args as { size: number }).size })
+  items(@Args('size', { type: () => Int, defaultValue: 50 }) size: number) {
+    ran.push(`items ${size}`);
+    return [{ name: 'pot' }];
+  }
+}
+
 @Global()
 @Module({ providers: [{ provide: LOGGER, useValue: { log: (_: string, message: string) => void logged.push(message) } }], exports: [LOGGER] })
 class LoggerModule {}
@@ -64,7 +96,7 @@ describe('GraphqlModule guards', () => {
   let nodeEnv: string | undefined;
 
   const start = async (options: Partial<IGraphqlOptions> = {}) => {
-    @Module({ imports: [LoggerModule, GraphqlModule.forRoot({ autoSchemaFile: true, maxComplexity: 20, ...options })], providers: [CartResolver] })
+    @Module({ imports: [LoggerModule, GraphqlModule.forRoot({ autoSchemaFile: true, maxComplexity: 20, ...options })], providers: [CartResolver, ShopResolver] })
     class AppModule {}
     app = await NestFactory.create(AppModule, new ExpressAdapter(), { logger: false, abortOnError: false });
     return app;
@@ -101,6 +133,11 @@ describe('GraphqlModule guards', () => {
 
   it('should count the complexity of the object when its field is read through an interface', async () => {
     expect((await ask('{ cart { ... on HasLines { lines } } }')).status).toBe(400);
+    expect(ran).toStrictEqual([]);
+  });
+
+  it('should count the arguments that only the object has when its field is read through an interface', async () => {
+    expect((await ask('{ shop { ... on HasItems { items { name } } } }')).status).toBe(400);
     expect(ran).toStrictEqual([]);
   });
 
