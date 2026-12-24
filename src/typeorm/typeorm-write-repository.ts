@@ -10,9 +10,8 @@ import { storageKey, type IPersistenceMapper } from '@jsisques/ddd-kit/infrastru
 import type { EntityManager, ObjectLiteral } from 'typeorm';
 
 import { writeAggregate, type IVersionedModel } from '../shared/write-aggregate.js';
-import { assertOwnsChildren } from './assert-owns-children.js';
+import { AggregateTree } from './aggregate-tree.js';
 import { entityOf, toRelations, whereId, type AnyEntity, type IEntity } from './entity.js';
-import { toRow } from './to-row.js';
 import type { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
 
 export interface ITypeOrmWriteRepositoryOptions<TAggregate, TModel extends IVersionedModel> {
@@ -22,7 +21,7 @@ export interface ITypeOrmWriteRepositoryOptions<TAggregate, TModel extends IVers
   readonly entity: AnyEntity;
   /** Its model is a plain object: relations that are not loaded are left out. */
   readonly mapper: IPersistenceMapper<TAggregate, TModel>;
-  /** Relations that are part of the aggregate, loaded and stored with it. */
+  /** Relations that are part of the aggregate: loaded, stored and removed with it, whatever their cascades. */
   readonly relations?: readonly string[];
 }
 
@@ -56,64 +55,55 @@ export class TypeOrmWriteRepository<
 
   async save(aggregate: TAggregate): Promise<void> {
     const version = aggregate.version + 1;
-    await writeAggregate(aggregate, version, this.options, async () => {
-      const manager = this.options.unitOfWork.manager;
-      const entity = entityOf(manager, this.options.entity);
-      const model: IVersionedModel = { ...this.options.mapper.toPersistence(aggregate), version };
-      if (aggregate.version === 0) await this.claimNew(manager, entity, aggregate);
-      else await this.claim(manager, entity, aggregate);
-      const row = toRow(entity.metadata, model);
-      await assertOwnsChildren(manager, entity.metadata, row);
-      await manager.save(this.options.entity, row);
-    });
+    await this.write(aggregate, version, (tree) => tree.save(), () => ({ ...this.options.mapper.toPersistence(aggregate), version }));
   }
 
   async delete(aggregate: TAggregate): Promise<void> {
-    await writeAggregate(aggregate, 0, this.options, async () => {
-      const manager = this.options.unitOfWork.manager;
-      const entity = entityOf(manager, this.options.entity);
-      if (aggregate.version === 0) return this.claimNew(manager, entity, aggregate);
-      await this.claim(manager, entity, aggregate);
-      const row = await this.load(manager, entity, aggregate.id);
-      if (row !== null) await manager.remove(this.options.entity, row);
-    });
+    await this.write(aggregate, 0, (tree) => tree.delete(), () => null);
   }
 
-  /** Takes the row of the aggregate for this transaction, only if it still has its version. */
-  private async claim(manager: EntityManager, entity: IEntity, aggregate: TAggregate): Promise<void> {
-    const { id, version } = aggregate;
-    const { affected } = await manager.update(this.options.entity, { ...whereId(entity, id), version }, { version: version + 1 });
-    if (affected !== 1) throw this.conflict(aggregate, await this.storedVersion(manager, entity, id));
+  private async write(
+    aggregate: TAggregate,
+    nextVersion: number,
+    store: (tree: AggregateTree) => Promise<void>,
+    toModel: () => IVersionedModel | null,
+  ): Promise<void> {
+    await writeAggregate(aggregate, nextVersion, this.options, async () => {
+      const manager = this.options.unitOfWork.manager;
+      const entity = entityOf(manager, this.options.entity);
+      const model = toModel();
+      await this.claim(manager, entity, aggregate);
+      const stored = aggregate.version === 0 ? null : await this.load(manager, entity, aggregate.id, false);
+      await store(new AggregateTree(manager, entity.metadata, this.options.relations ?? [], model, stored));
+    });
   }
 
   /**
-   * Takes an id that nothing is stored under. There is no row to lock yet, so the lock is on the id: a
-   * failed insert would abort the transaction, and the version it met could only be read from another connection.
+   * Takes the row of the aggregate for this transaction, only if it still has its version. A new id has no
+   * row to lock yet, so the lock is on the id: a failed insert would abort the transaction, and the version
+   * it met could only be read from another connection.
    */
-  private async claimNew(manager: EntityManager, entity: IEntity, aggregate: TAggregate): Promise<void> {
-    const key = `${entity.metadata.tablePath}:${storageKey(aggregate.id)}`;
-    await manager.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
-    const stored = await this.storedVersion(manager, entity, aggregate.id);
-    if (stored > 0) throw this.conflict(aggregate, stored);
-  }
-
-  private load(manager: EntityManager, entity: IEntity, id: TId): Promise<(IVersionedModel & ObjectLiteral) | null> {
-    return manager.findOne<IVersionedModel & ObjectLiteral>(this.options.entity, {
-      where: whereId(entity, id),
-      relations: toRelations(this.options.relations),
-    });
-  }
-
-  /** 0 when nothing is stored. */
-  private async storedVersion(manager: EntityManager, entity: IEntity, id: TId): Promise<number> {
+  private async claim(manager: EntityManager, entity: IEntity, { id, version }: TAggregate): Promise<void> {
+    if (version === 0) {
+      const key = `${entity.metadata.tablePath}:${storageKey(id)}`;
+      await manager.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
+    }
     const row = await manager.findOne<IVersionedModel & ObjectLiteral>(this.options.entity, {
       where: whereId(entity, id),
       loadEagerRelations: false,
+      withDeleted: true,
+      // That of an UPDATE. Once it waits for another transaction, it reads what that one committed.
+      lock: { mode: 'for_no_key_update' },
     });
-    return row?.version ?? 0;
+    const stored = row?.version ?? 0;
+    if (stored !== version) throw new VersionConflictException(storageKey(id), stored, version);
   }
 
-  private conflict(aggregate: TAggregate, storedVersion: number): VersionConflictException {
-    return new VersionConflictException(storageKey(aggregate.id), storedVersion, aggregate.version);
+  private load(manager: EntityManager, entity: IEntity, id: TId, loadEagerRelations = true): Promise<(IVersionedModel & ObjectLiteral) | null> {
+    return manager.findOne<IVersionedModel & ObjectLiteral>(this.options.entity, {
+      where: whereId(entity, id),
+      relations: toRelations(this.options.relations),
+      loadEagerRelations,
+    });
   }
 }

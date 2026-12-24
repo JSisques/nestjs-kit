@@ -2,12 +2,17 @@ import type { EntityMetadata, ObjectLiteral } from 'typeorm';
 
 type Embedded = EntityMetadata['embeddeds'][number];
 
-const copy = (value: object): ObjectLiteral => Object.assign(Object.create(Object.getPrototypeOf(value) as object), value) as ObjectLiteral;
+/** Of the same class, which tells TypeORM the entity in a table inheritance. */
+export const copy = (value: object): ObjectLiteral => Object.assign(Object.create(Object.getPrototypeOf(value) as object), value) as ObjectLiteral;
 
 /** `value` with every column of the embedded object, so that none keeps what was stored before. */
 const whole = (embedded: Embedded, value: ObjectLiteral | null): ObjectLiteral => {
   const result = value === null ? {} : copy(value);
   for (const column of embedded.columns) if (!column.relationMetadata) result[column.propertyName] ??= null;
+  for (const relation of embedded.relations.filter(({ isOwning }) => isOwning)) {
+    const given = [relation, ...relation.joinColumns].some(({ propertyName }) => result[propertyName] !== undefined);
+    if (!given) result[relation.propertyName] = null;
+  }
   for (const inner of embedded.embeddeds) result[inner.propertyName] = whole(inner, (result[inner.propertyName] ?? null) as ObjectLiteral | null);
   return result;
 };

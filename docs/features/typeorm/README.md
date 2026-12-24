@@ -18,7 +18,7 @@ status: current
 | `TypeOrmPersistenceModule` | Global module; provides the unit of work and its middleware | `src/typeorm/typeorm.module.ts` |
 | Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE` | `src/typeorm/tokens.ts` |
 | `TypeOrmUnitOfWork` | `run` over the transactions of TypeORM, and `manager` | `src/typeorm/typeorm-unit-of-work.ts` |
-| `TypeOrmWriteRepository` | Saves and deletes aggregates with a version check, and publishes their events after the commit | `src/typeorm/typeorm-write-repository.ts`, `src/typeorm/to-row.ts`, `src/typeorm/assert-owns-children.ts` |
+| `TypeOrmWriteRepository` | Saves and deletes aggregates with a version check, and publishes their events after the commit | `src/typeorm/typeorm-write-repository.ts`, `src/typeorm/aggregate-tree.ts`, `src/typeorm/to-row.ts` |
 | `TypeOrmReadRepository` | Finds views by id or `Criteria` | `src/typeorm/typeorm-read-repository.ts`, `src/typeorm/criteria-to-query.ts` |
 | `writeAggregate` | Stamps, stores, publishes and clears, shared with `/mikro-orm` | `src/shared/write-aggregate.ts` |
 | `ScopedUnitOfWork` | Nested runs and `afterCommit`, shared with `/mikro-orm` | `src/shared/scoped-unit-of-work.ts` |
@@ -30,8 +30,8 @@ status: current
 - **Every write is awaited before its run ends.** TypeORM would send the pending ones after the rollback, and commit them.
 - **An aborted transaction is a failure.** `select 1` fails in one, and TypeORM would take the answer of its COMMIT for a success.
 - **A nested run must be awaited.** A second one at the same time is rejected, because both would share a connection.
-- **The version is checked by an `UPDATE`** that also locks the row, before the children are written. A new id takes an advisory lock instead.
-- **`save` looks for its children under other parents first.** TypeORM would move them, and the other aggregate would lose them with no version conflict.
+- **The row of the aggregate is locked before its version is compared**, and before anything is written. A new id takes an advisory lock instead.
+- **Children are stored level by level, without the cascades of TypeORM**, which take a child from another aggregate with no error, and delete one that moves to another parent. New child ids are locked and looked for before anything is written.
 - **An embedded object is completed with nulls** before `save`, which would keep the columns it does not have.
 - **`findByCriteria` selects the ids first**, grouped by root row, and then loads those rows: a join that filters or sorts neither cuts nor repeats them.
 - **Only names found in the metadata reach the SQL text.** Values and the keys inside a JSON column are parameters.

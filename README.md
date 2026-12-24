@@ -555,8 +555,10 @@ export class OrderViews extends TypeOrmReadRepository<string, OrderRow, OrderVie
 ```
 
 - The entity has a single primary key, which stores the id as its primitives, and a `version` declared as a plain integer column, not with `@VersionColumn`.
-- `relations` names the relations that are part of the aggregate. Declare them with `cascade: true`, and on their `many-to-one` side `orphanedRowAction: 'delete'`: without it, TypeORM keeps the children that the aggregate no longer has, with no parent.
-- **The id of a child must be unique among all aggregates.** `save` rejects a child that is stored under another one. To move it, save first the aggregate that loses it.
+- `relations` names the relations that are part of the aggregate. Name the nested ones too: `['lines', 'lines.parts']`. The repository stores them and removes the ones that the aggregate no longer has, whatever their `cascade` and `orphanedRowAction` say. It rejects a model with children of a relation that is not named. Children are those whose table has the foreign key; any other relation named here is loaded, and only the reference to it is stored.
+- A child cannot go from one relation to another of the same parent in one `save`: save without it, and then with it.
+- The id of a child must be unique among all aggregates: `save` rejects one that is stored under another. To move it, save first the aggregate that loses it.
+- Give each id as TypeORM reads it: a string for a `bigint`, and lowercase for a `uuid`.
 - A property that the mapper leaves out keeps its stored value; `null` clears it. An embedded object is replaced whole. One with every column null is read as an object of nulls, not as `null`.
 - Children are loaded in no particular order.
 

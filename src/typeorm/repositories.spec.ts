@@ -104,7 +104,7 @@ const OrderLineEntity = new EntitySchema<ILine>({
   columns: { id: { type: 'text', primary: true }, product: { type: 'text' } },
   embeddeds: { deliverTo: { schema: AddressSchema, prefix: 'deliver_to_' } },
   relations: {
-    order: { type: 'many-to-one', target: 'Order', inverseSide: 'lines', orphanedRowAction: 'delete', nullable: false },
+    order: { type: 'many-to-one', target: 'Order', inverseSide: 'lines', nullable: false },
   },
 });
 
@@ -119,7 +119,7 @@ const OrderEntity = new EntitySchema<IOrderModel>({
     extra: { type: 'jsonb', nullable: true },
   },
   embeddeds: { address: { schema: AddressSchema, prefix: 'address_' } },
-  relations: { lines: { type: 'one-to-many', target: 'OrderLine', inverseSide: 'order', cascade: true } },
+  relations: { lines: { type: 'one-to-many', target: 'OrderLine', inverseSide: 'order' } },
 });
 
 interface IPlant {
@@ -165,6 +165,63 @@ const PairEntity = new EntitySchema<{ a: string; b: string; version: number }>({
   name: 'Pair',
   columns: { a: { type: 'text', primary: true }, b: { type: 'text', primary: true }, version: { type: 'integer' } },
 });
+
+// Three levels, a child of each kind of relation, and a composite key that includes the parent.
+interface IDelivery {
+  city?: string | null;
+  plant?: { id: number } | null;
+}
+
+interface IBoxModel {
+  id: string;
+  version: number;
+  trays?: { no: number; label: string; parts?: { id: string; name?: string }[] }[];
+  seal?: { id: string } | null;
+  delivery?: IDelivery | null;
+}
+
+const DeliverySchema = new EntitySchema<IDelivery>({
+  name: 'Delivery',
+  columns: { city: { type: 'text', nullable: true } },
+  relations: { plant: { type: 'many-to-one', target: 'Plant', nullable: true } },
+});
+
+const BoxEntity = new EntitySchema<IBoxModel>({
+  name: 'Box',
+  columns: { id: { type: 'text', primary: true }, version: { type: 'integer' } },
+  embeddeds: { delivery: { schema: DeliverySchema, prefix: 'delivery_' } },
+  relations: {
+    trays: { type: 'one-to-many', target: 'Tray', inverseSide: 'box' },
+    seal: { type: 'one-to-one', target: 'Seal', inverseSide: 'box' },
+  },
+});
+const TrayEntity = new EntitySchema<{ boxId: string; no: number; label: string; box: unknown; parts: unknown[] }>({
+  name: 'Tray',
+  columns: { boxId: { type: 'text', primary: true }, no: { type: 'integer', primary: true }, label: { type: 'text' } },
+  relations: {
+    box: { type: 'many-to-one', target: 'Box', inverseSide: 'trays', joinColumn: { name: 'boxId' }, cascade: true, onDelete: 'CASCADE' },
+    parts: { type: 'one-to-many', target: 'Part', inverseSide: 'tray' },
+  },
+});
+const PartEntity = new EntitySchema<{ id: string; name: string | null; tray: unknown }>({
+  name: 'Part',
+  columns: { id: { type: 'text', primary: true }, name: { type: 'text', nullable: true } },
+  relations: { tray: { type: 'many-to-one', target: 'Tray', inverseSide: 'parts', nullable: false } },
+});
+class Seal {
+  box?: unknown;
+  constructor(readonly id: string) {}
+}
+class WaxSeal extends Seal {}
+const SealEntity = new EntitySchema<Seal>({
+  name: 'Seal',
+  target: Seal,
+  inheritance: { pattern: 'STI', column: { name: 'kind', type: 'text' } },
+  columns: { id: { type: 'text', primary: true } },
+  relations: { box: { type: 'one-to-one', target: 'Box', inverseSide: 'seal', joinColumn: true, nullable: false } },
+});
+
+const WaxSealEntity = new EntitySchema<WaxSeal>({ name: 'WaxSeal', target: WaxSeal, type: 'entity-child', columns: {} });
 
 const orderMapper: IPersistenceMapper<Order, IOrderModel> = {
   toDomain: ({ id, code, lines }) =>
@@ -212,6 +269,39 @@ class SeedRepository extends TypeOrmWriteRepository<OrderId, Seed, ISeed> {
         toDomain: ({ code, label }) => new Seed(code, label),
         toPersistence: ({ id, label, version }) => ({ code: id.toPrimitives(), label, version }),
       },
+    });
+  }
+}
+
+class Box extends AggregateRoot<OrderId> {
+  constructor(
+    boxId: string,
+    public trays?: IBoxModel['trays'],
+    public seal?: IBoxModel['seal'],
+    public delivery?: IBoxModel['delivery'],
+  ) {
+    super(new OrderId(boxId));
+  }
+}
+
+@Injectable()
+class BoxRepository extends TypeOrmWriteRepository<OrderId, Box, IBoxModel> {
+  constructor(@Inject(UNIT_OF_WORK) unitOfWork: TypeOrmUnitOfWork, @Inject(EVENT_BUS) eventBus: IEventBus) {
+    super({
+      unitOfWork,
+      eventBus,
+      entity: BoxEntity,
+      mapper: {
+        toDomain: ({ id, trays, seal }) => new Box(id, trays, seal),
+        toPersistence: ({ id, trays, seal, delivery, version }) => ({
+          id: id.toPrimitives(),
+          version,
+          ...(trays !== undefined && { trays }),
+          ...(seal !== undefined && { seal }),
+          ...(delivery !== undefined && { delivery }),
+        }),
+      },
+      relations: ['trays', 'trays.parts', 'seal'],
     });
   }
 }
@@ -268,7 +358,7 @@ const apps: { close(): Promise<void> }[] = [];
 const options = (): DataSourceOptions => ({
   type: 'postgres',
   url: container.getConnectionUri(),
-  entities: [OrderEntity, OrderLineEntity, PlantEntity, SeedEntity, PairEntity],
+  entities: [OrderEntity, OrderLineEntity, PlantEntity, SeedEntity, PairEntity, BoxEntity, TrayEntity, PartEntity, SealEntity, WaxSealEntity],
 });
 
 beforeAll(async () => {
@@ -286,7 +376,7 @@ afterAll(async () => {
 beforeEach(async () => {
   published.length = 0;
   failPublish = false;
-  await observer.query('truncate order_line, orders, plant, garden.seeds');
+  await observer.query('truncate order_line, orders, plant, garden.seeds, box, tray, part, seal');
 });
 
 afterEach(async () => {
@@ -300,7 +390,7 @@ const start = async (poolSize?: number) => {
       TypeOrmPersistenceModule.forRoot(),
       CqrsModule.forRoot({ observability: false, commandMiddlewares: [UNIT_OF_WORK_MIDDLEWARE] }),
     ],
-    providers: [OrderRepository, SeedRepository, PlantRepository, WorkHandler, OrderChangedHandler],
+    providers: [OrderRepository, SeedRepository, BoxRepository, PlantRepository, WorkHandler, OrderChangedHandler],
   }).compile();
   apps.push(app);
   await app.init();
@@ -310,6 +400,7 @@ const start = async (poolSize?: number) => {
     dataSource: app.get(DataSource),
     orders: app.get(OrderRepository),
     seeds: app.get(SeedRepository),
+    boxes: app.get(BoxRepository),
     plants: app.get(PlantRepository),
     command: (work: () => unknown) => commands.dispatch(new Work(work)),
   };
@@ -479,25 +570,6 @@ describe('TypeOrmWriteRepository', () => {
     expect(published).toHaveLength(1);
   });
 
-  it('should not take a child from another aggregate, unless that one was saved without it', async () => {
-    const { orders } = await start();
-    const line = { id: 'l-1', product: 'fern' };
-    const owner = new Order('o-1', 'A', [line]);
-    await orders.save(owner);
-    const other = new Order('o-2', 'B');
-    await orders.save(other);
-
-    other.lines = [{ id: 'l-2', product: 'moss' }, line];
-    await expect(orders.save(new Order('o-3', 'C', [line]))).rejects.toThrow('OrderLine {"id":"l-1"} belongs to another Order');
-    await expect(orders.save(other)).rejects.toThrow('OrderLine {"id":"l-1"} belongs to another Order');
-    expect(await committed()).toStrictEqual(['o-1:A@1[l-1=fern]', 'o-2:B@1[]']);
-
-    owner.lines = [];
-    await orders.save(owner);
-    await orders.save(other);
-    expect(await committed()).toStrictEqual(['o-1:A@2[]', 'o-2:B@2[l-1=fern,l-2=moss]']);
-  });
-
   it('should let only one of two concurrent commands create it', async () => {
     const { orders, command } = await start();
     const ready = [deferred(), deferred()] as const;
@@ -648,6 +720,147 @@ describe('TypeOrmWriteRepository', () => {
 
     await expect(pairs.findById('a')).rejects.toThrow('A repository needs an entity with a single primary key');
     await expect(pairs.findByCriteria(new Criteria())).rejects.toThrow('single primary key');
+  });
+});
+
+describe('children of an aggregate', () => {
+  // Such as `1[p-1=a] 2[]`, with the seal at the end.
+  const box = async (boxId: string) => {
+    const row = await observer.manager.findOneOrFail(BoxEntity, {
+      where: { id: boxId },
+      relations: { trays: { parts: true }, seal: true } as never,
+    });
+    const trays = (row.trays ?? [])
+      .sort((a, b) => a.no - b.no)
+      .map(({ no, parts = [] }) => `${no}[${parts.map((part) => `${part.id}=${part.name}`).sort().join()}]`);
+    return [...trays, row.seal?.id].filter(Boolean).join(' ');
+  };
+  const tray = (no: number, ...parts: { id: string; name?: string }[]) => ({ no, label: 'tray', parts });
+  const p1 = { id: 'p-1', name: 'a' };
+
+  it('should move a grandchild between children, also from one that is removed', async () => {
+    const { boxes } = await start();
+    const aggregate = new Box('b-1', [tray(1, p1), tray(2)]);
+    await boxes.save(aggregate);
+    expect(await box('b-1')).toBe('1[p-1=a] 2[]');
+
+    // Without its name, which keeps the stored one.
+    aggregate.trays = [tray(1), tray(2, { id: 'p-1' })];
+    await boxes.save(aggregate);
+    expect(await box('b-1')).toBe('1[] 2[p-1=a]');
+
+    aggregate.trays = [tray(3, { id: 'p-1' })];
+    await boxes.save(aggregate);
+    expect(await box('b-1')).toBe('3[p-1=a]');
+  });
+
+  it('should remove children with theirs, keep the ones left out, and delete everything', async () => {
+    const { boxes } = await start();
+    const aggregate = new Box('b-1', [tray(1, p1), tray(2, { id: 'p-2', name: 'b' })], { id: 's-1' });
+    await boxes.save(aggregate);
+
+    aggregate.trays = [{ no: 1, label: 'without its parts' }];
+    aggregate.seal = undefined;
+    await boxes.save(aggregate);
+    expect(await box('b-1')).toBe('1[p-1=a] s-1');
+
+    await boxes.delete(aggregate);
+    for (const entity of ['Box', 'Tray', 'Part', 'Seal']) expect(await observer.manager.count(entity)).toBe(0);
+  });
+
+  it('should store a child of a subclass, and one that refers to its parent', async () => {
+    const { boxes } = await start();
+    const parent = tray(1);
+    parent.parts.push({ ...p1, tray: parent } as typeof p1);
+
+    await boxes.save(new Box('b-1', [parent], new WaxSeal('s-1')));
+
+    expect(await box('b-1')).toBe('1[p-1=a] s-1');
+    expect(await observer.manager.count(WaxSealEntity)).toBe(1);
+    expect(parent.parts[0]).toHaveProperty('tray', parent);
+  });
+
+  it('should replace an embedded object with its reference to another aggregate', async () => {
+    const { boxes } = await start();
+    await observer.manager.insert(PlantEntity, { id: 1, edible: true });
+    const aggregate = new Box('b-1', [], null, { city: 'Lugo', plant: { id: 1 } });
+    await boxes.save(aggregate);
+    const delivery = async () =>
+      (await observer.manager.findOneOrFail(BoxEntity, { where: { id: 'b-1' }, relations: { delivery: { plant: true } } as never })).delivery;
+    expect(await delivery()).toMatchObject({ city: 'Lugo', plant: { id: 1 } });
+
+    aggregate.delivery = { city: 'Vigo' };
+    await boxes.save(aggregate);
+
+    expect(await delivery()).toMatchObject({ city: 'Vigo', plant: null });
+  });
+
+  it('should replace and clear a one-to-one child', async () => {
+    const { boxes } = await start();
+    const aggregate = new Box('b-1', [], { id: 's-1' });
+    await boxes.save(aggregate);
+
+    aggregate.seal = { id: 's-2' };
+    await boxes.save(aggregate);
+    expect(await box('b-1')).toBe('s-2');
+
+    aggregate.seal = null;
+    await boxes.save(aggregate);
+    expect(await box('b-1')).toBe('');
+    expect(await observer.manager.count(SealEntity)).toBe(0);
+  });
+
+  it('should reject a child of another aggregate, and write nothing even if the command goes on', async () => {
+    const { boxes, command } = await start();
+    await boxes.save(new Box('b-1', [tray(1, p1)], { id: 's-1' }));
+    const other = new Box('b-2', [tray(1)]);
+    await boxes.save(other);
+
+    await command(async () => {
+      other.trays = [tray(1, { id: 'p-1', name: 'taken' }), tray(2)];
+      await expect(boxes.save(other)).rejects.toThrow('Part ["p-1"] belongs to another aggregate');
+      other.trays = [tray(1)];
+      other.seal = { id: 's-1' };
+      await expect(boxes.save(other)).rejects.toThrow('Seal ["s-1"] belongs to another aggregate');
+    });
+    expect([await box('b-1'), await box('b-2')]).toStrictEqual(['1[p-1=a] s-1', '1[]']);
+
+    other.seal = undefined;
+    await boxes.save(other);
+    expect(other.version).toBe(2);
+  });
+
+  it('should let only one of two concurrent aggregates store a new child id', async () => {
+    const { boxes, command } = await start();
+    const saved = deferred();
+    const gate = deferred();
+    const first = command(async () => {
+      await boxes.save(new Box('b-1', [tray(1, p1)]));
+      saved.resolve();
+      await gate.promise;
+    });
+    await saved.promise;
+    const second = boxes.save(new Box('b-2', [tray(1, { id: 'p-1', name: 'b' })]));
+    second.catch(() => {});
+    setTimeout(gate.resolve, 200);
+
+    await first;
+    await expect(second).rejects.toThrow('belongs to another aggregate');
+    expect(await box('b-1')).toBe('1[p-1=a]');
+  });
+
+  it('should reject a repeated child, and children of a relation that is not declared', async () => {
+    const { boxes, unit } = await start();
+    const undeclared = new TypeOrmWriteRepository<OrderId, Box, IBoxModel>({
+      unitOfWork: unit,
+      eventBus: { publish: async () => {} } as unknown as IEventBus,
+      entity: BoxEntity,
+      mapper: { toDomain: ({ id }) => new Box(id), toPersistence: ({ id, trays, version }) => ({ id: id.toPrimitives(), version, trays: trays ?? [] }) },
+    });
+
+    await expect(boxes.save(new Box('b-1', [tray(1, p1), tray(2, p1)]))).rejects.toThrow('Part ["p-1"] is repeated');
+    await expect(undeclared.save(new Box('b-1', [tray(1)]))).rejects.toThrow('Box.trays is not in the relations of its repository');
+    expect(await observer.manager.count(BoxEntity)).toBe(0);
   });
 });
 
