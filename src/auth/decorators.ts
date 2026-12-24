@@ -1,10 +1,9 @@
 import { createParamDecorator, SetMetadata } from '@nestjs/common';
 
 import { currentPrincipal } from '../context/request-message.js';
+import { PERMISSIONS } from '../shared/permissions.js';
 
-export const PERMISSIONS = Symbol('PERMISSIONS');
-
-/** Requires every one of these permissions, besides those of other uses on the same route or its controller. */
+/** Requires every one of these permissions, besides those of other uses on the same route or resolver, or its class. */
 export const RequirePermissions =
   (...permissions: [string, ...string[]]): ClassDecorator & MethodDecorator =>
   (target: object, _key?: string | symbol, descriptor?: PropertyDescriptor) => {

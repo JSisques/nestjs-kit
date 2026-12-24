@@ -2,12 +2,13 @@ import 'reflect-metadata';
 
 // Criteria as a value: `import type` would leave it out of the metadata that the pipes read.
 import { Criteria, FilterFieldRegistry } from '@jsisques/ddd-kit/domain';
-import { Global, Module, type ArgumentMetadata, type INestApplication } from '@nestjs/common';
+import { Global, Module, type ArgumentMetadata, type INestApplication, type Provider } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Args, Field, Int, InterfaceType, ObjectType, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { RequirePermissions } from '../auth/index.js';
 import { CriteriaArg, GraphqlModule, LOGGER, type IGraphqlOptions } from './index.js';
 
 @InterfaceType()
@@ -87,6 +88,24 @@ class ShopResolver {
   }
 }
 
+@Resolver(() => Cart)
+class OwnerResolver {
+  @RequirePermissions('carts.audit')
+  @ResolveField('owner', () => String)
+  owner() {
+    return 'ana';
+  }
+}
+
+@RequirePermissions('carts.read')
+@Resolver(() => Cart)
+class TotalResolver {
+  @ResolveField('total', () => Int)
+  total() {
+    return 1;
+  }
+}
+
 @Global()
 @Module({ providers: [{ provide: LOGGER, useValue: { log: (_: string, message: string) => void logged.push(message) } }], exports: [LOGGER] })
 class LoggerModule {}
@@ -95,8 +114,8 @@ describe('GraphqlModule guards', () => {
   let app: INestApplication | undefined;
   let nodeEnv: string | undefined;
 
-  const start = async (options: Partial<IGraphqlOptions> = {}) => {
-    @Module({ imports: [LoggerModule, GraphqlModule.forRoot({ autoSchemaFile: true, maxComplexity: 20, ...options })], providers: [CartResolver, ShopResolver] })
+  const start = async (options: Partial<IGraphqlOptions> = {}, resolvers: Provider[] = []) => {
+    @Module({ imports: [LoggerModule, GraphqlModule.forRoot({ autoSchemaFile: true, maxComplexity: 20, ...options })], providers: [CartResolver, ShopResolver, ...resolvers] })
     class AppModule {}
     app = await NestFactory.create(AppModule, new ExpressAdapter(), { logger: false, abortOnError: false });
     return app;
@@ -190,4 +209,16 @@ describe('GraphqlModule guards', () => {
       expect(() => GraphqlModule.forRoot(options)).toThrow(`GraphqlModule: ${name} is not accepted`);
     },
   );
+
+  it.each([
+    ['the field', OwnerResolver, 'OwnerResolver.owner'],
+    ['its class', TotalResolver, 'TotalResolver.total'],
+  ])('should not start when nobody would check the permissions that %s declares', async (_case, resolver, name) => {
+    await expect((await start({}, [resolver])).init()).rejects.toThrow(
+      `GraphqlModule: ${name} is a field with @RequirePermissions, which NestJS ignores. Set fieldResolverEnhancers: ['guards'].`,
+    );
+
+    const checked = await start({ fieldResolverEnhancers: ['guards'] }, [resolver]);
+    await expect(checked.init()).resolves.toBeDefined();
+  });
 });

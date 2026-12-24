@@ -22,9 +22,9 @@ import { setPrincipal } from '../context/request-message.js';
 import { authenticate } from '../shared/authenticate.js';
 import { bearerChallenge, bearerToken } from '../shared/bearer-token.js';
 import { findProvider } from '../shared/find-provider.js';
+import { PERMISSIONS } from '../shared/permissions.js';
 import { PUBLIC } from '../shared/public.decorator.js';
 import { cookieValue } from './cookie-value.js';
-import { PERMISSIONS } from './decorators.js';
 import { OPTIONS, type IAuthOptions } from './options.js';
 import { AUTHORIZER } from './tokens.js';
 
@@ -34,10 +34,16 @@ interface ICredential {
   readonly authenticator: IAuthenticator;
 }
 
-/** Lets a request through when it carries a valid credential and its user holds the permissions of the route. */
+interface IRequest {
+  readonly headers: IncomingHttpHeaders;
+}
+
+/** Lets a request through when it carries a valid credential and its user holds the permissions of the route or resolver. */
 export class AuthGuard implements CanActivate, OnModuleInit {
   private credentials: readonly ICredential[] = [];
   private authorizer: IAuthorizer | undefined;
+  // GraphQL runs the guard once per field, and all of them carry the credential of one request.
+  private readonly ofGraphql = new WeakMap<object, Promise<IPrincipal>>();
 
   constructor(
     @Inject(OPTIONS) private readonly options: IAuthOptions,
@@ -60,15 +66,31 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     const targets = [context.getClass(), context.getHandler()];
     const permissions = this.reflector.getAllAndMerge<string[]>(PERMISSIONS, targets);
     if (permissions.length === 0 && this.reflector.getAllAndOverride<true | undefined>(PUBLIC, targets)) return true;
-    if (context.getType() !== 'http') throw new Error('AuthModule: only HTTP routes can be authenticated.');
 
-    const { headers } = context.switchToHttp().getRequest<{ headers: IncomingHttpHeaders }>();
-    const principal = await this.authenticate(headers, context.switchToHttp().getResponse());
-    await this.authorize(principal, permissions);
+    await this.authorize(await this.principalOf(context), permissions);
     return true;
   }
 
-  private async authenticate(headers: IncomingHttpHeaders, response: unknown): Promise<IPrincipal> {
+  private principalOf(context: ExecutionContext): Promise<IPrincipal> {
+    const type = context.getType<string>();
+    if (type === 'http') {
+      const http = context.switchToHttp();
+      return this.authenticate(http.getRequest<IRequest>().headers, http.getResponse());
+    }
+    if (type !== 'graphql') throw new Error('AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.');
+
+    // The third argument of a resolver is the context of GraphQL, where @nestjs/graphql puts the request.
+    const { req } = context.getArgByIndex<{ req: IRequest }>(2);
+    let principal = this.ofGraphql.get(req);
+    if (!principal) {
+      principal = this.authenticate(req.headers);
+      this.ofGraphql.set(req, principal);
+    }
+    return principal;
+  }
+
+  // Without `response` it sends no challenge: that of GraphQL is a 200, with the 401 of each field in its errors.
+  private async authenticate(headers: IncomingHttpHeaders, response?: unknown): Promise<IPrincipal> {
     let cookieDecided = false;
     try {
       for (const { name, cookie, authenticator } of this.credentials) {
@@ -83,7 +105,7 @@ export class AuthGuard implements CanActivate, OnModuleInit {
       throw new UnauthenticatedException();
     } catch (error) {
       if (!(error instanceof UnauthenticatedException)) throw error;
-      if (this.credentials.some(({ cookie }) => cookie === undefined)) {
+      if (response !== undefined && this.credentials.some(({ cookie }) => cookie === undefined)) {
         // After a rejected cookie, the token was not tried: it may be valid.
         const challenge = bearerChallenge(cookieDecided ? undefined : headers.authorization);
         this.host.httpAdapter.setHeader(response, 'WWW-Authenticate', challenge);
