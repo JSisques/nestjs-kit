@@ -37,7 +37,7 @@ sequenceDiagram
     end
 ```
 
-- Each indicator has `timeoutMs` to answer, 5000 by default. **A check that times out is not cancelled**: it keeps running, and the next probe starts another one.
+- Each indicator has `timeoutMs` to answer, 5000 by default. Then the `AbortSignal` that `check` receives aborts. **A check that ignores the signal keeps running**, and the next probe starts another one.
 - Nothing is cached: every request runs every indicator.
 - An application without indicators is always ready until it shuts down.
 
