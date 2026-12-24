@@ -4,7 +4,7 @@ owner: JSisques
 sources:
   - src/graphql/**
   - src/shared/**
-verified: 8175d45
+verified: 7e0de9b
 status: current
 ---
 

@@ -16,7 +16,7 @@ sources:
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
-verified: 8175d45
+verified: 7e0de9b
 status: current
 ---
 
