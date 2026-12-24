@@ -33,6 +33,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be an MCP tool: …` | The same two causes, in a tool | `src/shared/assert-singleton.ts` |
 | `McpToolRegistry: a tool named "<name>" is already registered` | Two tools share a `name` | ddd-kit, `McpToolRegistry` |
 | `McpModule: provide an IAuthenticator under AUTHENTICATOR, or set allowAnonymous to serve the tools to anyone.` | No module provides `AUTHENTICATOR` | `src/mcp/mcp-endpoint.ts` |
+| `AuthModule: set at least one credential.` | `credentials` is empty, so nobody could sign in | `src/auth/auth.module.ts` |
 | `AuthModule: no module provides the authenticator of "<credential>".` | No module provides the token in `authenticator` | `src/auth/auth.guard.ts` |
 | `AuthModule: import ContextModule in the root module.` | The guard has no request to fill | `src/auth/auth.guard.ts` |
 | `AuthModule: "<a>" and "<b>" read the same place of the request.` | Two credentials use the same cookie, or two have no `cookie` | `src/auth/auth.module.ts` |

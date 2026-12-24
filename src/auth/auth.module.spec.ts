@@ -1,16 +1,27 @@
 import 'reflect-metadata';
 
-import { Query, runWithMessage, type IQueryBus, type IQueryHandler } from '@jsisques/ddd-kit/application';
+import {
+  Command,
+  Query,
+  runWithMessage,
+  type ICommandBus,
+  type ICommandHandler,
+  type IEventBus,
+  type IEventHandler,
+  type IQueryBus,
+  type IQueryHandler,
+} from '@jsisques/ddd-kit/application';
+import { DomainEvent, generateEventMetadata } from '@jsisques/ddd-kit/domain';
 import type { IMcpTool } from '@jsisques/ddd-kit/mcp';
 import { UnauthenticatedException, type IAuthenticator, type IAuthorizer } from '@jsisques/ddd-kit/transport';
-import { Controller, Get, Inject, Module, type ExecutionContext, type INestApplication, type Provider } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Module, Post, type ExecutionContext, type INestApplication, type Provider } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ContextModule, setPrincipal } from '../context/index.js';
-import { CqrsModule, QUERY_BUS, QueryHandler } from '../cqrs/index.js';
+import { COMMAND_BUS, CommandHandler, CqrsModule, EVENT_BUS, EventHandler, QUERY_BUS, QueryHandler } from '../cqrs/index.js';
 import { AUTHENTICATOR, McpModule, McpTool } from '../mcp/index.js';
 import {
   AuthModule,
@@ -54,6 +65,33 @@ class WhoAmIHandler implements IQueryHandler<WhoAmI> {
   readonly execute = async () => currentPrincipal() ?? null;
 }
 
+class Placed extends DomainEvent {
+  static readonly EVENT_NAME = 'placed';
+
+  constructor() {
+    super(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'o-1', aggregateType: 'Order', aggregateVersion: 1 }));
+  }
+}
+
+class Place extends Command<unknown> {}
+
+const seenByEvent: unknown[] = [];
+
+@EventHandler(Placed)
+class OnPlaced implements IEventHandler<Placed> {
+  readonly handle = async () => void seenByEvent.push(currentPrincipal());
+}
+
+@CommandHandler(Place)
+class PlaceHandler implements ICommandHandler<Place> {
+  constructor(@Inject(EVENT_BUS) private readonly events: IEventBus) {}
+
+  readonly execute = async () => {
+    await this.events.publish([new Placed()]);
+    return currentPrincipal();
+  };
+}
+
 @McpTool()
 class WhoAmITool implements IMcpTool {
   readonly name = 'who-am-i';
@@ -67,7 +105,16 @@ let runs = 0;
 
 @Controller()
 class UsersController {
-  constructor(@Inject(QUERY_BUS) private readonly queries: IQueryBus) {}
+  constructor(
+    @Inject(QUERY_BUS) private readonly queries: IQueryBus,
+    @Inject(COMMAND_BUS) private readonly commands: ICommandBus,
+  ) {}
+
+  @Post('place')
+  async place(@CurrentPrincipal() principal: ICurrentPrincipal, @Body() body: unknown) {
+    runs++;
+    return { body, route: principal, handler: await this.commands.dispatch(new Place()) };
+  }
 
   @Get('me')
   async me(@CurrentPrincipal() principal: ICurrentPrincipal) {
@@ -150,7 +197,7 @@ const appModule = ({ credentials = both, providers = [sessions, api, permissions
       McpModule.forRoot({ server: { name: 'shop', version: '1.0.0' }, allowAnonymous }),
     ],
     controllers: [UsersController, OrdersController, InheritedController],
-    providers: [WhoAmIHandler, WhoAmITool],
+    providers: [WhoAmIHandler, WhoAmITool, PlaceHandler, OnPlaced],
   })
   class AppModule {}
   return AppModule;
@@ -190,6 +237,7 @@ describe.each(adapters)('AuthModule on %s', (_name, adapter) => {
   beforeEach(() => {
     seenTokens.length = 0;
     asked.length = 0;
+    seenByEvent.length = 0;
     runs = 0;
   });
 
@@ -208,6 +256,38 @@ describe.each(adapters)('AuthModule on %s', (_name, adapter) => {
     await start();
 
     expect(await get('/me', headers)).toMatchObject({ status: 200, json: { route: principal, handler: principal } });
+  });
+
+  // Sends the body after the headers, so that the guard and the parser do not find it whole.
+  const place = async (headers: Record<string, string>) => {
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"sku":'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        controller.enqueue(new TextEncoder().encode('"pot"}'));
+        controller.close();
+      },
+    });
+    const init = { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body, duplex: 'half' };
+    const response = await fetch(`${url}/place`, init as RequestInit);
+    return { status: response.status, json: (await response.json()) as unknown };
+  };
+
+  it.each([
+    ['a session', { cookie: 'sid=web-ana.acme' }, { userId: 'ana', tenantId: 'acme', credential: 'session' }],
+    ['a principal without a tenant', { cookie: 'sid=no-tenant' }, { userId: 'ana', tenantId: null, credential: 'session' }],
+  ])('should tell a POST with a body, and its command and event handlers, the user and credential of %s', async (_case, headers, principal) => {
+    await start();
+
+    expect(await place(headers)).toStrictEqual({ status: 201, json: { body: { sku: 'pot' }, route: principal, handler: principal } });
+    expect(seenByEvent).toStrictEqual([principal]);
+  });
+
+  it('should answer 401 to a POST with a body and no credential, and not run the route', async () => {
+    await start();
+
+    expect((await place({})).status).toBe(401);
+    expect(runs).toBe(0);
   });
 
   it.each([
@@ -338,7 +418,7 @@ describe.each(adapters)('AuthModule on %s', (_name, adapter) => {
     @Module({
       imports: [ContextModule, CqrsModule.forRoot({ observability: false })],
       controllers: [UsersController],
-      providers: [WhoAmIHandler, { provide: APP_GUARD, useValue: { canActivate } }],
+      providers: [WhoAmIHandler, PlaceHandler, OnPlaced, { provide: APP_GUARD, useValue: { canActivate } }],
     })
     class OwnGuardModule {}
     await start(OwnGuardModule);
@@ -348,6 +428,7 @@ describe.each(adapters)('AuthModule on %s', (_name, adapter) => {
   });
 
   it.each([
+    ['credentials', { credentials: {} }, 'AuthModule: set at least one credential.'],
     ['an authenticator', { providers: [sessions, mcp] }, 'AuthModule: no module provides the authenticator of "api".'],
     ['ContextModule', { context: false }, 'AuthModule: import ContextModule in the root module.'],
     [

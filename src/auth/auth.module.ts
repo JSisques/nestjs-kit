@@ -8,6 +8,8 @@ import { OPTIONS, type IAuthOptions } from './options.js';
 @Module({})
 export class AuthModule {
   static forRoot(options: IAuthOptions): DynamicModule {
+    if (Object.keys(options.credentials).length === 0) throw new Error('AuthModule: set at least one credential.');
+
     // The second of two credentials in one place would never be read.
     const places = new Map<string | undefined, string>();
     for (const [name, { cookie }] of Object.entries(options.credentials)) {

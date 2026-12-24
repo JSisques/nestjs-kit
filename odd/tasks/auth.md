@@ -14,7 +14,7 @@ Quoted from issue #8 and the comment of its owner:
 
 ## Design
 
-- `AuthModule.forRoot({ credentials: { session: { authenticator: TOKEN, cookie: 'sid' } } })`. Without `cookie`, the credential is a bearer token. The module does not start without an authenticator, without `ContextModule`, or with two credentials in the same place.
+- `AuthModule.forRoot({ credentials: { session: { authenticator: TOKEN, cookie: 'sid' } } })`. Without `cookie`, the credential is a bearer token. The module does not start without credentials, without an authenticator, without `ContextModule`, or with two credentials in the same place.
 - The guard is global, so a route without decorators needs a credential. `@Public()` opens one; `@RequirePermissions()` wins over it.
 - The first credential of the request, in the order of the options, decides. If it is rejected the answer is 401: the next one is not tried.
 - `@RequirePermissions(...)` asks the `IAuthorizer` under `AUTHORIZER` for all of them, those of the class included. 403 if one is missing, 500 without an authorizer.
@@ -31,3 +31,5 @@ Quoted from issue #8 and the comment of its owner:
 - L1 (user, verbatim): "En un worktree propio tenemos que hacer esta https://github.com/JSisques/nestjs-kit/issues/8"
 - L2 (T1 evidence): the spec failed first, without the module. S1 to S4 are proved by `src/auth/auth.module.spec.ts`, on Express and Fastify. `/mcp` and `/context` keep their previous tests unchanged.
 - L3 (verification): the independent verifier found S1 to S4 met and no way around the guard. It found that `currentPrincipal()` was lost in event handlers when an authenticator left `tenantId` out: fixed, with a test that failed before. It also asked for the test of the permissions of a base controller.
+- L4 (review): approved, with three suggestions that did not block.
+- L5 (user, verbatim): "Haz las sugerencias y añadelas a la pr". Done: tests of a POST with a body and of the command and event handlers behind the guard, and no start with empty `credentials`, whose test failed before.
