@@ -152,7 +152,13 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
 
   onApplicationBootstrap(): void {
     if (this.options.consumer) this.consume(this.options.consumer);
-    if (this.options.relay) this.relaying = this.relay(this.options.relay);
+    if (!this.options.relay) return;
+    // Not in `relay`, where an invalid name would be an unhandled rejection instead of stopping the start.
+    for (const name of this.options.relay.queues) {
+      const queue = new Queue(name, { connection: this.options.connection, defaultJobOptions: JOB });
+      this.queues.push({ queue, client: watch(queue, queue.getBackend().client, toLogger(this.moduleRef)) });
+    }
+    this.relaying = this.relay(this.options.relay.intervalMs);
   }
 
   // Not later: the database closes on application shutdown, and both sides still use it here.
@@ -204,13 +210,8 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
     }
   }
 
-  private async relay({ queues, intervalMs = 1000 }: NonNullable<IMessagingOptions['relay']>): Promise<void> {
+  private async relay(intervalMs = 1000): Promise<void> {
     const logger = toLogger(this.moduleRef);
-    for (const name of queues) {
-      const queue = new Queue(name, { connection: this.options.connection, defaultJobOptions: JOB });
-      this.queues.push({ queue, client: watch(queue, queue.getBackend().client, logger) });
-    }
-
     const { signal } = this.stop;
     const publisher: IMessagePublisher = {
       publish: async (event) => {

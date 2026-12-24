@@ -630,6 +630,10 @@ describe('MessagingModule wiring', () => {
     expect(() => MessagingModule.forRoot({ ...options(), ...invalid })).toThrow(message);
   });
 
+  it('should not start with a queue name that BullMQ rejects', async () => {
+    await expect(start({ relay: { queues: ['orders:events'] } })).rejects.toThrow('Queue name cannot contain :');
+  });
+
   it('should reject two handlers of one event name', async () => {
     await expect(
       start({ consumer: { queue: queueName() } }, { handlers: [handlerOf(new Handled()), handlerOf(new Handled())] }),
