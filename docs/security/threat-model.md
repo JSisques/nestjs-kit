@@ -8,6 +8,7 @@ sources:
   - src/health/**
   - src/mikro-orm/**
   - src/mcp/**
+  - src/graphql/**
   - src/metrics/**
   - src/messaging/**
   - .github/workflows/publish.yml
@@ -25,7 +26,7 @@ The kit runs inside an application, so it covers only what its own modules recei
 flowchart LR
     client(["Client"])
     subgraph app["Application with the kit"]
-        modules["/context, /http, /health, /mcp, /metrics"]
+        modules["/context, /http, /health, /mcp, /graphql, /metrics"]
         logging["/logging"]
         persistence["/mikro-orm"]
         messaging["/messaging"]
@@ -48,12 +49,12 @@ flowchart LR
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
-| Spoofing | A client sends a header to act as another user | The context takes no user or tenant from headers; both are `null` (`executionContextFromHeaders` of ddd-kit) | The kit has no supported way to set them after authentication ([#21](https://github.com/JSisques/nestjs-kit/issues/21)) |
+| Spoofing | A client sends a header to act as another user | The context takes no user or tenant from headers; both are `null` (`executionContextFromHeaders` of ddd-kit) | Only the application fills them, with `setPrincipal`, which trusts what it gets: call it only after authentication |
 | Tampering | A client puts line breaks in `x-correlation-id` to forge log entries | Only 1 to 128 safe ASCII characters are accepted | None |
 | Repudiation | A client reuses the correlation id of someone else to blur a trace | None: the client can choose the id | Never use it as proof of identity or as a unique key |
 | Information disclosure | An error reveals a query or a host | From 500 on the `detail` is generic and `errors` is left out (`toProblemDetails`) | Below 500 the message of the exception is sent as it is: write those messages for the client |
-| Information disclosure | A probe reveals hosts | Readiness sends only the name and status of each indicator (`HealthModule.checkReadiness`) | The names are public: do not put hosts in `name` |
-| Denial of service | Repeated `GET /health/ready` runs every indicator each time | `timeoutMs` limits the wait | No cache or rate limit, a timed-out check is not cancelled, and global guards do not apply. Keep the route off the public network ([#22](https://github.com/JSisques/nestjs-kit/issues/22)) |
+| Information disclosure | A probe reveals hosts | Readiness sends only the name and status of each indicator (`HealthModule.runCheck`) | The names are public: do not put hosts in `name` |
+| Denial of service | Repeated `GET /health/ready` calls the dependencies each time | Requests that overlap share one check (`HealthModule.checkReadiness`), and `timeoutMs` limits the wait | No cache or rate limit for requests one after another, a timed-out check that ignores its `AbortSignal` keeps running, and global guards do not apply. Keep the route off the public network |
 | Denial of service | A client asks for a huge page | `maxPageSize` of `@QueryCriteria` | It is optional, and without it there is no limit: always set it |
 | Elevation of privilege | A client filters by a private field | `parseCriteria` rejects any field or operator outside the `FilterFieldRegistry` | None |
 
@@ -62,7 +63,7 @@ flowchart LR
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
 | Information disclosure | Credentials in a logged request | `authorization`, `cookie`, `set-cookie` and `rawHeaders` are redacted (`createPino`), and whole requests are summarized (`summarizeHttp`) | Other credential headers, such as `x-api-key`, are not: add them to `redact` |
-| Information disclosure | A token in the query string | `ProblemDetailsFilter` logs the path without it | A request that the application logs itself keeps its `url`, `query` and `params`, with the address of the client ([#23](https://github.com/JSisques/nestjs-kit/issues/23)) |
+| Information disclosure | A token in the query string | `ProblemDetailsFilter` logs the path without it, and so does the summary of a whole request (`summarizeHttp`) | The `referer` header of a whole request can hold the query string of another page, and its summary keeps the address of the client: add them to `redact` |
 | Information disclosure | Personal data in a message | Observability never writes the content of a message | Exceptions are logged whole, with their own fields |
 | Information disclosure | A password in the error of an indicator | It goes to the log, never to the client | The log holds it: restrict who can read the log |
 | Repudiation | An entry is lost | None: `write` drops it when the destination fails, on purpose | Do not use this logger as an audit trail |
@@ -82,9 +83,10 @@ flowchart LR
 |---|---|---|---|
 | Tampering | SQL in a filter value or a message id | MikroORM escapes every value | None |
 | Information disclosure | A client filters by a private column or relation | `parseCriteria` accepts only the fields of the `FilterFieldRegistry` | `MikroOrmReadRepository` accepts any property of the entity: build a `Criteria` from client input only through the registry |
-| Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events, inbox values and the errors of dead letters, with their stack and causes, are stored in clear | Do not put secrets in payloads or error messages, and restrict who can read the tables |
+| Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events, of the outbox and of the event store, inbox values and the errors of dead letters, with their stack and causes, are stored in clear | Do not put secrets in payloads or error messages, and restrict who can read the tables |
+| Denial of service | The inbox grows with every message id | `prune` deletes the old rows, but the kit never calls it | Call `prune` periodically, with a date older than any message that can still arrive |
+| Denial of service | A long command that has appended to the event store holds back every other append | None: appends run one at a time | Keep those commands short, and append last |
 | Denial of service | The dead letter table grows with every message that fails | None: entries stay until they are removed | Watch the table, and replay or remove its entries |
-| Denial of service | The inbox grows with every message id | None: processed rows are never deleted | Delete old rows from the application by `processed_at`, once their messages cannot arrive again |
 | Spoofing | A message with a forged id marks a real one as processed | None: the inbox trusts the id | Consume only from trusted sources |
 
 The connection, its credentials and TLS belong to the MikroORM configuration of the application.
@@ -115,7 +117,19 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Information disclosure | The metrics leave to the destination of a reader | Only the `readers` that the application passes; none by default | The kit does not protect that connection: use TLS and the credentials of the destination in the exporter |
 | Denial of service | Repeated scrapes | Without the token nothing is serialized | No rate limit, and global guards do not apply |
 
-## 7. Application ↔ Redis
+## 7. GraphQL client → application
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A client runs a query without a token | None: the module authenticates nobody | Add the guards of the application to the resolvers |
+| Denial of service | A huge or deep query, or many aliases | `maxComplexity`, required, refuses it before any resolver. Above 10000 nodes it is not counted and not run | A field costs 1 unless `complexity` says otherwise, and introspection is free. No rate limit |
+| Denial of service | A huge page | `maxPageSize` of `@CriteriaArg` | It is optional: always set it. The limit counts the page only if the `complexity` of the field does |
+| Denial of service | One request with many operations | `allowBatchedHttpRequests` of Apollo is off by default | If you turn it on, the limit is per operation, not per request |
+| Elevation of privilege | A client filters or sorts by a private field | `@CriteriaArg` rejects any field or operator outside the `FilterFieldRegistry` | It covers only the `criteria` argument |
+| Information disclosure | An error reveals a query or a host | From 500 on the message is generic, and no stacktrace is sent | Below 500 the message is sent as it is. `includeStacktraceInErrorResponses: true` sends the stacks |
+| Information disclosure | A client reads the schema or uses GraphiQL | Off when `NODE_ENV` is `production` (defaults of Apollo and NestJS) | Elsewhere both are on: set `introspection` and `graphiql` in a public environment |
+
+## 8. Application ↔ Redis
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|

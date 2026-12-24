@@ -1,6 +1,6 @@
 import type { IInbox, InboxClaim } from '@jsisques/ddd-kit/application';
 import { generateUuidV7 } from '@jsisques/ddd-kit/domain';
-import type { EntityManager } from '@mikro-orm/core';
+import type { EntityManager, QueryResult } from '@mikro-orm/core';
 import type { EntityManager as SqlEntityManager } from '@mikro-orm/postgresql';
 
 import { InboxMessageEntity } from './inbox-message.entity.js';
@@ -13,7 +13,8 @@ interface IRow {
 
 /**
  * `IInbox` over `InboxMessageEntity`. Each operation joins the running transaction, if there is one,
- * and otherwise commits on its own. Values are stored as JSON, and processed ids are never deleted.
+ * and otherwise commits on its own. Values are stored as JSON, and processed ids stay
+ * until the application calls `prune`.
  *
  * Claim, handle and complete inside one run of the unit of work to handle a message exactly once: a
  * duplicate waits for that run to end, and a failure discards the claim with the data.
@@ -54,6 +55,16 @@ export class MikroOrmInbox implements IInbox {
   async release(id: string, token: string): Promise<void> {
     // A processed message has no token, so it is never deleted.
     await this.execute(`delete from ${this.table()} where id = ? and token = ?`, [id, token]);
+  }
+
+  async prune(processedBefore: Date): Promise<number> {
+    // A claim in progress has no `processed_at`, so it never matches.
+    const { affectedRows } = await (this.em as SqlEntityManager).execute<QueryResult>(
+      `delete from ${this.table()} where processed_at < ?`,
+      [processedBefore],
+      'run',
+    );
+    return affectedRows;
   }
 
   private table(): string {

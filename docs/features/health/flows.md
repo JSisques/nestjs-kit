@@ -24,8 +24,10 @@ sequenceDiagram
     alt the shutdown has started
         M-->>O: 503, no indicator runs
     else running
-        M->>A: check()
-        A->>I: check() of all, in parallel
+        opt no check is in progress
+            M->>A: check()
+            A->>I: check() of all, in parallel
+        end
         alt all healthy
             I-->>A: healthy
             M-->>O: 200 with the status of each
@@ -37,8 +39,9 @@ sequenceDiagram
     end
 ```
 
-- Each indicator has `timeoutMs` to answer, 5000 by default. **A check that times out is not cancelled**: it keeps running, and the next probe starts another one.
-- Nothing is cached: every request runs every indicator.
+- Probes that overlap wait for the same check, and get its result. Its log entries are written once, with the correlation id of the probe that started it.
+- Each indicator has `timeoutMs` to answer, 5000 by default. Then the `AbortSignal` that `check` receives aborts. **A check that ignores the signal keeps running**, and the next probe starts another one: at most one more call per `timeoutMs`.
+- Nothing is cached: a probe that arrives after the check ends runs every indicator again.
 - An application without indicators is always ready until it shuts down.
 
 Liveness answers 200 without running anything, also during the shutdown.

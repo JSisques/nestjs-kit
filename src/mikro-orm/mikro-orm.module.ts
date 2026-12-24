@@ -4,12 +4,14 @@ import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Module, type DynamicModule } from '@nestjs/common';
 
 import { MikroOrmDeadLetterQueue } from './mikro-orm-dead-letter-queue.js';
+import { MikroOrmEventStore, type EventFactories } from './mikro-orm-event-store.js';
 import { MikroOrmInbox } from './mikro-orm-inbox.js';
 import { MikroOrmOutbox } from './mikro-orm-outbox.js';
 import { MikroOrmUnitOfWork } from './mikro-orm-unit-of-work.js';
 import {
   DEAD_LETTER_QUEUE,
   ENTITY_MANAGER_MIDDLEWARE,
+  EVENT_STORE,
   INBOX,
   OUTBOX,
   UNIT_OF_WORK,
@@ -19,6 +21,8 @@ import {
 export interface IMikroOrmPersistenceOptions {
   /** How long an inbox claim of a process that crashed keeps others out. 5 minutes by default. */
   readonly inboxLeaseMs?: number;
+  /** How the event store builds each event again, by its `EVENT_NAME`. It stores no other events. None by default. */
+  readonly events?: EventFactories;
 }
 
 /**
@@ -27,7 +31,7 @@ export interface IMikroOrmPersistenceOptions {
  */
 @Module({})
 export class MikroOrmPersistenceModule {
-  static forRoot({ inboxLeaseMs = 300_000 }: IMikroOrmPersistenceOptions = {}): DynamicModule {
+  static forRoot({ inboxLeaseMs = 300_000, events = {} }: IMikroOrmPersistenceOptions = {}): DynamicModule {
     if (!Number.isFinite(inboxLeaseMs) || inboxLeaseMs <= 0) {
       throw new TypeError('MikroOrmPersistenceModule: inboxLeaseMs must be a finite number > 0');
     }
@@ -46,6 +50,11 @@ export class MikroOrmPersistenceModule {
           useFactory: (orm: MikroORM, unitOfWork: MikroOrmUnitOfWork) => new MikroOrmOutbox(orm.em, unitOfWork),
           inject: [MikroORM, UNIT_OF_WORK],
         },
+        {
+          provide: EVENT_STORE,
+          useFactory: (orm: MikroORM, unitOfWork: MikroOrmUnitOfWork) => new MikroOrmEventStore(orm.em, unitOfWork, events),
+          inject: [MikroORM, UNIT_OF_WORK],
+        },
         { provide: INBOX, useFactory: (orm: MikroORM) => new MikroOrmInbox(orm.em, inboxLeaseMs), inject: [MikroORM] },
         { provide: DEAD_LETTER_QUEUE, useFactory: (orm: MikroORM) => new MikroOrmDeadLetterQueue(orm.em), inject: [MikroORM] },
         {
@@ -56,7 +65,7 @@ export class MikroOrmPersistenceModule {
           inject: [MikroORM],
         },
       ],
-      exports: [UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE, ENTITY_MANAGER_MIDDLEWARE, OUTBOX, INBOX, DEAD_LETTER_QUEUE],
+      exports: [UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE, ENTITY_MANAGER_MIDDLEWARE, OUTBOX, INBOX, EVENT_STORE, DEAD_LETTER_QUEUE],
     };
   }
 }

@@ -2,12 +2,14 @@
 title: Error catalog
 owner: JSisques
 sources:
+  - src/context/**
   - src/cqrs/**
   - src/http/**
   - src/health/**
   - src/logging/write.ts
   - src/mikro-orm/**
   - src/mcp/**
+  - src/graphql/**
   - src/metrics/**
   - src/messaging/**
   - src/shared/**
@@ -32,6 +34,8 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be an MCP tool: …` | The same two causes, in a tool | `src/shared/assert-singleton.ts` |
 | `McpToolRegistry: a tool named "<name>" is already registered` | Two tools share a `name` | ddd-kit, `McpToolRegistry` |
 | `McpModule: provide an IAuthenticator under AUTHENTICATOR, or set allowAnonymous to serve the tools to anyone.` | No module provides `AUTHENTICATOR` | `src/mcp/mcp-endpoint.ts` |
+| `GraphqlModule: maxComplexity must be a finite number > 0` | `maxComplexity` is missing or not positive, often an environment variable that is not set | `src/graphql/graphql.module.ts` |
+| `GraphqlModule: <option> is not accepted` | An option that the kit owns, or subscriptions, which would skip the limit | `src/graphql/graphql.module.ts` |
 | `MetricsModule: set a token or readers, or set allowAnonymous to serve the metrics to anyone.` | `token` is missing or empty, often because its environment variable is not set, and there are no `readers` | `src/metrics/metrics.module.ts` |
 | `MetricsModule: the token cannot contain whitespace.` | Often the final line break of a secret file | `src/metrics/metrics.module.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
@@ -63,16 +67,20 @@ With `HttpErrorsModule.forRoot`, the client gets Problem Details. "Retryable" me
 
 To find the cause of a 500, take `x-correlation-id` from the response, which `ContextModule` adds, and search the log for the entry `Request failed` with that `correlationId`.
 
+`setPrincipal: call it in a request that ContextModule opened, outside the handlers of commands, queries and events.` is an `INTERNAL_ERROR`: import `ContextModule`, and call `setPrincipal` in a guard or a middleware (`src/context/request-message.ts`).
+
 ## Persistence fails
 
 These come from `/mikro-orm`. A request that lets one through answers as the table above says.
 
 | Error | HTTP | Cause | What to do |
 |---|---|---|---|
-| `VersionConflictException`, code `VERSION_CONFLICT` | 409 | `save` or `delete` of an aggregate that someone else changed, or a new one whose id is stored | Load it again and retry, or give up |
+| `VersionConflictException`, code `VERSION_CONFLICT` | 409 | `save` or `delete` of an aggregate that someone else changed, or a new one whose id is stored; or an `append` to a stream that is at another version | Load it again and retry, or give up |
 | `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
 | `A nested run of this unit of work is still running: await it before starting another one` | 500 | Two nested runs of one unit at the same time | Await the first before the second |
-| `relation "outbox_messages" does not exist`, or `inbox_messages`, or `dead_letter_messages` | 500 | The entity is missing from `entities`, or its migration did not run. The application starts and fails on first use | Add the entity and run the migration |
+| `Event <name> is not in the events of MikroOrmPersistenceModule` | 500 | The event store got or read an event that the application does not declare | Declare it in `events` of `forRoot`, also when it is no longer recorded |
+| `<class> declares no static EVENT_NAME` | 500 | The event store got an event without its stable name | Declare it in the class |
+| `relation "outbox_messages" does not exist`, or `inbox_messages`, or `stored_events`, or `dead_letter_messages` | 500 | The entity is missing from `entities`, or its migration did not run. The application starts and fails on first use | Add the entity and run the migration |
 
 ## An MCP request fails
 
@@ -90,6 +98,20 @@ These come from `/mcp`, with or without `HttpErrorsModule`.
 | 200 with a JSON-RPC `error` | An unknown tool or method | Fix the client |
 | 200 with `isError` | The tool failed; its `code` and `status` are those of the exception | From 500 on, search the log for `MCP tool failed` |
 
+## A GraphQL request fails
+
+These come from `/graphql`, with or without `HttpErrorsModule`. Each error has its `code` in `extensions`, and those of the kit their `status`.
+
+| Answer | Cause | What to do |
+|---|---|---|
+| 400 `QUERY_TOO_COMPLEX` | The operation costs more than `maxComplexity`; no resolver runs | Ask for less, or raise the limit |
+| 400 `BAD_USER_INPUT` | Wrong variables, or a query with too many nodes to count | Fix the client |
+| 400 `GRAPHQL_PARSE_FAILED` or `GRAPHQL_VALIDATION_FAILED` | The query is not valid for the schema | Fix the client |
+| 400 `INVALID_REQUEST` | A scalar of the application rejected a value | Fix the client |
+| 200 with `INVALID_REQUEST` | `@CriteriaArg` rejected a value or the page; every issue in `errors` | Fix the client |
+| 200 with `INVALID_FILTER_FIELD` | A filter or sort outside the `FilterFieldRegistry` | Fix the client |
+| 200 with the code of an exception, or the name of a status | A resolver or a guard failed | Below 500 the message says why; from 500 on, search the log for `GraphQL request failed` |
+
 ## A scrape fails
 
 With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is set: there is no route.
@@ -103,6 +125,7 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Request failed` | `error` | A request answered 500 or more (`src/http/problem-details.filter.ts`) |
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
+| `GraphQL request failed` | `error` | An error of GraphQL with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/graphql/format-errors.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
 | `Outbox relay failed` | `warn` | A pass of the relay failed; the entries stay pending for the next one (`src/messaging/messaging.module.ts`) |

@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, metrics, messaging. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/mcp` needs `@modelcontextprotocol/sdk`, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, and `/messaging` needs `bullmq` and `ioredis`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, and `/messaging` needs `bullmq` and `ioredis`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -36,8 +36,9 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
-| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox and the dead letter queue | `0.2.0` |
+| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue | `0.2.0`; the event store and the dead letter queue, next |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
+| `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 | `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, over BullMQ on Redis | Next |
 
@@ -55,6 +56,30 @@ export class AppModule {}
 Each request then runs inside its execution context, which `currentExecutionContext()` of `@jsisques/ddd-kit/application` returns. The correlation id is the `x-correlation-id` header, else the trace id of `traceparent`, else a new one, and the response carries it in `x-correlation-id`.
 
 It covers every request, including one that matches no route or whose body cannot be parsed.
+
+### User and tenant
+
+Both are `null` until the application sets them: no header can. Call `setPrincipal` once the request is authenticated, such as in a guard:
+
+```ts
+import { setPrincipal } from '@jsisques/nestjs-kit/context';
+
+@Injectable()
+export class SessionGuard implements CanActivate {
+  constructor(private readonly sessions: SessionAuthenticator) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const { headers } = context.switchToHttp().getRequest<{ headers: IncomingHttpHeaders }>();
+    const principal = await this.sessions.authenticate(headers.authorization ?? '');
+    setPrincipal(principal);
+    return true;
+  }
+}
+```
+
+It takes the `IPrincipal` of ddd-kit, `{ userId, tenantId }`. From then on, `currentExecutionContext()` returns them to the rest of the request, and to the handlers of the commands, queries and events that it sends. What was sent before keeps `null`.
+
+Only pass what you have verified: `setPrincipal` checks nothing. It throws outside a request, and in the handler of a command, query or event, whose user is already decided.
 
 ## `/logging`
 
@@ -88,7 +113,7 @@ app.useLogger(app.get(NestPinoLogger));
 
 Entries written while a request or a message is handled carry its `correlationId`; for requests, import `ContextModule`.
 
-The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. A whole request or response of an HTTP/1 server, with Node, Express or Fastify, is written as a summary with its method, URL, headers and status, when it is the logged object or a top-level field. Outgoing requests and HTTP/2 objects are not summarized. Headers are hidden only in those places, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
+The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. A whole request or response of an HTTP/1 server, with Node, Express or Fastify, is written as a summary when it is the logged object or a top-level field: a request with its id, if it has one, method, URL without the query string, headers, and the address and port of the client (`remoteAddress` and `remotePort`), and a response with its status and headers. To hide the address, add `req.remoteAddress` and `req.remotePort` to `redact`, or `remoteAddress` and `remotePort` when the request is the logged object. A `referer` header can hold the query string of another page: add `req.headers.referer`, or `headers.referer` when the request is the logged object, to hide it. Outgoing requests and HTTP/2 objects are not summarized. Headers are hidden only in those places, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
 
 ## `/cqrs`
 
@@ -123,7 +148,7 @@ The buses are injected with the `COMMAND_BUS`, `QUERY_BUS` and `EVENT_BUS` token
 constructor(@Inject(COMMAND_BUS) private readonly commands: ICommandBus) {}
 ```
 
-The handlers are registered when the application starts and can be used from `onApplicationBootstrap`. A second handler for a command or query stops the start, and so does a handler that is transient or request-scoped, directly or through a dependency. Handlers are singletons: they read the user and the correlation id from the execution context, with `currentExecutionContext()`.
+The handlers are registered when the application starts and can be used from `onApplicationBootstrap`. A second handler for a command or query stops the start, and so does a handler that is transient or request-scoped, directly or through a dependency. Handlers are singletons: they read the user and the correlation id from the execution context, with `currentExecutionContext()`. The user is `null` unless the application [sets it](#user-and-tenant).
 
 | Option | Default | What it does |
 |---|---|---|
@@ -221,6 +246,10 @@ A repeated name stops the start, and so does an indicator that is transient or r
 | `GET /health/live` | Always 200 `{"status":"healthy"}`, without running any indicator: an orchestrator restarts what fails it, and a dependency that is down is no reason to restart |
 | `GET /health/ready` | Runs every indicator: 200, or 503 when one is unhealthy, throws or does not answer in time, with the `status` of each |
 
+Probes that overlap share one check. Nothing is kept once it ends, so the next probe runs a new one.
+
+**Keep readiness off the public network.** It has no guard or rate limit, and each check calls your dependencies.
+
 The answer says which dependency fails and nothing else. Each failing indicator writes one `warn` entry per readiness check with its `indicator`, `details` and `error`, through the `ILogger` under `LOGGER` (also exported by `/health`) or else the `ConsoleLogger` of ddd-kit, so pino is not needed.
 
 The routes belong to the HTTP adapter, not to a controller: the global prefix, the versioning, and the global guards, interceptors and pipes do not apply to them.
@@ -235,7 +264,7 @@ When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicato
 
 ## `/mikro-orm`
 
-It implements the unit of work, the repositories, the outbox, the inbox and the dead letter queue of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
+It implements the unit of work, the repositories, the outbox, the inbox, the event store and the dead letter queue of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
 
 ```ts
 import { MikroOrmModule } from '@mikro-orm/nestjs';
@@ -380,10 +409,69 @@ MikroOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
 | `inboxLeaseMs` | `300000` (5 minutes) | How long a claim that nothing completes or releases keeps others out |
+| `events` | none | How the [event store](#event-store) builds each event again, by its `EVENT_NAME` |
 
 Events and inbox values are stored as JSON, so use only what JSON can hold. `occurredAt` comes back as a `Date`. A date inside a payload comes back as a string.
 
-The kit never deletes processed inbox rows, so the table grows with every message. Delete the old ones by `processed_at`, once their messages cannot arrive again.
+The inbox grows with every message until you delete the old ones. `prune` deletes the messages processed before a date and returns how many; it never touches a claim in progress. The kit does not schedule it, so call it from your own job:
+
+```ts
+const days = 24 * 60 * 60 * 1000;
+await inbox.prune(new Date(Date.now() - 30 * days));
+```
+
+A deleted message runs again if it arrives, so keep them for longer than your broker can redeliver one, or than a client can repeat an idempotency key if you store those too.
+
+### Event store
+
+It is the `IEventStore` of ddd-kit, which keeps event-sourced aggregates as streams of events. Add its entity to MikroORM:
+
+```ts
+import { StoredEventEntity } from '@jsisques/nestjs-kit/mikro-orm';
+
+MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities: [...entities, StoredEventEntity] });
+```
+
+Then create the `stored_events` table with a migration of your application, with `@mikro-orm/migrations` and `@mikro-orm/cli` installed and configured:
+
+```sh
+npx mikro-orm migration:create
+npx mikro-orm migration:up
+```
+
+The table uses the same schema as the outbox and the inbox. An application without an event store does not register the entity.
+
+Events are stored as JSON, so declare how to build each one again, by its `EVENT_NAME`:
+
+```ts
+MikroOrmPersistenceModule.forRoot({
+  events: {
+    ORDER_PLACED: (stored) => new OrderPlaced(stored, stored.product as string, new Date(stored.dueAt as string)),
+  },
+});
+```
+
+`stored` has the envelope of the event, with `occurredAt` as a `Date`, and its own fields as JSON gives them back. An event that is not declared is rejected by `append`, and also when it is read: keep declaring every event that is stored. When the fields of an event change, read its `schemaVersion` there.
+
+Inject it with `EVENT_STORE`, and give it to the `EventSourcedRepository` of ddd-kit:
+
+```ts
+@Injectable()
+export class OrderRepository extends EventSourcedRepository<OrderId, Order> {
+  constructor(@Inject(EVENT_STORE) eventStore: IEventStore) {
+    super({ aggregateType: 'Order', eventStore, create: (id) => new Order(id) });
+  }
+}
+```
+
+- `append` joins the running command or `run`, and is committed or discarded with it. Inside your own `em.transactional`, it joins that transaction. Outside all of them, it commits on its own.
+- When two appends expect the same version of a stream, one is stored and the other rejects with `VersionConflictException`. The command can catch it and go on. This needs the default isolation level of PostgreSQL, `read committed`: with a stricter one, the other append rejects with an error of the database and aborts its transaction.
+- `readAll(position)` gives the events of every stream after that position. A reader that resumes from the last position it saw never skips an event. Positions can have gaps.
+- Appends run one at a time in the whole table: each one waits for the commands that have already appended. Keep those commands short, and append after their other writes. Two commands that append and change the same row in opposite orders can deadlock, and PostgreSQL rejects one.
+- Inside a `run`, `read` and `readAll` also give what that run has appended and not yet committed. Move the checkpoint of a projection in that same `run`, or read outside it.
+- Write to the table only through the event store.
+
+It has no snapshots, and it does not run projections.
 
 ### Dead letters
 
@@ -536,11 +624,152 @@ Each request carries `Authorization: Bearer <token>`. The module gives the token
 
 The kit does not check permissions: do it in the handlers. It does not publish OAuth metadata either, so give the token to the client in its configuration.
 
-Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated.
+Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated. If a global guard calls [`setPrincipal`](#user-and-tenant), the anonymous request runs as that user.
 
 ### Failures
 
 A tool that fails answers a result with `isError` and the `code`, `status` and `message` of the exception. The statuses are those of `HttpErrorsModule`, or of ddd-kit without it. An exception without a declared status counts as 500: the message is then generic, and the error is logged as `MCP tool failed` through the `ILogger` under `LOGGER` (also exported by `/mcp`) or else the `ConsoleLogger` of ddd-kit.
+
+## `/graphql`
+
+It runs [`@nestjs/graphql`](https://docs.nestjs.com/graphql/quick-start) on [Apollo Server](https://www.apollographql.com/docs/apollo-server) 5, with criteria inputs, the errors of the kit and a limit on how much a query may ask for. It works on Express and Fastify.
+
+```sh
+npm install @nestjs/graphql @nestjs/apollo @apollo/server graphql graphql-query-complexity
+npm install @as-integrations/express5 # on Express
+npm install @as-integrations/fastify  # on Fastify
+```
+
+```ts
+import { GraphqlModule } from '@jsisques/nestjs-kit/graphql';
+
+@Module({
+  imports: [ContextModule, CqrsModule.forRoot(), GraphqlModule.forRoot({ autoSchemaFile: true, maxComplexity: 500 }), OrdersModule],
+})
+export class AppModule {}
+```
+
+Use it instead of `GraphQLModule.forRoot`. Resolvers, types and guards are those of `@nestjs/graphql`.
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `maxComplexity` | required | The highest complexity of an operation; a finite number above 0 |
+| `includeStacktraceInErrorResponses` | `false` | Sends the stack of each error to the client |
+| Any other option of `ApolloDriverConfig` | that of `@nestjs/apollo` | Passed as it is, such as `autoSchemaFile`, `path`, `plugins` or `introspection` |
+
+`driver`, `formatError` and `autoTransformHttpErrors` belong to the kit, and `subscriptions` and `installSubscriptionHandlers` are [not covered](#not-covered): with any of them, `forRoot` throws.
+
+### Filters and pagination
+
+`@CriteriaArg` adds a `criteria` argument to a query and gives the resolver the `Criteria`, already checked against the `FilterFieldRegistry`:
+
+```ts
+import { CriteriaArg } from '@jsisques/nestjs-kit/graphql';
+
+const orderCriteria: IParseCriteriaOptions = {
+  fields: new FilterFieldRegistry({ status: ['eq', 'in'], createdAt: ['gte'] }),
+  fieldTypes: { createdAt: 'date' },
+  defaultPageSize: 10,
+  maxPageSize: 50,
+};
+
+@Resolver(() => Order)
+export class OrdersResolver {
+  constructor(@Inject(QUERY_BUS) private readonly queries: IQueryBus) {}
+
+  @Query(() => [Order])
+  orders(@CriteriaArg(orderCriteria) criteria: Criteria) {
+    return this.queries.ask(new FindOrders(criteria));
+  }
+}
+```
+
+A client asks:
+
+```graphql
+query {
+  orders(
+    criteria: {
+      filters: [{ field: "status", operator: in, value: ["open", "paid"] }, { field: "createdAt", operator: gte, value: "2026-01-01" }]
+      sorts: [{ field: "createdAt", direction: desc }]
+      pagination: { page: 2, pageSize: 20 }
+    }
+  ) {
+    id
+  }
+}
+```
+
+The options are those of `parseCriteria`. The operators are those of ddd-kit, and `value` takes a string, number, boolean, `null` or, for `in`, a list. A `fieldTypes` entry converts the text of a value, as in the query string. `CriteriaInput`, `FilterInput`, `SortInput` and `PaginationInput` are exported for your own inputs. Always set `maxPageSize`: without it a page has no limit.
+
+### Errors
+
+Each error carries the `code` and `status` of the kit in its `extensions`:
+
+```json
+{
+  "errors": [
+    {
+      "message": "The request is not valid: 1 problem",
+      "locations": [{ "line": 1, "column": 3 }],
+      "path": ["orders"],
+      "extensions": {
+        "code": "INVALID_REQUEST",
+        "status": 400,
+        "errors": [{ "parameter": "pagination.pageSize", "detail": "must be at most 50" }]
+      }
+    }
+  ],
+  "data": null
+}
+```
+
+| What was thrown | `status` | `code` | `message` |
+|---|---|---|---|
+| Domain or application exception | Declared in `HttpErrorsModule`, else that of ddd-kit, else 500 | Its code | Its message |
+| `HttpException` of NestJS, such as that of a guard | Its own | Name of the status, such as `FORBIDDEN` | Its message; a list of messages goes in `errors` |
+| Anything else | 500 | `INTERNAL_ERROR` | Generic |
+
+From 500 on, the message is generic, there are no `errors`, and the error is logged once as `GraphQL request failed`, through the `ILogger` under `LOGGER` (also exported by `/graphql`) or else the `ConsoleLogger` of ddd-kit. NestJS also writes its own `ExceptionsHandler` entry for what a resolver throws, except an `HttpException`, whatever its status.
+
+Syntax and validation errors, and a `GraphQLError` that you throw with a `code`, go out as they are. Without a `code`, it counts as anything else. As usual in GraphQL, the HTTP status of a response whose query ran is 200; a query that is refused before it runs answers 400, and an error of the `context` function 500, with its own `status` in the body.
+
+### Complexity limit
+
+The complexity of each operation is counted before any resolver runs. Above `maxComplexity`, it answers 400:
+
+```json
+{
+  "errors": [
+    {
+      "message": "The query has a complexity of 1020, above the maximum of 500",
+      "extensions": { "code": "QUERY_TOO_COMPLEX", "status": 400 }
+    }
+  ]
+}
+```
+
+- Each field costs 1, and its selected fields add theirs. A field whose name starts with `__`, such as `__typename` or `__schema`, is free.
+- A list costs the same whatever its page size, unless you declare otherwise: `orders { id name }` costs 3 for one order or for fifty.
+- The `complexity` option of `@Query`, `@Field` and `@ResolveField` changes the cost of a field: a number, added to that of its selection, or a function, which gives the whole cost. Through an interface, a field costs the most that one of its objects declares.
+
+For a list that should cost as many times as its page is long:
+
+```ts
+@Query(() => [Order], {
+  complexity: ({ args, childComplexity }) => childComplexity * (args.criteria?.pagination?.pageSize ?? 10),
+})
+orders(@CriteriaArg(orderCriteria) criteria: Criteria) {}
+```
+
+Use your own default page size. The arguments are not checked yet when the function runs, but a field never costs less than 1.
+
+### Not covered
+
+- Subscriptions: the WebSocket server of `@nestjs/apollo` also runs queries and skips the limit.
+- Schema-first inputs: `@CriteriaArg` and the input classes are code-first.
+- Mercurius.
+- Apollo Server 6, until `@nestjs/apollo` takes it.
 
 ## `/metrics`
 
@@ -668,6 +897,7 @@ this.metrics.observe('payment.duration', 120); // payment_duration
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
 - For `/messaging`: `bullmq` 6.9.0 or later within 6.x, `ioredis` 6.2.0 or later within 6.x, and Redis 6.2 or later with `maxmemory-policy noeviction`
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
+- For `/graphql`: `@nestjs/graphql` and `@nestjs/apollo` 14.3 or later, `@apollo/server` 5.5.5 or later, `graphql` 16.11 or later, within 16.x, `graphql-query-complexity` 2.x and, depending on the adapter, `@as-integrations/express5` or `@as-integrations/fastify`
 - For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
 
 ## Documentation

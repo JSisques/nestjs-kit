@@ -28,7 +28,7 @@ status: current
 | Problem Details | The error format of RFC 9457 | The error body of NestJS | `ProblemDetailsFilter` |
 | Code | Stable identifier of an exception, such as `INVALID_REQUEST` | The HTTP status, which is declared apart | `HttpErrorsModule.forFeature` |
 | Standard Schema | A common interface of validation libraries | JSON Schema | `ProblemDetailsValidationPipe` |
-| Criteria | The filters, order and page of a query | A schema | `@QueryCriteria` |
+| Criteria | The filters, order and page of a query | A schema | `@QueryCriteria`, `@CriteriaArg` |
 | Health indicator | A provider that checks one dependency | A metric | `@HealthIndicator` |
 | Liveness | Whether the process answers; an orchestrator restarts what fails it | Readiness | `/health/live` |
 | Readiness | Whether the instance can take traffic; failing it does not ask for a restart | Liveness | `/health/ready` |
@@ -39,9 +39,12 @@ status: current
 | Integration event | A versioned event that crosses to other applications | A domain event, which stays in the process | `IntegrationEvent`, `@IntegrationEventHandler` |
 | Relay | What sends the pending entries of the outbox | The publisher, which sends one event | `OutboxRelay` |
 | Subscriber | An application that gets the events through a queue of its own | A handler of the `EventBus` | `relay.queues`, `consumer.queue` |
+| Event store | The events of each aggregate, kept as streams from which it is rebuilt | The outbox, whose entries are deleted once sent | `IEventStore`, `EVENT_STORE` |
+| Position | The place of a stored event among those of every stream | The version, its place in its own stream | `readAll`, `IStoredEvent` |
 | Claim | Taking an outbox entry or a message id so that nobody else takes it | A claim of an authentication token | `claimPending`, `IInbox.claim` |
 | Lease | How long a claim lasts when nothing ends it | A database lock | `leaseMs`, `inboxLeaseMs` |
 | MCP | Model Context Protocol, with which an AI client lists and calls the tools of a server | An HTTP API for people or programs | `McpModule` |
 | Tool | A command or query that an MCP client can call | A development tool | `@McpTool`, `IMcpTool` |
+| Complexity | What a GraphQL operation costs, counted field by field before it runs | The time it takes | `maxComplexity` of `GraphqlModule` |
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
-| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR` |
+| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal` |
