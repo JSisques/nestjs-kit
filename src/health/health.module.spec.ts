@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 
+import type { Server } from 'node:http';
+
 import type { IHealthIndicator, IHealthResult, ILogger } from '@jsisques/ddd-kit/application';
 import {
   Controller,
@@ -192,6 +194,32 @@ describe.each(adapters)('HealthModule on %s', (_name, adapter) => {
     ]);
   });
 
+  it('should share the check in progress between overlapping probes, and run a new one afterwards', async () => {
+    let answer: (result: IHealthResult) => void = () => {};
+    Dependencies.database = () => new Promise((resolve) => (answer = resolve));
+    await start(appModule());
+    let arrived = 0;
+    (app?.getHttpServer() as Server).on('request', () => arrived++);
+
+    const probes = [probe('/health/ready'), probe('/health/ready'), probe('/health/ready')];
+    await vi.waitFor(() => expect(arrived).toBe(3));
+    // Its answer comes after the three probes have reached their route.
+    await probe('/health/live');
+    const calls = [...Dependencies.calls].sort();
+    answer({ status: 'unhealthy' });
+    const answers = await Promise.all(probes);
+
+    expect(calls).toStrictEqual(['database', 'queue']);
+    expect(answers.map(({ status, body }) => [status, body])).toStrictEqual(
+      Array(3).fill([503, { status: 'unhealthy', indicators: { database: down, queue: up } }]),
+    );
+    expect(logged).toHaveLength(1);
+
+    Dependencies.database = healthy;
+    expect((await probe('/health/ready')).status).toBe(200);
+    expect(Dependencies.calls).toHaveLength(4);
+  });
+
   it('should write to the console without a logger of the application', async () => {
     Dependencies.database = () => Promise.resolve({ status: 'unhealthy' });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -278,6 +306,35 @@ describe.each(adapters)('HealthModule on %s', (_name, adapter) => {
     expect([live.status, live.body]).toStrictEqual([200, up]);
     expect(Dependencies.calls).toStrictEqual([]);
     expect(logged).toStrictEqual([]);
+  });
+
+  it('should not wait for the check in progress once the shutdown starts', async () => {
+    let answer: (result: IHealthResult) => void = () => {};
+    Dependencies.database = () => new Promise((resolve) => (answer = resolve));
+    let started = () => {};
+    let release = () => {};
+    const destroying = new Promise<void>((resolve) => (started = resolve));
+    const slow: OnModuleDestroy = {
+      onModuleDestroy: () => {
+        started();
+        return new Promise<void>((resolve) => (release = resolve));
+      },
+    };
+    await start(appModule({}, [{ provide: 'SLOW', useValue: slow }]));
+
+    const waiting = probe('/health/ready');
+    await vi.waitFor(() => expect(Dependencies.calls).toHaveLength(2));
+    const closing = app?.close();
+    await destroying;
+    const ready = await probe('/health/ready');
+    answer({ status: 'healthy' });
+    await waiting;
+    release();
+    await closing;
+    app = undefined;
+
+    expect([ready.status, ready.body]).toStrictEqual([503, { status: 'unhealthy', indicators: {} }]);
+    expect(Dependencies.calls).toHaveLength(2);
   });
 
   @HealthIndicator()

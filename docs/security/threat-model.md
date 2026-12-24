@@ -48,8 +48,8 @@ flowchart LR
 | Tampering | A client puts line breaks in `x-correlation-id` to forge log entries | Only 1 to 128 safe ASCII characters are accepted | None |
 | Repudiation | A client reuses the correlation id of someone else to blur a trace | None: the client can choose the id | Never use it as proof of identity or as a unique key |
 | Information disclosure | An error reveals a query or a host | From 500 on the `detail` is generic and `errors` is left out (`toProblemDetails`) | Below 500 the message of the exception is sent as it is: write those messages for the client |
-| Information disclosure | A probe reveals hosts | Readiness sends only the name and status of each indicator (`HealthModule.checkReadiness`) | The names are public: do not put hosts in `name` |
-| Denial of service | Repeated `GET /health/ready` runs every indicator each time | `timeoutMs` limits the wait | No cache or rate limit, a timed-out check that ignores its `AbortSignal` keeps running, and global guards do not apply. Keep the route off the public network ([#22](https://github.com/JSisques/nestjs-kit/issues/22)) |
+| Information disclosure | A probe reveals hosts | Readiness sends only the name and status of each indicator (`HealthModule.runCheck`) | The names are public: do not put hosts in `name` |
+| Denial of service | Repeated `GET /health/ready` calls the dependencies each time | Requests that overlap share one check (`HealthModule.checkReadiness`), and `timeoutMs` limits the wait | No cache or rate limit for requests one after another, a timed-out check that ignores its `AbortSignal` keeps running, and global guards do not apply. Keep the route off the public network |
 | Denial of service | A client asks for a huge page | `maxPageSize` of `@QueryCriteria` | It is optional, and without it there is no limit: always set it |
 | Elevation of privilege | A client filters by a private field | `parseCriteria` rejects any field or operator outside the `FilterFieldRegistry` | None |
 

@@ -15,6 +15,7 @@ import { OPTIONS, type IHealthOptions } from './options.js';
 @Module({})
 export class HealthModule implements OnModuleInit {
   private closing = false;
+  private checkInProgress: Promise<IHealthReport> | undefined;
 
   constructor(
     @Inject(OPTIONS) private readonly options: IHealthOptions,
@@ -68,11 +69,19 @@ export class HealthModule implements OnModuleInit {
     return [...indicators];
   }
 
-  // Without details, which can hold hosts: they go to the log only.
   private async checkReadiness(aggregator: HealthAggregator): Promise<IHealthReport> {
     // The dependencies are closing, so asking them says nothing.
     if (this.closing) return { status: 'unhealthy', indicators: {} };
 
+    // Shared until the report is ready, not until each indicator ends: one that never does would keep the instance out of service.
+    this.checkInProgress ??= this.runCheck(aggregator).finally(() => {
+      this.checkInProgress = undefined;
+    });
+    return this.checkInProgress;
+  }
+
+  // Without details, which can hold hosts: they go to the log only.
+  private async runCheck(aggregator: HealthAggregator): Promise<IHealthReport> {
     const report = await aggregator.check();
     const indicators = Object.entries(report.indicators).map(([name, { status, details }]) => {
       if (status === 'unhealthy') {
