@@ -849,7 +849,7 @@ Each error carries the `code` and `status` of the kit in its `extensions`:
       "extensions": {
         "code": "INVALID_REQUEST",
         "status": 400,
-        "errors": [{ "parameter": "pagination.pageSize", "detail": "must be at most 50" }]
+        "errors": [{ "parameter": "pagination.pageSize", "detail": "must be at most 50", "code": "PAGE_SIZE_ABOVE_LIMIT" }]
       }
     }
   ],
