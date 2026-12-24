@@ -244,6 +244,10 @@ A repeated name stops the start, and so does an indicator that is transient or r
 | `GET /health/live` | Always 200 `{"status":"healthy"}`, without running any indicator: an orchestrator restarts what fails it, and a dependency that is down is no reason to restart |
 | `GET /health/ready` | Runs every indicator: 200, or 503 when one is unhealthy, throws or does not answer in time, with the `status` of each |
 
+Probes that overlap share one check. Nothing is kept once it ends, so the next probe runs a new one.
+
+**Keep readiness off the public network.** It has no guard or rate limit, and each check calls your dependencies.
+
 The answer says which dependency fails and nothing else. Each failing indicator writes one `warn` entry per readiness check with its `indicator`, `details` and `error`, through the `ILogger` under `LOGGER` (also exported by `/health`) or else the `ConsoleLogger` of ddd-kit, so pino is not needed.
 
 The routes belong to the HTTP adapter, not to a controller: the global prefix, the versioning, and the global guards, interceptors and pipes do not apply to them.
