@@ -87,7 +87,7 @@ With `AuthModule`, also without `HttpErrorsModule`:
 
 ## Persistence fails
 
-These come from `/mikro-orm`, and those of the unit of work also from `/typeorm`. A request that lets one through answers as the table above says.
+These come from `/mikro-orm`, and those of the unit of work and the repositories also from `/typeorm`. A request that lets one through answers as the table above says.
 
 | Error | HTTP | Cause | What to do |
 |---|---|---|---|
@@ -95,6 +95,9 @@ These come from `/mikro-orm`, and those of the unit of work also from `/typeorm`
 | `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, `manager` of `/typeorm` in code that outlived its run, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
 | `A nested run of this unit of work is still running: await it before starting another one` | 500 | Two nested runs of one unit at the same time. Inside an `em.transactional`, also two parallel `save`, `delete` or `append` | Await the first before the second |
 | `current transaction is aborted, commands ignored until end of transaction block` | 500 | A statement of the command failed and the handler caught its error | Let the error out, or put that statement in a nested `run` |
+| `Unknown field in a Criteria: <field>` | 500 | A filter or sort of `/typeorm` names something that the entity does not have | Map in the `FilterFieldRegistry` only properties of the entity |
+| `<child> <id> belongs to another <aggregate>` | 500 | `save` of `/typeorm` got a child whose id is stored under another aggregate | Use ids that are unique among all aggregates. To move a child, save first the aggregate that loses it |
+| `A repository needs an entity with a single primary key` | 500 | A repository over an entity with a composite primary key, on first use | Give the entity a single primary key |
 | `Event <name> is not in the events of MikroOrmPersistenceModule` | 500 | The event store got an event that the application does not declare | Declare it in `events` of `forRoot`, also when it is no longer recorded |
 | `Stored event <name> at position <n> cannot be built` | 500 | The application no longer declares the event, or its function in `events` threw: see the `cause` | Declare it, or make its function accept what is stored |
 | `<class> declares no static EVENT_NAME` | 500 | The event store got an event without its stable name | Declare it in the class |

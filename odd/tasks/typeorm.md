@@ -27,8 +27,8 @@ Decided by the parent. The behavior is that of `/mikro-orm` unless this says oth
 
 ## Tasks
 
-- [x] T1 (S1, S2) Module, unit of work, middleware, ADR-0021. Inline. Branch `feat/typeorm-unit-of-work`.
-- [ ] T2 (S1) Repositories and `Criteria`. Branch `feat/typeorm-repositories`, on T1.
+- [x] T1 (S1, S2) Module, unit of work, middleware, ADR-0021. Inline. Merged as 8436940 (#55).
+- [x] T2 (S1) Repositories and `Criteria`. Worker. Branch `feat/typeorm-repositories`.
 - [ ] T3 (S1, S3, S4, S5) Outbox, inbox and dead letter queue, shared tokens, the rule of S5 in the docs of both modules. Branch `feat/typeorm-outbox-inbox`, on T2.
 - [ ] T4 (S3, S4) Event store. Branch `feat/typeorm-event-store`, on T3.
 
@@ -42,3 +42,5 @@ Docs in each task: README, ROADMAP, ADR index, feature page, errors.
 - L4 (user, verbatim): "Si perfecto", to migrations in each application, the rule of S5 and four PRs instead of three.
 - L5 (T1 evidence): `pnpm check`, 805 tests pass in 48 s; `src/typeorm` also passes on TypeORM 1.0.0. Without the `select 1`, a command whose insert failed resolved with nothing stored, and a write after a nested run that could not start was committed on its own. Extracting the scopes broke a run started by an action inside `em.transactional` of MikroORM, which no test covered: fixed, with a test.
 - L6 (T1 review and verification): both found that code which outlived a failed run wrote through the `DataSource`: `manager` now throws there. The verifier compared `/mikro-orm` with its previous version in 28 scenarios and found no difference. It also reproduced that TypeORM stores a write still pending when the transaction rolls back: it does so without the kit too, so it is documented, not fixed.
+- L7 (user, verbatim): "Fusionala y limpia si el ci está verde", to PR #55.
+- L8 (T2 evidence): RED with a naive implementation, 75 of 82 tests failed; all pass now. The filters and orders are compared with `InMemoryReadRepository` over the same rows. The worker found that TypeORM moves a child whose id is stored under another aggregate, silently; the parent made `save` reject it.

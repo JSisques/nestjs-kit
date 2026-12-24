@@ -37,7 +37,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue | `0.2.0`; the event store and the dead letter queue, next |
-| `/typeorm` | Runs each command in a TypeORM transaction on PostgreSQL | Next |
+| `/typeorm` | Runs each command in a TypeORM transaction on PostgreSQL, and stores aggregates and views | Next |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
@@ -489,7 +489,7 @@ await deadLetters.remove(entry.id);
 
 ## `/typeorm`
 
-It implements the unit of work of ddd-kit with [TypeORM](https://typeorm.io) 1 on PostgreSQL. The application installs `typeorm`, `pg` and `@nestjs/typeorm`, and configures the default `DataSource` itself.
+It implements the unit of work and the repositories of ddd-kit with [TypeORM](https://typeorm.io) 1 on PostgreSQL. The application installs `typeorm`, `pg` and `@nestjs/typeorm`, and configures the default `DataSource` itself.
 
 ```ts
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -533,6 +533,34 @@ Use `run`, not `manager.transaction` or `dataSource.transaction`: the unit of wo
 A statement that fails, such as an insert with a repeated key, aborts the whole PostgreSQL transaction, even when the handler catches the error: the command is then rejected and nothing is stored. To go on after such a failure, put that statement in a nested `run`.
 
 `afterCommit(action)` runs an action once the outermost `run` has committed, outside its transaction, one by one and in order. The actions of a failed run are dropped. A failing action undoes nothing and does not stop the next ones; `run` then rejects with its error, or with an `AggregateError`.
+
+### Repositories
+
+`TypeOrmWriteRepository` and `TypeOrmReadRepository` work as [those of `/mikro-orm`](#repositories), with these options:
+
+```ts
+@Injectable()
+export class OrderRepository extends TypeOrmWriteRepository<OrderId, Order, OrderModel> {
+  constructor(@Inject(UNIT_OF_WORK) unitOfWork: TypeOrmUnitOfWork, @Inject(EVENT_BUS) eventBus: IEventBus) {
+    super({ unitOfWork, eventBus, entity: OrderEntity, mapper: new OrderMapper(), relations: ['lines'] });
+  }
+}
+
+@Injectable()
+export class OrderViews extends TypeOrmReadRepository<string, OrderRow, OrderView> {
+  constructor(@Inject(UNIT_OF_WORK) unitOfWork: TypeOrmUnitOfWork) {
+    super({ unitOfWork, entity: OrderEntity, toView: ({ id, code }) => ({ id, code }) });
+  }
+}
+```
+
+- The entity has a single primary key, which stores the id as its primitives, and a `version` declared as a plain integer column, not with `@VersionColumn`.
+- `relations` names the relations that are part of the aggregate. Declare them with `cascade: true`, and on their `many-to-one` side `orphanedRowAction: 'delete'`: without it, TypeORM keeps the children that the aggregate no longer has, with no parent.
+- **The id of a child must be unique among all aggregates.** `save` rejects a child that is stored under another one. To move it, save first the aggregate that loses it.
+- A property that the mapper leaves out keeps its stored value; `null` clears it. An embedded object is replaced whole. One with every column null is read as an object of nulls, not as `null`.
+- Children are loaded in no particular order.
+
+The fields of a `Criteria` are the properties of the entity, dotted for the ones inside a relation, embedded or JSON property; an unknown one throws a `TypeError`. Inside a JSON property, numbers filter and sort as numbers. Everything else is as in `/mikro-orm`.
 
 ## `/messaging`
 
