@@ -10,7 +10,7 @@ status: current
 
 # GraphQL
 
-`GraphqlModule` runs `@nestjs/graphql` on Apollo with the criteria inputs of the kit, its errors and a limit of complexity ([ADR-0015](../../decisions/0015-graphql-runs-on-apollo-without-subscriptions.md)). For usage and options, see [`/graphql` in the README](../../../README.md#graphql).
+`GraphqlModule` runs `@nestjs/graphql` on Apollo with the criteria inputs of the kit, its errors and a limit of complexity ([ADR-0018](../../decisions/0018-graphql-runs-on-apollo-without-subscriptions.md)). For usage and options, see [`/graphql` in the README](../../../README.md#graphql).
 
 ## Components (C4 level 3)
 

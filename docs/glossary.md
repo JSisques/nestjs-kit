@@ -35,10 +35,12 @@ status: current
 | Unit of work | Work whose changes are committed together or not at all | A database connection | `IUnitOfWork`, `UNIT_OF_WORK` |
 | Outbox | Integration events stored with the data until a relay delivers them | The `EventBus`, which works inside one process | `IOutbox`, `OUTBOX` |
 | Inbox | The ids of received messages, so a repeated one is not processed twice | A queue of incoming messages | `IInbox`, `INBOX` |
+| Event store | The events of each aggregate, kept as streams from which it is rebuilt | The outbox, whose entries are deleted once sent | `IEventStore`, `EVENT_STORE` |
+| Position | The place of a stored event among those of every stream | The version, its place in its own stream | `readAll`, `IStoredEvent` |
 | Claim | Taking an outbox entry or a message id so that nobody else takes it | A claim of an authentication token | `claimPending`, `IInbox.claim` |
 | Lease | How long a claim lasts when nothing ends it | A database lock | `leaseMs`, `inboxLeaseMs` |
 | MCP | Model Context Protocol, with which an AI client lists and calls the tools of a server | An HTTP API for people or programs | `McpModule` |
 | Tool | A command or query that an MCP client can call | A development tool | `@McpTool`, `IMcpTool` |
 | Complexity | What a GraphQL operation costs, counted field by field before it runs | The time it takes | `maxComplexity` of `GraphqlModule` |
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
-| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR` |
+| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal` |

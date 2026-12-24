@@ -3,7 +3,7 @@ title: Context
 owner: JSisques
 sources:
   - src/context/**
-verified: ece3709
+verified: e5e4ac5
 status: current
 ---
 
@@ -18,6 +18,7 @@ flowchart LR
     subgraph kit["/context"]
         module["ContextModule"]
         open["openExecutionContext"]
+        principal["setPrincipal"]
     end
     adapter["HTTP adapter<br/>(Express or Fastify)"]
     transport["ddd-kit/transport<br/>executionContextFromHeaders"]
@@ -26,17 +27,20 @@ flowchart LR
     adapter -->|"Calls it for each request"| open
     open -->|"Reads the headers with"| transport
     open -->|"Runs the rest of the request in"| application
+    guard["Guard of the application"] -->|"Gives the authenticated principal to"| principal
+    principal -->|"Fills the context of the current request in"| application
 ```
 
 | Component | Responsibility | Code |
 |---|---|---|
 | `ContextModule` | Subscribes to `HttpAdapterHost.init$` and adds the middleware to the adapter | `src/context/context.module.ts:ContextModule` |
 | `openExecutionContext` | Builds the context, writes the `x-correlation-id` response header and continues inside the context | `src/context/context.module.ts:openExecutionContext` |
+| `setPrincipal` | Replaces the user and tenant in the context of the current request | `src/context/request-message.ts:setPrincipal` |
 
 ## Design notes
 
 - **It is a middleware of the adapter, not of a NestJS module.** NestJS adds module middlewares after the body parser, so a request that the parser rejects would have no context.
-- **It carries no user or tenant.** `executionContextFromHeaders` of ddd-kit 0.3.0 always returns `userId`, `tenantId` and `causationId` as `null`, so a client cannot set them with a header.
+- **No header sets the user or tenant.** `executionContextFromHeaders` of ddd-kit 0.5.0 always returns `userId`, `tenantId` and `causationId` as `null`, so a client cannot choose them. Only `setPrincipal` fills them ([ADR-0017](../../decisions/0017-the-application-sets-the-principal-of-a-request.md)).
 - **Without HTTP it does nothing.** `init$` also emits in an application made with `NestFactory.createApplicationContext`, such as a worker, where there is no adapter. The module can be imported there.
 - **It has no options.**
 

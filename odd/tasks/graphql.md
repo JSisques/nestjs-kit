@@ -59,3 +59,4 @@ Dependencies
 - L5 (verification of f62afbd): S1, S4, S6 and `/http` met. Four blockers, each with a test that failed before its fix in `graphql.guards.spec.ts`: a list of `__typename` was free, an interface hid the cost of its object, a value that graphql-js cannot serialize leaked and was not logged, and `forRoot` took the forbidden options from a variable. Also fixed: `includeStacktraceInErrorResponses: undefined`, and the class that the global pipes saw.
 - L6: one slice above 400 lines on purpose: most of it is tests and docs of one module, as with `/mcp`.
 - L7 (recheck of ba98027): blockers 1, 3 and 4 fixed. The interface still hid a cost that reads an argument only the object has: each object now gets its own arguments.
+- L8: `main` moved: merged it, with ddd-kit 0.5, and the ADR of this module is the 0018. The native review of 69da299 timed out twice and the owner chose to open the pull request (#50) without it.

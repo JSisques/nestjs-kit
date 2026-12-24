@@ -195,8 +195,8 @@ importers:
         specifier: ^3.1.0
         version: 3.1.0(@apollo/server@5.5.5(graphql@16.15.0))(fastify@5.12.10)
       '@jsisques/ddd-kit':
-        specifier: ^0.3.0
-        version: 0.3.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(graphql@16.15.0)
+        specifier: ^0.5.0
+        version: 0.5.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(graphql@16.15.0)
       '@jsisques/eslint-config':
         specifier: ^0.4.0
         version: 0.4.0(eslint@10.17.0)(typescript@6.0.3)
@@ -550,8 +550,8 @@ packages:
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
-  '@jsisques/ddd-kit@0.3.0':
-    resolution: {integrity: sha512-sJuUVJqdb6+o/FehjjcN7uIuQGGrMoakKeLsZCJlzLdaEnRxTw+yJ638Jgbq4NIgwzSkjWIyEx3ogwVZQ8NpFg==}
+  '@jsisques/ddd-kit@0.5.0':
+    resolution: {integrity: sha512-oAUkLaWe0PuLtegRV5wYNy+OyY6hC1QVFFi0OuF53OwLFYepYg9f/XvVnGLv3/QT4BFkBFGpn+A5EgGJnTMemg==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
     peerDependencies:
       '@modelcontextprotocol/sdk': ^1.32.3
@@ -2968,7 +2968,7 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
-  '@jsisques/ddd-kit@0.3.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(graphql@16.15.0)':
+  '@jsisques/ddd-kit@0.5.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(graphql@16.15.0)':
     dependencies:
       uuid: 14.0.3
     optionalDependencies:

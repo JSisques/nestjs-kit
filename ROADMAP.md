@@ -16,6 +16,7 @@ When a piece is planned, add it to a release with its issue. When its release is
 |---|---|---|
 | `/mcp` | `McpToolRegistry` to a NestJS controller. Everything is done; only the release is pending | [#10](https://github.com/JSisques/nestjs-kit/issues/10) |
 | `/graphql` | The `graphql` subpath of ddd-kit to `@nestjs/graphql` on Apollo: criteria inputs, errors and a complexity limit. Everything is done; only the release is pending | [#7](https://github.com/JSisques/nestjs-kit/issues/7) |
+| `/mikro-orm` | `IEventStore` to PostgreSQL. Everything is done; only the release is pending | [#43](https://github.com/JSisques/nestjs-kit/issues/43) |
 | `/metrics` | `IMetrics`, the duration of HTTP requests and the use of the process to Prometheus, and to other destinations, through OpenTelemetry. Everything is done; only the release is pending | [#6](https://github.com/JSisques/nestjs-kit/issues/6), [#33](https://github.com/JSisques/nestjs-kit/issues/33), [#34](https://github.com/JSisques/nestjs-kit/issues/34), [#35](https://github.com/JSisques/nestjs-kit/issues/35) |
 
 ## Later

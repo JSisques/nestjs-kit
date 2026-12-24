@@ -36,7 +36,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
-| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox and the inbox | `0.2.0` |
+| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox and the event store | `0.2.0`; the event store, next |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
@@ -55,6 +55,30 @@ export class AppModule {}
 Each request then runs inside its execution context, which `currentExecutionContext()` of `@jsisques/ddd-kit/application` returns. The correlation id is the `x-correlation-id` header, else the trace id of `traceparent`, else a new one, and the response carries it in `x-correlation-id`.
 
 It covers every request, including one that matches no route or whose body cannot be parsed.
+
+### User and tenant
+
+Both are `null` until the application sets them: no header can. Call `setPrincipal` once the request is authenticated, such as in a guard:
+
+```ts
+import { setPrincipal } from '@jsisques/nestjs-kit/context';
+
+@Injectable()
+export class SessionGuard implements CanActivate {
+  constructor(private readonly sessions: SessionAuthenticator) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const { headers } = context.switchToHttp().getRequest<{ headers: IncomingHttpHeaders }>();
+    const principal = await this.sessions.authenticate(headers.authorization ?? '');
+    setPrincipal(principal);
+    return true;
+  }
+}
+```
+
+It takes the `IPrincipal` of ddd-kit, `{ userId, tenantId }`. From then on, `currentExecutionContext()` returns them to the rest of the request, and to the handlers of the commands, queries and events that it sends. What was sent before keeps `null`.
+
+Only pass what you have verified: `setPrincipal` checks nothing. It throws outside a request, and in the handler of a command, query or event, whose user is already decided.
 
 ## `/logging`
 
@@ -88,7 +112,7 @@ app.useLogger(app.get(NestPinoLogger));
 
 Entries written while a request or a message is handled carry its `correlationId`; for requests, import `ContextModule`.
 
-The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. A whole request or response of an HTTP/1 server, with Node, Express or Fastify, is written as a summary with its method, URL, headers and status, when it is the logged object or a top-level field. Outgoing requests and HTTP/2 objects are not summarized. Headers are hidden only in those places, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
+The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. A whole request or response of an HTTP/1 server, with Node, Express or Fastify, is written as a summary when it is the logged object or a top-level field: a request with its id, if it has one, method, URL without the query string, headers, and the address and port of the client (`remoteAddress` and `remotePort`), and a response with its status and headers. To hide the address, add `req.remoteAddress` and `req.remotePort` to `redact`, or `remoteAddress` and `remotePort` when the request is the logged object. A `referer` header can hold the query string of another page: add `req.headers.referer`, or `headers.referer` when the request is the logged object, to hide it. Outgoing requests and HTTP/2 objects are not summarized. Headers are hidden only in those places, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
 
 ## `/cqrs`
 
@@ -123,7 +147,7 @@ The buses are injected with the `COMMAND_BUS`, `QUERY_BUS` and `EVENT_BUS` token
 constructor(@Inject(COMMAND_BUS) private readonly commands: ICommandBus) {}
 ```
 
-The handlers are registered when the application starts and can be used from `onApplicationBootstrap`. A second handler for a command or query stops the start, and so does a handler that is transient or request-scoped, directly or through a dependency. Handlers are singletons: they read the user and the correlation id from the execution context, with `currentExecutionContext()`.
+The handlers are registered when the application starts and can be used from `onApplicationBootstrap`. A second handler for a command or query stops the start, and so does a handler that is transient or request-scoped, directly or through a dependency. Handlers are singletons: they read the user and the correlation id from the execution context, with `currentExecutionContext()`. The user is `null` unless the application [sets it](#user-and-tenant).
 
 | Option | Default | What it does |
 |---|---|---|
@@ -221,6 +245,10 @@ A repeated name stops the start, and so does an indicator that is transient or r
 | `GET /health/live` | Always 200 `{"status":"healthy"}`, without running any indicator: an orchestrator restarts what fails it, and a dependency that is down is no reason to restart |
 | `GET /health/ready` | Runs every indicator: 200, or 503 when one is unhealthy, throws or does not answer in time, with the `status` of each |
 
+Probes that overlap share one check. Nothing is kept once it ends, so the next probe runs a new one.
+
+**Keep readiness off the public network.** It has no guard or rate limit, and each check calls your dependencies.
+
 The answer says which dependency fails and nothing else. Each failing indicator writes one `warn` entry per readiness check with its `indicator`, `details` and `error`, through the `ILogger` under `LOGGER` (also exported by `/health`) or else the `ConsoleLogger` of ddd-kit, so pino is not needed.
 
 The routes belong to the HTTP adapter, not to a controller: the global prefix, the versioning, and the global guards, interceptors and pipes do not apply to them.
@@ -235,7 +263,7 @@ When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicato
 
 ## `/mikro-orm`
 
-It implements the unit of work, the repositories, the outbox and the inbox of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
+It implements the unit of work, the repositories, the outbox, the inbox and the event store of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
 
 ```ts
 import { MikroOrmModule } from '@mikro-orm/nestjs';
@@ -380,10 +408,69 @@ MikroOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
 | `inboxLeaseMs` | `300000` (5 minutes) | How long a claim that nothing completes or releases keeps others out |
+| `events` | none | How the [event store](#event-store) builds each event again, by its `EVENT_NAME` |
 
 Events and inbox values are stored as JSON, so use only what JSON can hold. `occurredAt` comes back as a `Date`. A date inside a payload comes back as a string.
 
-The kit never deletes processed inbox rows, so the table grows with every message. Delete the old ones by `processed_at`, once their messages cannot arrive again.
+The inbox grows with every message until you delete the old ones. `prune` deletes the messages processed before a date and returns how many; it never touches a claim in progress. The kit does not schedule it, so call it from your own job:
+
+```ts
+const days = 24 * 60 * 60 * 1000;
+await inbox.prune(new Date(Date.now() - 30 * days));
+```
+
+A deleted message runs again if it arrives, so keep them for longer than your broker can redeliver one, or than a client can repeat an idempotency key if you store those too.
+
+### Event store
+
+It is the `IEventStore` of ddd-kit, which keeps event-sourced aggregates as streams of events. Add its entity to MikroORM:
+
+```ts
+import { StoredEventEntity } from '@jsisques/nestjs-kit/mikro-orm';
+
+MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities: [...entities, StoredEventEntity] });
+```
+
+Then create the `stored_events` table with a migration of your application, with `@mikro-orm/migrations` and `@mikro-orm/cli` installed and configured:
+
+```sh
+npx mikro-orm migration:create
+npx mikro-orm migration:up
+```
+
+The table uses the same schema as the outbox and the inbox. An application without an event store does not register the entity.
+
+Events are stored as JSON, so declare how to build each one again, by its `EVENT_NAME`:
+
+```ts
+MikroOrmPersistenceModule.forRoot({
+  events: {
+    ORDER_PLACED: (stored) => new OrderPlaced(stored, stored.product as string, new Date(stored.dueAt as string)),
+  },
+});
+```
+
+`stored` has the envelope of the event, with `occurredAt` as a `Date`, and its own fields as JSON gives them back. An event that is not declared is rejected by `append`, and also when it is read: keep declaring every event that is stored. When the fields of an event change, read its `schemaVersion` there.
+
+Inject it with `EVENT_STORE`, and give it to the `EventSourcedRepository` of ddd-kit:
+
+```ts
+@Injectable()
+export class OrderRepository extends EventSourcedRepository<OrderId, Order> {
+  constructor(@Inject(EVENT_STORE) eventStore: IEventStore) {
+    super({ aggregateType: 'Order', eventStore, create: (id) => new Order(id) });
+  }
+}
+```
+
+- `append` joins the running command or `run`, and is committed or discarded with it. Inside your own `em.transactional`, it joins that transaction. Outside all of them, it commits on its own.
+- When two appends expect the same version of a stream, one is stored and the other rejects with `VersionConflictException`. The command can catch it and go on. This needs the default isolation level of PostgreSQL, `read committed`: with a stricter one, the other append rejects with an error of the database and aborts its transaction.
+- `readAll(position)` gives the events of every stream after that position. A reader that resumes from the last position it saw never skips an event. Positions can have gaps.
+- Appends run one at a time in the whole table: each one waits for the commands that have already appended. Keep those commands short, and append after their other writes. Two commands that append and change the same row in opposite orders can deadlock, and PostgreSQL rejects one.
+- Inside a `run`, `read` and `readAll` also give what that run has appended and not yet committed. Move the checkpoint of a projection in that same `run`, or read outside it.
+- Write to the table only through the event store.
+
+It has no snapshots, and it does not run projections.
 
 ## `/mcp`
 
@@ -451,7 +538,7 @@ Each request carries `Authorization: Bearer <token>`. The module gives the token
 
 The kit does not check permissions: do it in the handlers. It does not publish OAuth metadata either, so give the token to the client in its configuration.
 
-Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated.
+Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated. If a global guard calls [`setPrincipal`](#user-and-tenant), the anonymous request runs as that user.
 
 ### Failures
 

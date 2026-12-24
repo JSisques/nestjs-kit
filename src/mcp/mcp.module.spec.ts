@@ -13,7 +13,7 @@ import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ContextModule } from '../context/index.js';
+import { ContextModule, setPrincipal } from '../context/index.js';
 import { CommandHandler, CqrsModule, QueryHandler } from '../cqrs/index.js';
 import { HttpErrorsModule } from '../http/index.js';
 import { AUTHENTICATOR, LOGGER, McpModule, McpTool, type IMcpOptions } from './index.js';
@@ -306,6 +306,25 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
     expect((await post(placeOrder, { authorization: 'Bearer expired' })).status).toBe(401);
     expect((await post(placeOrder, { authorization: 'Basic dXNlcg==' })).status).toBe(401);
     expect(placed).toStrictEqual([]);
+  });
+
+  it('should run a request without a token as the principal of a global guard, and one with a token as its own', async () => {
+    const canActivate = () => {
+      setPrincipal({ userId: 'web', tenantId: 'acme' });
+      return true;
+    };
+    await start(
+      appModule({
+        options: { allowAnonymous: true },
+        imports: [ContextModule, IdentityModule],
+        providers: [{ provide: APP_GUARD, useValue: { canActivate } }],
+      }),
+    );
+
+    expect(await (await post(call('who-am-i'))).text()).toContain(String.raw`{\"userId\":\"web\",\"tenantId\":\"acme\",`);
+    expect(await (await post(call('who-am-i'), { authorization: 'Bearer user-1' })).text()).toContain(
+      String.raw`{\"userId\":\"user-1\",\"tenantId\":null,`,
+    );
   });
 
   it('should reject a browser from an origin that is not allowed, and run nothing', async () => {

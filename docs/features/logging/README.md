@@ -44,7 +44,7 @@ flowchart LR
 | `PinoLogger` | `ILogger` over pino | `src/logging/pino-logger.ts` |
 | `NestPinoLogger` | `LoggerService` over pino: separates the context and the stack from the arguments of NestJS | `src/logging/nest-pino-logger.ts` |
 | `write` | Writes one entry, and never throws | `src/logging/write.ts` |
-| `summarizeHttp` | Replaces a Node request or response with the summary of pino | `src/logging/summarize-http.ts` |
+| `summarizeHttp` | Replaces a Node request or response with the summary of pino, without the query string of the request | `src/logging/summarize-http.ts` |
 
 ## Design notes
 

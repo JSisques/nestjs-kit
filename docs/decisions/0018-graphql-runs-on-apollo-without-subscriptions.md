@@ -1,5 +1,5 @@
 ---
-title: "ADR-0015: GraphQL runs on Apollo, with a required limit and without subscriptions"
+title: "ADR-0018: GraphQL runs on Apollo, with a required limit and without subscriptions"
 owner: JSisques
 sources:
   - src/graphql/**
@@ -7,7 +7,7 @@ verified: e5e4ac5
 status: current
 ---
 
-# ADR-0015: GraphQL runs on Apollo, with a required limit and without subscriptions
+# ADR-0018: GraphQL runs on Apollo, with a required limit and without subscriptions
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

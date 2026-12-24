@@ -26,4 +26,6 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0012](0012-the-outbox-and-inbox-share-the-transaction.md) | The outbox and the inbox share the transaction of the data | Accepted |
 | [0013](0013-mcp-has-no-sessions-and-authenticates-each-request.md) | MCP has no sessions, and authenticates each request | Accepted |
 | [0014](0014-metrics-use-opentelemetry-behind-a-token.md) | Metrics use OpenTelemetry, behind a token | Accepted |
-| [0015](0015-graphql-runs-on-apollo-without-subscriptions.md) | GraphQL runs on Apollo, with a required limit and without subscriptions | Accepted |
+| [0015](0015-event-store-appends-run-one-at-a-time.md) | The appends to the event store run one at a time | Accepted |
+| [0017](0017-the-application-sets-the-principal-of-a-request.md) | The application sets the principal of a request | Accepted |
+| [0018](0018-graphql-runs-on-apollo-without-subscriptions.md) | GraphQL runs on Apollo, with a required limit and without subscriptions | Accepted |
