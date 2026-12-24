@@ -3,7 +3,7 @@ title: "ADR-0001: The kit connects ddd-kit to NestJS"
 owner: JSisques
 sources:
   - src/*/index.ts
-verified: ece3709
+verified: c285564
 status: current
 ---
 

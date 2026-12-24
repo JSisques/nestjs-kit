@@ -3,8 +3,10 @@ title: Metrics
 owner: JSisques
 sources:
   - src/metrics/**
-  - src/shared/**
-verified: d08f979
+  - src/shared/bearer-token.ts
+  - src/shared/find-provider.ts
+  - src/shared/to-route.ts
+verified: c285564
 status: current
 ---
 

@@ -4,8 +4,12 @@ owner: JSisques
 sources:
   - src/auth/**
   - src/context/request-message.ts
-  - src/shared/**
-verified: 7e0de9b
+  - src/shared/authenticate.ts
+  - src/shared/bearer-token.ts
+  - src/shared/find-provider.ts
+  - src/shared/permissions.ts
+  - src/shared/public.decorator.ts
+verified: c285564
 status: current
 ---
 

@@ -5,7 +5,7 @@ sources:
   - package.json
   - src/*/index.ts
   - src/cqrs/imports.spec.ts
-verified: ede4b8b
+verified: c285564
 status: current
 ---
 
@@ -107,6 +107,7 @@ flowchart TB
     graphql --> token
     graphql -->|"Statuses"| http
     graphql --> shared
+    metrics --> token
     metrics -->|"METRICS token"| cqrs
     metrics --> shared
     cqrs --> shared
@@ -122,4 +123,4 @@ flowchart TB
 
 The arrows are the only imports between folders. `/context`, `/mikro-orm` and `/typeorm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` takes its port tokens from `src/shared`, which `/mikro-orm` and `/typeorm` also export, so it imports neither.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/auth` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/typeorm` loads TypeORM, that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/metrics` loads OpenTelemetry, and that only `/messaging` loads BullMQ and ioredis. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/auth` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/typeorm` loads TypeORM. It also proves the following for every subpath but `/typeorm`, which loads none of them but is not checked: that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/metrics` loads OpenTelemetry, and that only `/messaging` loads BullMQ and ioredis. The root entry point, `src/index.ts`, exports nothing.

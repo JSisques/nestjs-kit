@@ -4,7 +4,9 @@ owner: JSisques
 sources:
   - src/mcp/mcp-endpoint.ts
   - src/mcp/tool-server.ts
-verified: 2f39ff0
+  - src/shared/authenticate.ts
+  - src/shared/bearer-token.ts
+verified: c285564
 status: current
 ---
 

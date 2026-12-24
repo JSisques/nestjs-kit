@@ -3,13 +3,13 @@ title: Context
 owner: JSisques
 sources:
   - src/context/**
-verified: e5e4ac5
+verified: c285564
 status: current
 ---
 
 # Context
 
-`ContextModule` runs every HTTP request inside an execution context with a correlation id. The other modules read that context through ddd-kit and never import this one ([ADR-0006](../../decisions/0006-the-execution-context-has-its-own-subpath.md)). For usage, see [`/context` in the README](../../../README.md#context).
+`ContextModule` runs every HTTP request inside an execution context with a correlation id. The other modules read that context through ddd-kit; only `/auth` and `/mcp` import this one, to set and read the principal ([ADR-0006](../../decisions/0006-the-execution-context-has-its-own-subpath.md)). For usage, see [`/context` in the README](../../../README.md#context).
 
 ## Components (C4 level 3)
 
@@ -41,14 +41,15 @@ flowchart LR
 ## Design notes
 
 - **It is a middleware of the adapter, not of a NestJS module.** NestJS adds module middlewares after the body parser, so a request that the parser rejects would have no context.
-- **No header sets the user or tenant.** `executionContextFromHeaders` of ddd-kit 0.5.0 always returns `userId`, `tenantId` and `causationId` as `null`, so a client cannot choose them. Only `setPrincipal` fills them ([ADR-0017](../../decisions/0017-the-application-sets-the-principal-of-a-request.md)).
+- **No header sets the user or tenant.** `executionContextFromHeaders` of ddd-kit 0.5.0 always returns `userId`, `tenantId` and `causationId` as `null`, so a client cannot choose them. Only `setPrincipal` fills them in the context of a request; `/mcp` runs each tool in a context of its own, with the principal of its token ([ADR-0017](../../decisions/0017-the-application-sets-the-principal-of-a-request.md)).
 - **Without HTTP it does nothing.** `init$` also emits in an application made with `NestFactory.createApplicationContext`, such as a worker, where there is no adapter. The module can be imported there.
 - **It has no options.**
 
 ## Depends on / used by
 
 - Uses: `@jsisques/ddd-kit/application`, `@jsisques/ddd-kit/transport`, `HttpAdapterHost` of `@nestjs/core`.
-- Its context is read by: [logging](../logging/README.md), [cqrs](../cqrs/README.md) and [http](../http/README.md).
+- Its context is read by: [logging](../logging/README.md), [cqrs](../cqrs/README.md), [http](../http/README.md), [graphql](../graphql/README.md) and [mcp](../mcp/README.md).
+- `setPrincipal` and `currentPrincipal` are used by: [auth](../auth/README.md), which in GraphQL also takes the headers of the request from `RequestMessage`. [mcp](../mcp/README.md) uses `runWithPrincipal`, which is internal.
 
 ## See also
 

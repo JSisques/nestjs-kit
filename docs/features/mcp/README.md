@@ -3,8 +3,14 @@ title: MCP
 owner: JSisques
 sources:
   - src/mcp/**
-  - src/shared/**
-verified: 2f39ff0
+  - src/shared/assert-singleton.ts
+  - src/shared/authenticate.ts
+  - src/shared/bearer-token.ts
+  - src/shared/find-provider.ts
+  - src/shared/public.decorator.ts
+  - src/context/request-message.ts
+  - src/http/error-statuses.ts
+verified: c285564
 status: current
 ---
 

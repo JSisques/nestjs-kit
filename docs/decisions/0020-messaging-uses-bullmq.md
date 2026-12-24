@@ -3,7 +3,7 @@ title: "ADR-0020: Messaging uses BullMQ"
 owner: JSisques
 sources:
   - src/messaging/**
-verified: ede4b8b
+verified: c285564
 status: current
 ---
 

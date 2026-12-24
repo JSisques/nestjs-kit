@@ -4,7 +4,7 @@ owner: JSisques
 sources:
   - package.json
   - src/index.ts
-verified: ece3709
+verified: c285564
 status: current
 ---
 

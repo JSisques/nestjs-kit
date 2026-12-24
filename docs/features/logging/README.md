@@ -3,7 +3,7 @@ title: Logging
 owner: JSisques
 sources:
   - src/logging/**
-verified: ece3709
+verified: c285564
 status: current
 ---
 
@@ -66,7 +66,7 @@ NestJS levels map to pino as follows:
 ## Depends on / used by
 
 - Uses: `pino` (optional peer) and `currentExecutionContext` of ddd-kit.
-- [cqrs](../cqrs/README.md), [http](../http/README.md) and [health](../health/README.md) import only the `LOGGER` token, and write with the `ConsoleLogger` of ddd-kit when nothing provides it.
+- [cqrs](../cqrs/README.md), [http](../http/README.md), [health](../health/README.md), [mcp](../mcp/README.md), [graphql](../graphql/README.md), [metrics](../metrics/README.md) and [messaging](../messaging/README.md) import only the `LOGGER` token, and write with the `ConsoleLogger` of ddd-kit when nothing provides it.
 
 ## See also
 

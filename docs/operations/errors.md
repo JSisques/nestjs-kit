@@ -14,8 +14,15 @@ sources:
   - src/metrics/**
   - src/messaging/**
   - src/auth/**
-  - src/shared/**
-verified: 7e0de9b
+  - src/shared/assert-singleton.ts
+  - src/shared/authenticate.ts
+  - src/shared/bearer-token.ts
+  - src/shared/describe-http-error.ts
+  - src/shared/public.decorator.ts
+  - src/shared/scoped-unit-of-work.ts
+  - src/shared/sql-*.ts
+  - src/shared/write-aggregate.ts
+verified: c285564
 status: current
 ---
 
@@ -94,7 +101,7 @@ These come from `/mikro-orm` and `/typeorm`. A request that lets one through ans
 | Error | HTTP | Cause | What to do |
 |---|---|---|---|
 | `VersionConflictException`, code `VERSION_CONFLICT` | 409 | `save` or `delete` of an aggregate that someone else changed, or a new one whose id is stored; or an `append` to a stream that is at another version | Load it again and retry, or give up |
-| `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, `manager`, the outbox, the inbox, the dead letter queue or `read` and `readAll` of the event store of `/typeorm` in code that outlived its run, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
+| `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, `manager`, a repository, the outbox, the inbox, the dead letter queue or `read` and `readAll` of the event store of `/typeorm` in code that outlived its run, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
 | `A nested run of this unit of work is still running: await it before starting another one` | 500 | Two nested runs of one unit at the same time. Inside an `em.transactional`, also two parallel `save`, `delete` or `append` | Await the first before the second |
 | `current transaction is aborted, commands ignored until end of transaction block` | 500 | A statement of the command failed and the handler caught its error | Let the error out, or put that statement in a nested `run` |
 | `Unknown field in a Criteria: <field>` | 500 | A filter or sort of `/typeorm` names something that the entity does not have | Map in the `FilterFieldRegistry` only properties of the entity |
@@ -105,7 +112,14 @@ These come from `/mikro-orm` and `/typeorm`. A request that lets one through ans
 | `Event <name> is not in the events of MikroOrmPersistenceModule`, or `TypeOrmPersistenceModule` | 500 | The event store got an event that the application does not declare | Declare it in `events` of `forRoot`, also when it is no longer recorded |
 | `Stored event <name> at position <n> cannot be built` | 500 | The application no longer declares the event, or its function in `events` threw: see the `cause` | Declare it, or make its function accept what is stored |
 | `<class> declares no static EVENT_NAME` | 500 | The event store got an event without its stable name | Declare it in the class |
-| `relation "outbox_messages" does not exist`, or `inbox_messages`, or `stored_events`, or `dead_letter_messages` | 500 | The entity is missing from `entities`, or its migration did not run. The application starts and fails on first use | Add the entity and run the migration |
+| `relation "outbox_messages" does not exist`, or `inbox_messages`, or `stored_events`, or `dead_letter_messages` | 500 | Its migration did not run. The application starts and fails on first use | Create the migration and run it |
+| `Metadata for entity <entity> not found` of MikroORM, or `No metadata for "<entity>" was found.` of TypeORM | 500 | The entity is missing from `entities`. The application starts and fails on first use | Add the entity, and create its migration |
+| `Event aggregateVersion in stream <stream> must be <n>, got <m>` | 500 | The version of an appended event does not follow `expectedVersion` | Number the events of the stream one by one |
+| `Several after-commit actions failed`, an `AggregateError` | 500 | More than one `afterCommit` action or publication of events failed. The data is already committed | Read its `errors`. Do not repeat the command without checking what was stored |
+
+## A replay fails
+
+`deliver` of `MESSAGE_CONSUMER` rejects with `MessagingModule: no handler takes the event "<name>"` in an application without a handler for that event (`src/messaging/integration-event-consumer.ts`). Replay it in the application that has the handler. The dead letter is still in the queue.
 
 ## An MCP request fails
 

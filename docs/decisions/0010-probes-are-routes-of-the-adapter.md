@@ -3,7 +3,7 @@ title: "ADR-0010: Probes are routes of the adapter, and their details stay in th
 owner: JSisques
 sources:
   - src/health/health.module.ts
-verified: ece3709
+verified: c285564
 status: current
 ---
 

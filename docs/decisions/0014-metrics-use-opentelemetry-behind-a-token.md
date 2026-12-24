@@ -3,7 +3,7 @@ title: "ADR-0014: Metrics use OpenTelemetry, behind a token"
 owner: JSisques
 sources:
   - src/metrics/**
-verified: d08f979
+verified: c285564
 status: current
 ---
 

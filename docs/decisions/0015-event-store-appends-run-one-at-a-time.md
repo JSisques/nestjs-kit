@@ -1,3 +1,14 @@
+---
+title: "ADR-0015: The appends to the event store run one at a time"
+owner: JSisques
+sources:
+  - src/mikro-orm/mikro-orm-event-store.ts
+  - src/typeorm/typeorm-event-store.ts
+  - src/shared/sql-event-store.ts
+verified: c285564
+status: current
+---
+
 # ADR-0015: The appends to the event store run one at a time
 
 - **Status:** Accepted

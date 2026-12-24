@@ -3,7 +3,7 @@ title: "ADR-0018: GraphQL runs on Apollo, with a required limit and without subs
 owner: JSisques
 sources:
   - src/graphql/**
-verified: e5e4ac5
+verified: c285564
 status: current
 ---
 
