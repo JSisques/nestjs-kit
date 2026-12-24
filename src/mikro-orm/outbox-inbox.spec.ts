@@ -438,6 +438,40 @@ describe('MikroOrmInbox', () => {
     expect(Math.abs(new Date((await processedAt()) ?? 0).getTime() - Date.now())).toBeLessThan(5_000);
   });
 
+  it('should delete only what was processed before the date, and count it', async () => {
+    const { inbox } = await start();
+    const date = new Date('2026-01-02T03:04:05.678Z');
+    const processedAt = { old: new Date(date.getTime() - 1), exact: date, recent: new Date(date.getTime() + 1) };
+    for (const [id, at] of Object.entries(processedAt)) {
+      await inbox.complete(id, await claimOf(inbox, id), id);
+      await observer.em.fork().nativeUpdate(InboxMessageEntity, id, { processedAt: at });
+    }
+    await claimOf(inbox, 'held');
+    await observer.em.fork().nativeUpdate(InboxMessageEntity, 'held', { expiresAt: new Date(0) });
+
+    expect(await inbox.prune(date)).toBe(1);
+    expect(await inbox.prune(date)).toBe(0);
+
+    const left = await observer.em.fork().find(InboxMessageEntity, {}, { orderBy: { id: 'asc' } });
+    expect(left.map(({ id }) => id)).toStrictEqual(['exact', 'held', 'recent']);
+    expect(await inbox.claim('exact')).toStrictEqual({ status: 'processed', value: 'exact' });
+    expect(await inbox.claim('old')).toMatchObject({ status: 'claimed' });
+  });
+
+  it('should keep the messages when the run that prunes them fails', async () => {
+    const { inbox, unitOfWork } = await start();
+    await inbox.complete('m-1', await claimOf(inbox, 'm-1'), 'done');
+
+    await expect(
+      unitOfWork.run(async () => {
+        expect(await inbox.prune(new Date(Date.now() + 60_000))).toBe(1);
+        throw new Error('failed');
+      }),
+    ).rejects.toThrow('failed');
+
+    expect(await inbox.claim('m-1')).toStrictEqual({ status: 'processed', value: 'done' });
+  });
+
   it('should complete late when nobody took the claim, and never expire a processed message', async () => {
     const { inbox } = await start({ inboxLeaseMs: 50 });
     const token = await claimOf(inbox, 'm-1');
@@ -571,6 +605,7 @@ describe('in a schema of its own', () => {
       expect(await tenant.em.fork().count(InboxMessageEntity)).toBe(1);
       expect(await observer.em.fork().count(OutboxMessageEntity)).toBe(0);
       expect(await observer.em.fork().count(InboxMessageEntity)).toBe(0);
+      expect(await inbox.prune(new Date(Date.now() + 60_000))).toBe(1);
     } finally {
       await tenant.close(true);
     }
@@ -618,5 +653,6 @@ describe('with a naming strategy of its own', () => {
 
     expect(numbers(await outbox.readPending())).toStrictEqual([1]);
     expect(await inbox.claim('m-1')).toStrictEqual({ status: 'processed', value: 'done' });
+    expect(await inbox.prune(new Date(Date.now() + 60_000))).toBe(1);
   });
 });

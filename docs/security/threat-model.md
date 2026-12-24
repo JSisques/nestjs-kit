@@ -49,7 +49,7 @@ flowchart LR
 | Repudiation | A client reuses the correlation id of someone else to blur a trace | None: the client can choose the id | Never use it as proof of identity or as a unique key |
 | Information disclosure | An error reveals a query or a host | From 500 on the `detail` is generic and `errors` is left out (`toProblemDetails`) | Below 500 the message of the exception is sent as it is: write those messages for the client |
 | Information disclosure | A probe reveals hosts | Readiness sends only the name and status of each indicator (`HealthModule.checkReadiness`) | The names are public: do not put hosts in `name` |
-| Denial of service | Repeated `GET /health/ready` runs every indicator each time | `timeoutMs` limits the wait | No cache or rate limit, a timed-out check is not cancelled, and global guards do not apply. Keep the route off the public network ([#22](https://github.com/JSisques/nestjs-kit/issues/22)) |
+| Denial of service | Repeated `GET /health/ready` runs every indicator each time | `timeoutMs` limits the wait | No cache or rate limit, a timed-out check that ignores its `AbortSignal` keeps running, and global guards do not apply. Keep the route off the public network ([#22](https://github.com/JSisques/nestjs-kit/issues/22)) |
 | Denial of service | A client asks for a huge page | `maxPageSize` of `@QueryCriteria` | It is optional, and without it there is no limit: always set it |
 | Elevation of privilege | A client filters by a private field | `parseCriteria` rejects any field or operator outside the `FilterFieldRegistry` | None |
 
@@ -79,7 +79,7 @@ flowchart LR
 | Tampering | SQL in a filter value or a message id | MikroORM escapes every value | None |
 | Information disclosure | A client filters by a private column or relation | `parseCriteria` accepts only the fields of the `FilterFieldRegistry` | `MikroOrmReadRepository` accepts any property of the entity: build a `Criteria` from client input only through the registry |
 | Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events, of the outbox and of the event store, and inbox values are stored in clear | Do not put secrets in payloads, and restrict who can read the tables |
-| Denial of service | The inbox grows with every message id | None: processed rows are never deleted | Delete old rows from the application by `processed_at`, once their messages cannot arrive again |
+| Denial of service | The inbox grows with every message id | `prune` deletes the old rows, but the kit never calls it | Call `prune` periodically, with a date older than any message that can still arrive |
 | Denial of service | A long command that has appended to the event store holds back every other append | None: appends run one at a time | Keep those commands short, and append last |
 | Spoofing | A message with a forged id marks a real one as processed | None: the inbox trusts the id | Consume only from trusted sources |
 
