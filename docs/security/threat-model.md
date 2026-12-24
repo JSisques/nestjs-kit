@@ -7,6 +7,7 @@ sources:
   - src/http/**
   - src/health/**
   - src/mikro-orm/**
+  - src/typeorm/**
   - src/mcp/**
   - src/graphql/**
   - src/metrics/**
@@ -29,7 +30,7 @@ flowchart LR
     subgraph app["Application with the kit"]
         modules["/context, /http, /health, /mcp, /graphql, /metrics, /auth"]
         logging["/logging"]
-        persistence["/mikro-orm"]
+        persistence["/mikro-orm, /typeorm"]
         messaging["/messaging"]
     end
     db[("PostgreSQL")]
@@ -82,15 +83,15 @@ flowchart LR
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
-| Tampering | SQL in a filter value or a message id | MikroORM escapes every value | None |
-| Information disclosure | A client filters by a private column or relation | `parseCriteria` accepts only the fields of the `FilterFieldRegistry` | `MikroOrmReadRepository` accepts any property of the entity: build a `Criteria` from client input only through the registry |
+| Tampering | SQL in a filter value or a message id | MikroORM escapes every value. `/typeorm` puts in the SQL only names of the entity metadata: values and JSON keys are parameters | None |
+| Information disclosure | A client filters by a private column or relation | `parseCriteria` accepts only the fields of the `FilterFieldRegistry` | `MikroOrmReadRepository` and `TypeOrmReadRepository` accept any property of the entity: build a `Criteria` from client input only through the registry |
 | Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events, of the outbox and of the event store, inbox values and the errors of dead letters, with their stack and causes, are stored in clear | Do not put secrets in payloads or error messages, and restrict who can read the tables |
 | Denial of service | The inbox grows with every message id | `prune` deletes the old rows, but the kit never calls it | Call `prune` periodically, with a date older than any message that can still arrive |
 | Denial of service | A long command that has appended to the event store holds back every other append | None: appends run one at a time | Keep those commands short, and append last |
 | Denial of service | The dead letter table grows with every message that fails | None: entries stay until they are removed | Watch the table, and replay or remove its entries |
 | Spoofing | A message with a forged id marks a real one as processed | None: the inbox trusts the id | Consume only from trusted sources |
 
-The connection, its credentials and TLS belong to the MikroORM configuration of the application.
+The connection, its credentials and TLS belong to the MikroORM or TypeORM configuration of the application.
 
 ## 5. MCP client → application
 

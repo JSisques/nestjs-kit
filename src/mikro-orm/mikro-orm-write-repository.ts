@@ -1,8 +1,7 @@
-import { currentHandledMessage, runWithMessage, type IEventBus, type IHandledMessage } from '@jsisques/ddd-kit/application';
+import type { IEventBus } from '@jsisques/ddd-kit/application';
 import {
   AggregateRoot,
   VersionConflictException,
-  type DomainEvent,
   type IDeleteRepository,
   type IWriteRepository,
   type ValueObject,
@@ -11,14 +10,12 @@ import { storageKey, type IPersistenceMapper } from '@jsisques/ddd-kit/infrastru
 import { wrap, type EntityManager } from '@mikro-orm/core';
 import type { EntityManager as SqlEntityManager } from '@mikro-orm/postgresql';
 
+import { writeAggregate, type IVersionedModel } from '../shared/write-aggregate.js';
 import type { MikroOrmUnitOfWork } from './mikro-orm-unit-of-work.js';
 import { openEntityManager } from './open-entity-manager.js';
 import { whereId, type AnyEntity } from './primary-key.js';
 
-/** What every stored aggregate has. */
-export interface IVersionedModel {
-  version: number;
-}
+export type { IVersionedModel };
 
 export interface IMikroOrmWriteRepositoryOptions<TAggregate, TModel extends IVersionedModel> {
   readonly em: EntityManager;
@@ -31,16 +28,6 @@ export interface IMikroOrmWriteRepositoryOptions<TAggregate, TModel extends IVer
   /** Relations that are part of the aggregate, loaded and stored with it. */
   readonly populate?: readonly string[];
 }
-
-/** As the repositories of ddd-kit do, which does not export it: the envelope of an event is readonly for everyone else. */
-const stamp = (events: readonly DomainEvent[], handled: IHandledMessage | undefined): void => {
-  if (handled === undefined) return;
-  for (const event of events) {
-    const envelope = event as { -readonly [K in keyof DomainEvent]: DomainEvent[K] };
-    envelope.correlationId = handled.context.correlationId;
-    if (handled.messageId !== null) envelope.causationId = handled.messageId;
-  }
-};
 
 /**
  * `IWriteRepository` and `IDeleteRepository` over a MikroORM entity, with the behavior of
@@ -91,26 +78,8 @@ export class MikroOrmWriteRepository<
     });
   }
 
-  private async write(aggregate: TAggregate, nextVersion: number, store: (em: EntityManager) => Promise<void>): Promise<void> {
-    const { em, unitOfWork, eventBus } = this.options;
-    const events = aggregate.peekDomainEvents();
-    const handled = currentHandledMessage();
-    stamp(events, handled);
-
-    if (!unitOfWork.isRunning) {
-      await unitOfWork.run(async () => store(await openEntityManager(em)));
-      AggregateRoot.restoreVersion(aggregate, nextVersion);
-      await eventBus.publish(events);
-      aggregate.clearDomainEvents(events.length);
-      return;
-    }
-
-    await store(await openEntityManager(em));
-    unitOfWork.afterCommit(async () => {
-      await (handled === undefined ? eventBus.publish(events) : runWithMessage(handled, () => eventBus.publish(events)));
-    });
-    AggregateRoot.restoreVersion(aggregate, nextVersion);
-    aggregate.clearDomainEvents(events.length);
+  private write(aggregate: TAggregate, nextVersion: number, store: (em: EntityManager) => Promise<void>): Promise<void> {
+    return writeAggregate(aggregate, nextVersion, this.options, async () => store(await openEntityManager(this.options.em)));
   }
 
   /** Takes the row of the aggregate for this transaction, only if it still has its version. */
