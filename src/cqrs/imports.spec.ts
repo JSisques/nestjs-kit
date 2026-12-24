@@ -59,6 +59,19 @@ it.each(['index.ts', 'auth/index.ts', 'context/index.ts', 'logging/index.ts', 'c
   },
 );
 
+it('should load TypeORM only from /typeorm, without pino, MikroORM nor @nestjs/typeorm', () => {
+  const entries = readdirSync(src, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !['shared', 'typeorm'].includes(entry.name))
+    .map((entry) => new URL(`${entry.name}/index.ts`, src));
+  const others = packagesImportedBy([new URL('index.ts', src), ...entries]);
+  const own = packagesImportedBy([new URL('typeorm/index.ts', src)]);
+
+  expect(others).toContain('@mikro-orm/core');
+  expect(others).not.toContain('typeorm');
+  expect(own).toContain('typeorm');
+  expect(own.filter((name) => /^(pino|@mikro-orm|@nestjs\/typeorm)/.test(name))).toStrictEqual([]);
+});
+
 it('should load neither pino nor @mikro-orm/nestjs from /mikro-orm', () => {
   const packages = packagesImportedBy([new URL('mikro-orm/index.ts', src)]);
 

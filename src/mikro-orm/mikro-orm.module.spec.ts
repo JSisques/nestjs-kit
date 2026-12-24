@@ -451,6 +451,19 @@ describe('afterCommit', () => {
     expect(await committed()).toStrictEqual(['a:a', 'b:b']);
   });
 
+  it('should let an action start a run inside em.transactional', async () => {
+    const { em, unit, insert } = await start();
+
+    await em.transactional(() =>
+      unit.run(async () => {
+        await insert('a');
+        unit.afterCommit(() => unit.run(() => insert('b')));
+      }),
+    );
+
+    expect(await committed()).toStrictEqual(['a:a', 'b:b']);
+  });
+
   it('should drop the actions of a failed run', async () => {
     const { command, unit } = await start();
     const log: string[] = [];

@@ -23,10 +23,10 @@ When a piece is planned, add it to a release with its issue. When its release is
 
 ## Later
 
-Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-labs/nestjs-kit), which this kit replaces. None is scheduled, and each one needs its own decisions first.
+Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-labs/nestjs-kit), which this kit replaces. `/typeorm` is in progress.
 
 | Module | What it would connect | Issue |
 |---|---|---|
-| `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox` | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
+| `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox`, `IDeadLetterQueue` and `IEventStore`, on PostgreSQL. The unit of work is done | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
 
 Not planned as issues, because no project of the owner needs them yet: MongoDB, KurrentDB and a schema registry.
