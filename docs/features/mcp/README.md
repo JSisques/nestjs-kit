@@ -49,7 +49,7 @@ flowchart LR
 - **The transport of the SDK for web standards.** It takes a `Request` and returns a `Response`, so Express and Fastify share the code, and the answer goes through the adapter as any other.
 - **Cancellations are ignored.** The SDK never answers a cancelled request, but its JSON mode waits for every answer of the batch, so one that cancels its own request would hang.
 - **The user is in the execution context, not in an argument.** `runWithMessage` wraps the whole call, so `createMessage` of the tool reads it as well as the handler.
-- **The guard of `/auth` leaves the controller alone.** It is `@Public()`, so only the credential of `AUTHENTICATOR` is valid here, and `currentPrincipal()` tells the tools that it is `mcp` ([ADR-0018](../../decisions/0018-auth-is-a-global-guard-over-named-credentials.md)).
+- **The guard of `/auth` leaves the controller alone.** It is `@Public()`, so only the credential of `AUTHENTICATOR` is valid here, and `currentPrincipal()` tells the tools that it is `mcp` ([ADR-0019](../../decisions/0019-auth-is-a-global-guard-over-named-credentials.md)).
 - **The 401 is an `UnauthorizedException` of NestJS.** The application gets the right status also without `HttpErrorsModule`.
 
 ## Depends on / used by

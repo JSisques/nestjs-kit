@@ -98,6 +98,30 @@ it('should not load pino from /metrics', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
+it.each([
+  'index.ts',
+  'auth/index.ts',
+  'context/index.ts',
+  'logging/index.ts',
+  'cqrs/index.ts',
+  'http/index.ts',
+  'health/index.ts',
+  'mikro-orm/index.ts',
+  'mcp/index.ts',
+  'metrics/index.ts',
+])('should not load GraphQL from %s', (entry) => {
+  const packages = packagesImportedBy([new URL(entry, src)]);
+
+  expect(packages.filter((name) => /^(graphql|@apollo\/|@nestjs\/(apollo|graphql)|@jsisques\/ddd-kit\/graphql)/.test(name))).toStrictEqual([]);
+});
+
+it('should not load pino, MikroORM, OpenTelemetry nor the MCP SDK from /graphql', () => {
+  const packages = packagesImportedBy([new URL('graphql/index.ts', src)]);
+
+  expect(packages).toContain('@jsisques/ddd-kit/graphql');
+  expect(packages.filter((name) => /^(pino|@mikro-orm|@opentelemetry|@modelcontextprotocol)/.test(name))).toStrictEqual([]);
+});
+
 it('should not load pino from /auth', () => {
   const packages = packagesImportedBy([new URL('auth/index.ts', src)]);
 

@@ -20,11 +20,11 @@ Quoted from issue #8 and the comment of its owner:
 - `@RequirePermissions(...)` asks the `IAuthorizer` under `AUTHORIZER` for all of them, those of the class included. 403 if one is missing, 500 without an authorizer.
 - `@CurrentPrincipal()` and `currentPrincipal()` give `{ userId, tenantId, credential }`. The function works in the handlers of the buses and in the MCP tools too.
 - `/mcp` keeps its own authentication (ADR-0013): the guard leaves it alone, and its principal has the credential `mcp`.
-- Outside HTTP the guard rejects. GraphQL is left out: `/graphql` is not merged yet.
+- Outside HTTP the guard rejects. That includes the resolvers of `/graphql`, unless they are `@Public()`.
 
 ## Tasks
 
-- [x] T1 (S1-S4) Module, tests, README, ADR-0018, architecture docs. Inline. Branch `feat/auth`. Risk: item 2 (authentication).
+- [x] T1 (S1-S4) Module, tests, README, ADR-0019, architecture docs. Inline. Branch `feat/auth`. Risk: item 2 (authentication).
 
 ## Log
 
@@ -33,3 +33,4 @@ Quoted from issue #8 and the comment of its owner:
 - L3 (verification): the independent verifier found S1 to S4 met and no way around the guard. It found that `currentPrincipal()` was lost in event handlers when an authenticator left `tenantId` out: fixed, with a test that failed before. It also asked for the test of the permissions of a base controller.
 - L4 (review): approved, with three suggestions that did not block.
 - L5 (user, verbatim): "Haz las sugerencias y añadelas a la pr". Done: tests of a POST with a body and of the command and event handlers behind the guard, and no start with empty `credentials`, whose test failed before.
+- L6 (merge of main): `/graphql` (#50) took ADR-0018, so this one is 0019. The rejection of resolvers is now tested with a real one.

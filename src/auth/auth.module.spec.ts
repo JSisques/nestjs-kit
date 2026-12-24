@@ -14,14 +14,16 @@ import {
 import { DomainEvent, generateEventMetadata } from '@jsisques/ddd-kit/domain';
 import type { IMcpTool } from '@jsisques/ddd-kit/mcp';
 import { UnauthenticatedException, type IAuthenticator, type IAuthorizer } from '@jsisques/ddd-kit/transport';
-import { Body, Controller, Get, Inject, Module, Post, type ExecutionContext, type INestApplication, type Provider } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Module, Post, type INestApplication, type Provider } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
+import { Query as GraphqlQuery, Resolver } from '@nestjs/graphql';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ContextModule, setPrincipal } from '../context/index.js';
 import { COMMAND_BUS, CommandHandler, CqrsModule, EVENT_BUS, EventHandler, QUERY_BUS, QueryHandler } from '../cqrs/index.js';
+import { GraphqlModule } from '../graphql/index.js';
 import { AUTHENTICATOR, McpModule, McpTool } from '../mcp/index.js';
 import {
   AuthModule,
@@ -445,13 +447,37 @@ it('should know no principal outside a request', () => {
   expect(currentPrincipal()).toBeUndefined();
 });
 
-it('should reject what is not HTTP', async () => {
-  const app = await NestFactory.create(appModule() as never, new ExpressAdapter(), { logger: false, abortOnError: false });
-  await app.init();
-  const { AuthGuard } = await import('./auth.guard.js');
-  const guard = app.get(AuthGuard);
-  const context = { getType: () => 'graphql', getHandler: () => () => {}, getClass: () => class {} } as unknown as ExecutionContext;
+it('should reject the resolvers of GraphQL that are not public', async () => {
+  @Resolver()
+  class OrdersResolver {
+    @GraphqlQuery(() => String)
+    closed() {
+      runs++;
+      return 'closed';
+    }
 
-  await expect(guard.canActivate(context)).rejects.toThrow('AuthModule: only HTTP routes can be authenticated.');
+    @Public()
+    @GraphqlQuery(() => String)
+    open() {
+      return 'open';
+    }
+  }
+  @Module({ imports: [appModule(), GraphqlModule.forRoot({ maxComplexity: 10, autoSchemaFile: true })], providers: [OrdersResolver] })
+  class GraphqlAppModule {}
+
+  const app = await NestFactory.create(GraphqlAppModule, new ExpressAdapter(), { logger: false, abortOnError: false });
+  await app.listen(0, '127.0.0.1');
+  const ask = async (query: string) => {
+    const headers = { 'content-type': 'application/json', cookie: 'sid=web-ana' };
+    const response = await fetch(`${await app.getUrl()}/graphql`, { method: 'POST', headers, body: JSON.stringify({ query }) });
+    return (await response.json()) as { data: unknown; errors?: unknown[] };
+  };
+  runs = 0;
+
+  const closed = await ask('{ closed }');
+  expect(closed.data).toBeNull();
+  expect(closed.errors).toHaveLength(1);
+  expect(runs).toBe(0);
+  expect(await ask('{ open }')).toStrictEqual({ data: { open: 'open' } });
   await app.close();
 });

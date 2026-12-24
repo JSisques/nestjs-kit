@@ -28,7 +28,7 @@ status: current
 | Problem Details | The error format of RFC 9457 | The error body of NestJS | `ProblemDetailsFilter` |
 | Code | Stable identifier of an exception, such as `INVALID_REQUEST` | The HTTP status, which is declared apart | `HttpErrorsModule.forFeature` |
 | Standard Schema | A common interface of validation libraries | JSON Schema | `ProblemDetailsValidationPipe` |
-| Criteria | The filters, order and page of a query | A schema | `@QueryCriteria` |
+| Criteria | The filters, order and page of a query | A schema | `@QueryCriteria`, `@CriteriaArg` |
 | Health indicator | A provider that checks one dependency | A metric | `@HealthIndicator` |
 | Liveness | Whether the process answers; an orchestrator restarts what fails it | Readiness | `/health/live` |
 | Readiness | Whether the instance can take traffic; failing it does not ask for a restart | Liveness | `/health/ready` |
@@ -41,6 +41,7 @@ status: current
 | Lease | How long a claim lasts when nothing ends it | A database lock | `leaseMs`, `inboxLeaseMs` |
 | MCP | Model Context Protocol, with which an AI client lists and calls the tools of a server | An HTTP API for people or programs | `McpModule` |
 | Tool | A command or query that an MCP client can call | A development tool | `@McpTool`, `IMcpTool` |
+| Complexity | What a GraphQL operation costs, counted field by field before it runs | The time it takes | `maxComplexity` of `GraphqlModule` |
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
 | Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal`, `currentPrincipal` |
 | Credential | What proves the user of a request, such as a session or a token, by the name that the application gives it | The principal, which it proves | `IAuthOptions.credentials`, `ICurrentPrincipal.credential` |

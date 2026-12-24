@@ -1,5 +1,5 @@
 ---
-title: "ADR-0018: /auth is a global guard over named credentials"
+title: "ADR-0019: /auth is a global guard over named credentials"
 owner: JSisques
 sources:
   - src/auth/**
@@ -8,7 +8,7 @@ verified: 6ac5fdf
 status: current
 ---
 
-# ADR-0018: `/auth` is a global guard over named credentials
+# ADR-0019: `/auth` is a global guard over named credentials
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

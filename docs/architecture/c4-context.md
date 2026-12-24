@@ -26,11 +26,13 @@ flowchart LR
         mikro["MikroORM 7<br/>(optional)"]
         mcpsdk["MCP SDK<br/>(optional)"]
         otel["OpenTelemetry<br/>(optional)"]
+        apollo["NestJS GraphQL and Apollo<br/>(optional)"]
     end
     db[("PostgreSQL")]
     npm["npm registry"]
     client -->|"Sends HTTP requests to"| app
     ai(["MCP client"]) -->|"Calls the tools of"| app
+    gql(["GraphQL client"]) -->|"Queries"| app
     prometheus(["Prometheus"]) -->|"Reads the metrics of"| app
     app -->|"Sends metrics to"| collector(["Other metric destinations<br/>(optional)"])
     orchestrator -->|"Probes liveness and readiness of"| app
@@ -41,6 +43,7 @@ flowchart LR
     kit -->|"Stores data with"| mikro
     kit -->|"Answers MCP messages with"| mcpsdk
     kit -->|"Records metrics with"| otel
+    kit -->|"Serves GraphQL with"| apollo
     mikro -->|"Reads and writes"| db
     npm -->|"Delivers the package to"| app
 ```
@@ -54,6 +57,7 @@ flowchart LR
 | `@mikro-orm/core`, `@mikro-orm/postgresql` | Run the persistence of `/mikro-orm`; the application configures them, with `@mikro-orm/nestjs` | Optional peers |
 | `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
 | `@opentelemetry/api`, `@opentelemetry/sdk-metrics`, `@opentelemetry/exporter-prometheus` | Record and serialize the metrics of `/metrics` | Optional peers |
+| `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` | Serve GraphQL and count the complexity for `/graphql`; the application adds the Apollo integration of its adapter | Optional peers |
 | Prometheus | Reads `/metrics` with its bearer token | HTTP |
 | Other metric destinations | Receive the metrics, such as an OpenTelemetry collector | The `readers` that the application passes to `/metrics` |
 | PostgreSQL | Stores the data, the outbox, the inbox and the event store | Through the MikroORM of the application |
@@ -74,6 +78,7 @@ flowchart TB
     health["/health"]
     mikroorm["/mikro-orm"]
     mcp["/mcp"]
+    graphql["/graphql"]
     metrics["/metrics"]
     auth["/auth"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
@@ -85,6 +90,9 @@ flowchart TB
     mcp --> token
     mcp -->|"Bus tokens"| cqrs
     mcp -->|"Statuses"| http
+    graphql --> token
+    graphql -->|"Statuses"| http
+    graphql --> shared
     metrics -->|"METRICS token"| cqrs
     metrics --> shared
     cqrs --> shared
@@ -98,4 +106,4 @@ flowchart TB
 
 The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/metrics` and `/auth` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, and that only `/metrics` loads OpenTelemetry. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics` and `/auth` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, and that only `/metrics` loads OpenTelemetry. The root entry point, `src/index.ts`, exports nothing.

@@ -11,7 +11,7 @@ status: current
 
 # Auth
 
-`AuthModule` asks each route for a credential and for the permissions that it declares ([ADR-0018](../../decisions/0018-auth-is-a-global-guard-over-named-credentials.md)). For usage and options, see [`/auth` in the README](../../../README.md#auth).
+`AuthModule` asks each route for a credential and for the permissions that it declares ([ADR-0019](../../decisions/0019-auth-is-a-global-guard-over-named-credentials.md)). For usage and options, see [`/auth` in the README](../../../README.md#auth).
 
 ## Components (C4 level 3)
 
