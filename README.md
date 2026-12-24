@@ -742,7 +742,7 @@ The endpoint is a controller: the global prefix, versioning, guards and body lim
 
 ### Transport
 
-It speaks Streamable HTTP without sessions: each `POST` is answered with JSON on its own, so any instance can take it. The server cannot send notifications to the client, it ignores the ones that cancel a request, and `GET` and `DELETE` answer 405.
+It speaks Streamable HTTP without sessions: each `POST` is answered with JSON on its own, so any instance can take it. The server cannot send notifications to the client, it ignores the ones that cancel a request, and `GET`, `DELETE`, `PUT` and `PATCH` answer 405.
 
 A request with an `Origin` header, which browsers send, answers 403 unless `allowedOrigins` lists it. A web page also needs the CORS of NestJS.
 

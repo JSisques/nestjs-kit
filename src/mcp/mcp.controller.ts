@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
-import { Delete, Get, Inject, MethodNotAllowedException, Post, Req, Res } from '@nestjs/common';
+import { Delete, Get, Inject, MethodNotAllowedException, Patch, Post, Put, Req, Res } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 
 import { Public } from '../shared/public.decorator.js';
@@ -27,6 +27,7 @@ export abstract class BaseMcpController {
   }
 
   // The specification asks for a 405 from a server that offers no stream (GET) and no session to end (DELETE).
+  // PUT and PATCH answer the same for consistency.
   @Get()
   get(@Res() response: unknown): never {
     return this.reject(response);
@@ -34,6 +35,16 @@ export abstract class BaseMcpController {
 
   @Delete()
   delete(@Res() response: unknown): never {
+    return this.reject(response);
+  }
+
+  @Put()
+  put(@Res() response: unknown): never {
+    return this.reject(response);
+  }
+
+  @Patch()
+  patch(@Res() response: unknown): never {
     return this.reject(response);
   }
 

@@ -207,7 +207,7 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
     expect([response.status, await response.text()]).toStrictEqual([202, '']);
   });
 
-  it.each(['GET', 'DELETE'])('should answer 405 to %s', async (method) => {
+  it.each(['GET', 'DELETE', 'PUT', 'PATCH'])('should answer 405 to %s', async (method) => {
     await start();
 
     const response = await fetch(`${url}/mcp`, { method, headers: { accept: 'text/event-stream' } });
