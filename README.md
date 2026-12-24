@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, and `/messaging` needs `bullmq` and `ioredis`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, and `/messaging` needs `bullmq` and `ioredis`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -37,6 +37,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue | `0.2.0`; the event store and the dead letter queue, next |
+| `/typeorm` | Runs each command in a TypeORM transaction on PostgreSQL | Next |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
@@ -485,6 +486,53 @@ await deadLetters.remove(entry.id);
 ```
 
 `readAll` returns the entries in the order in which they were recorded. Each one has the `event`, the `attempts`, the time in `recordedAt` and the `lastError` as plain data: the name, message, stack, code and cause of an `Error`. Deliver the event again to replay it, then remove the entry, in that order: a failure between the two handles the event twice instead of losing it. `remove` ignores an unknown id.
+
+## `/typeorm`
+
+It implements the unit of work of ddd-kit with [TypeORM](https://typeorm.io) 1 on PostgreSQL. The application installs `typeorm`, `pg` and `@nestjs/typeorm`, and configures the default `DataSource` itself.
+
+```ts
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { CqrsModule } from '@jsisques/nestjs-kit/cqrs';
+import { TypeOrmPersistenceModule, UNIT_OF_WORK_MIDDLEWARE } from '@jsisques/nestjs-kit/typeorm';
+
+@Module({
+  imports: [
+    ContextModule,
+    TypeOrmModule.forRoot({ type: 'postgres', url, entities }),
+    TypeOrmPersistenceModule.forRoot(),
+    CqrsModule.forRoot({ commandMiddlewares: [UNIT_OF_WORK_MIDDLEWARE] }),
+  ],
+})
+export class AppModule {}
+```
+
+`UNIT_OF_WORK_MIDDLEWARE` runs each command in a transaction. `UNIT_OF_WORK` is the `IUnitOfWork`, a `TypeOrmUnitOfWork`, for work outside a command and to reach that transaction.
+
+**Write through `unitOfWork.manager`.** TypeORM does not know which transaction the caller is in, so a `Repository` or `EntityManager` that you inject from `@nestjs/typeorm` does not join it: what it writes is committed on its own, even when the command fails.
+
+```ts
+@CommandHandler(RenameItem)
+export class RenameItemHandler implements ICommandHandler<RenameItem> {
+  constructor(@Inject(UNIT_OF_WORK) private readonly unitOfWork: TypeOrmUnitOfWork) {}
+
+  readonly execute = async ({ id, name }: RenameItem) => {
+    await this.unitOfWork.manager.getRepository(ItemEntity).update({ id }, { name });
+  };
+}
+```
+
+`manager` is that of the running transaction, or that of the `DataSource` outside a command and a `run`. Read it each time instead of keeping it: it stops working when its transaction ends. Code that outlives its run, such as a promise that nobody awaits, gets `UnitOfWorkNotActiveException`; to write there, open a `run`.
+
+**Await every write before the handler ends.** TypeORM sends the writes still pending after the rollback, where each one commits on its own. `Promise.all` leaves them pending when another of its promises fails: await one write after another.
+
+A `run` inside another joins it through a savepoint: an inner failure discards only its own changes, and an outer failure discards everything. Await it before you write anything else in the outer run: a failure also discards what the outer run writes meanwhile, and if one of those writes fails, later ones may commit on their own. A second nested `run` while the first runs is rejected. A nested run that ends after the outer work has settled is discarded and rejects; the outer run waits for it before it commits, so it must not wait for the outer one to end.
+
+Use `run`, not `manager.transaction` or `dataSource.transaction`: the unit of work does not see those.
+
+A statement that fails, such as an insert with a repeated key, aborts the whole PostgreSQL transaction, even when the handler catches the error: the command is then rejected and nothing is stored. To go on after such a failure, put that statement in a nested `run`.
+
+`afterCommit(action)` runs an action once the outermost `run` has committed, outside its transaction, one by one and in order. The actions of a failed run are dropped. A failing action undoes nothing and does not stop the next ones; `run` then rejects with its error, or with an `AggregateError`.
 
 ## `/messaging`
 
@@ -977,6 +1025,7 @@ It is `undefined` without an authenticated request, such as in a message that co
 - Node.js `^20.19.0 || ^22.13.0 || >=24`
 - An ESM project
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
+- For `/typeorm`: TypeORM 1.0 or later, within 1.x, its `pg` driver and PostgreSQL. TypeORM 1.1.4 asks for Node.js 24.11 or later within 24.x
 - For `/messaging`: `bullmq` 6.9.0 or later within 6.x, `ioredis` 6.2.0 or later within 6.x, and Redis 6.2 or later with `maxmemory-policy noeviction`
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
 - For `/graphql`: `@nestjs/graphql` and `@nestjs/apollo` 14.3 or later, `@apollo/server` 5.5.5 or later, `graphql` 16.11 or later, within 16.x, `graphql-query-complexity` 2.x and, depending on the adapter, `@as-integrations/express5` or `@as-integrations/fastify`

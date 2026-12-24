@@ -62,7 +62,7 @@ flowchart TB
 |---|---|---|
 | `MikroOrmPersistenceModule` | Global module; provides the unit of work, the two middlewares, the outbox, the inbox, the event store and the dead letter queue | `src/mikro-orm/mikro-orm.module.ts` |
 | Tokens | `UNIT_OF_WORK`, `UNIT_OF_WORK_MIDDLEWARE`, `ENTITY_MANAGER_MIDDLEWARE`, `OUTBOX`, `INBOX`, `EVENT_STORE`, `DEAD_LETTER_QUEUE` | `src/mikro-orm/tokens.ts` |
-| `MikroOrmUnitOfWork` | `run` over `em.transactional`, savepoints for nested runs, `afterCommit` | `src/mikro-orm/mikro-orm-unit-of-work.ts` |
+| `MikroOrmUnitOfWork` | `run` over `em.transactional`, savepoints for nested runs, `afterCommit` | `src/mikro-orm/mikro-orm-unit-of-work.ts`, `src/shared/scoped-unit-of-work.ts` (shared with `/typeorm`) |
 | `MikroOrmWriteRepository` | Saves and deletes aggregates with a version check, and publishes their events after the commit | `src/mikro-orm/mikro-orm-write-repository.ts` |
 | `MikroOrmReadRepository` | Finds views by id or `Criteria` | `src/mikro-orm/mikro-orm-read-repository.ts`, `src/mikro-orm/criteria-to-query.ts` |
 | `MikroOrmOutbox` | Stores integration events and leases them to relays | `src/mikro-orm/mikro-orm-outbox.ts` |

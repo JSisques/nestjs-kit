@@ -11,7 +11,7 @@ if (!openTelemetryRuns) console.warn(`Skipping src/metrics: OpenTelemetry needs 
 
 // BullMQ runs on every Node.js of the kit, but the client of the test containers does not.
 const testContainersRun = major > 22 || (major === 22 && minor >= 19);
-if (!testContainersRun) console.warn(`Skipping src/messaging: its tests need Node.js >=22.19, and this is ${process.versions.node}`);
+if (!testContainersRun) console.warn(`Skipping src/messaging and src/typeorm: their tests need Node.js >=22.19, and this is ${process.versions.node}`);
 
 export default defineConfig({
   // Vitest would load the `module` build of graphql 16 for the sources and Node.js the `main` one for the libraries,
@@ -23,7 +23,7 @@ export default defineConfig({
       ...configDefaults.exclude,
       ...(mikroOrmRuns ? [] : ['src/mikro-orm/**']),
       ...(openTelemetryRuns ? [] : ['src/metrics/**']),
-      ...(testContainersRun ? [] : ['src/messaging/**']),
+      ...(testContainersRun ? [] : ['src/messaging/**', 'src/typeorm/**']),
     ],
   },
 });

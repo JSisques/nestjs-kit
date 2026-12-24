@@ -8,6 +8,7 @@ sources:
   - src/health/**
   - src/logging/write.ts
   - src/mikro-orm/**
+  - src/typeorm/**
   - src/mcp/**
   - src/graphql/**
   - src/metrics/**
@@ -86,13 +87,14 @@ With `AuthModule`, also without `HttpErrorsModule`:
 
 ## Persistence fails
 
-These come from `/mikro-orm`. A request that lets one through answers as the table above says.
+These come from `/mikro-orm`, and those of the unit of work also from `/typeorm`. A request that lets one through answers as the table above says.
 
 | Error | HTTP | Cause | What to do |
 |---|---|---|---|
 | `VersionConflictException`, code `VERSION_CONFLICT` | 409 | `save` or `delete` of an aggregate that someone else changed, or a new one whose id is stored; or an `append` to a stream that is at another version | Load it again and retry, or give up |
-| `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
+| `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, `manager` of `/typeorm` in code that outlived its run, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
 | `A nested run of this unit of work is still running: await it before starting another one` | 500 | Two nested runs of one unit at the same time. Inside an `em.transactional`, also two parallel `save`, `delete` or `append` | Await the first before the second |
+| `current transaction is aborted, commands ignored until end of transaction block` | 500 | A statement of the command failed and the handler caught its error | Let the error out, or put that statement in a nested `run` |
 | `Event <name> is not in the events of MikroOrmPersistenceModule` | 500 | The event store got an event that the application does not declare | Declare it in `events` of `forRoot`, also when it is no longer recorded |
 | `Stored event <name> at position <n> cannot be built` | 500 | The application no longer declares the event, or its function in `events` threw: see the `cause` | Declare it, or make its function accept what is stored |
 | `<class> declares no static EVENT_NAME` | 500 | The event store got an event without its stable name | Declare it in the class |

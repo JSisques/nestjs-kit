@@ -31,3 +31,4 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0018](0018-graphql-runs-on-apollo-without-subscriptions.md) | GraphQL runs on Apollo, with a required limit and without subscriptions | Accepted |
 | [0019](0019-auth-is-a-global-guard-over-named-credentials.md) | `/auth` is a global guard over named credentials | Accepted |
 | [0020](0020-messaging-uses-bullmq.md) | Messaging uses BullMQ | Accepted |
+| [0021](0021-typeorm-writes-through-the-manager-of-the-unit-of-work.md) | TypeORM writes go through the manager of the unit of work | Accepted |
