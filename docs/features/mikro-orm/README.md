@@ -78,7 +78,7 @@ flowchart TB
 ## Depends on / used by
 
 - Uses: ddd-kit (`application`, `domain`, `infrastructure`), `@mikro-orm/core`, `@mikro-orm/postgresql`, `@nestjs/common` and PostgreSQL. It loads neither pino nor `@mikro-orm/nestjs` (`src/cqrs/imports.spec.ts`).
-- Used by: the application. Its middlewares plug into [cqrs](../cqrs/README.md).
+- Used by: the application. Its middlewares plug into [cqrs](../cqrs/README.md), and [messaging](../messaging/README.md) takes its port tokens.
 
 ## See also
 

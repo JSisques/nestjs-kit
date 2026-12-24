@@ -9,10 +9,11 @@ sources:
   - src/mikro-orm/**
   - src/mcp/**
   - src/metrics/**
+  - src/messaging/**
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
-verified: e5e4ac5
+verified: ede4b8b
 status: current
 ---
 
@@ -27,8 +28,10 @@ flowchart LR
         modules["/context, /http, /health, /mcp, /metrics"]
         logging["/logging"]
         persistence["/mikro-orm"]
+        messaging["/messaging"]
     end
     db[("PostgreSQL")]
+    redis[("Redis")]
     readers(["Readers of the log"])
     ci["GitHub Actions"]
     npm["npm registry"]
@@ -38,6 +41,7 @@ flowchart LR
     ci -->|"3. Publishes the package to"| npm
     npm -->|"Installed by"| app
     persistence -->|"4. Queries and stored payloads"| db
+    messaging -->|"7. Events"| redis
 ```
 
 ## 1. Client → application
@@ -110,6 +114,20 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Denial of service | A tag with an id creates one series per value | OpenTelemetry limits each metric to 2000 combinations of tags and groups the rest | Use tags with few values |
 | Information disclosure | The metrics leave to the destination of a reader | Only the `readers` that the application passes; none by default | The kit does not protect that connection: use TLS and the credentials of the destination in the exporter |
 | Denial of service | Repeated scrapes | Without the token nothing is serialized | No rate limit, and global guards do not apply |
+
+## 7. Application ↔ Redis
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | Whoever writes to Redis sends an event with any tenant and correlation id | None: the consumer trusts its queue | Require a password and TLS in `connection`, and keep Redis off public networks |
+| Tampering | A job carries a payload that does not follow the contract | The envelope is checked, and the payload against the schema of the contract | The schema does not prove who sent it |
+| Tampering | A job reuses the id of a real event, so the real one is dropped | None: the inbox trusts the id | Consume only from trusted sources |
+| Information disclosure | Anyone reads the events in Redis, its dumps or a dashboard | None: jobs are stored in clear | Do not put secrets in payloads |
+| Information disclosure | Failed jobs keep events and error text for good | None: the kit does not delete them | Delete them once they are not needed |
+| Information disclosure | The log holds the error of a handler or of Redis | It goes only to the log | Restrict who can read the log |
+| Denial of service | Redis deletes jobs when its memory is full | None in the kit: BullMQ only warns | Set `maxmemory-policy noeviction` |
+| Denial of service | A subscriber is down and its queue grows | None | Watch the length of the queues |
+| Denial of service | A job that can never be processed comes back every 5 seconds | A failing handler makes a dead letter instead. A broken envelope fails at once | Watch the log for `Integration event will be delivered again` |
 
 ## Open questions
 

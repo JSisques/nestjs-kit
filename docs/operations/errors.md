@@ -9,8 +9,9 @@ sources:
   - src/mikro-orm/**
   - src/mcp/**
   - src/metrics/**
+  - src/messaging/**
   - src/shared/**
-verified: e5e4ac5
+verified: ede4b8b
 status: current
 ---
 
@@ -38,6 +39,13 @@ All of these are wiring mistakes: fix the code and start again.
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
 | `HealthAggregator requires timeoutMs to be a number > 0` | An invalid `timeoutMs` | ddd-kit, `HealthAggregator` |
 | `MikroOrmPersistenceModule: inboxLeaseMs must be a finite number > 0` | An invalid `inboxLeaseMs` | `src/mikro-orm/mikro-orm.module.ts` |
+| `MessagingModule: connection must be the options of a Redis connection, not a client` | A client instance in `connection` | `src/messaging/messaging.module.ts` |
+| `MessagingModule: relay.queues must name at least one queue` | An empty list | `src/messaging/messaging.module.ts` |
+| `MessagingModule: relay.intervalMs must be a finite number > 0` | An invalid `intervalMs` | `src/messaging/messaging.module.ts` |
+| `RetryPolicy requires …` | An invalid `consumer.retry` | ddd-kit, `RetryPolicy` |
+| `<class> cannot be an integration event handler: …` | A request-scoped or transient handler | `src/shared/assert-singleton.ts` |
+| `InMemoryMessageConsumer: a handler is already registered for event name "<name>"` | Two integration event handlers of one name | ddd-kit, `InMemoryMessageConsumer` |
+| `Nest can't resolve dependencies of … MESSAGE_CONSUMER` | No global module provides `OUTBOX`, `INBOX` or `DEAD_LETTER_QUEUE` | NestJS |
 | `UnknownElementException` of NestJS | A token in `commandMiddlewares`, `queryMiddlewares` or `eventMiddlewares` that no module provides | `src/cqrs/cqrs.module.ts:CqrsModule.get` |
 
 ## A request fails
@@ -96,5 +104,10 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
+| `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
+| `Outbox relay failed` | `warn` | A pass of the relay failed; the entries stay pending for the next one (`src/messaging/messaging.module.ts`) |
+| `Broken integration event` | `error` | A job is not an event. It stays among the failed jobs of BullMQ; `queue` and `jobId` find it |
+| `Integration event will be delivered again` | `warn` | It could not be processed or dead lettered, or another run holds it; `eventId`, `name` and `error` say which and why |
+| `Inbox claim could not be released` | `warn` | The event waits until its claim expires; `eventId` and `error` say which and why |
 | `<message> error` | `error` | A command, a query or a batch of events failed (`ObservabilityBusMiddleware` of ddd-kit) |
 | Any entry with `fields: "[unserializable fields]"` | That of the entry | Its fields could not be read (`src/logging/write.ts`) |

@@ -20,6 +20,7 @@
 | [mikro-orm](features/mikro-orm/README.md) | Unit of work, repositories, outbox and inbox on PostgreSQL | [Save, relay, inbox](features/mikro-orm/flows.md) |
 | [mcp](features/mcp/README.md) | Serves commands and queries as MCP tools | [Tool call](features/mcp/flows.md) |
 | [metrics](features/metrics/README.md) | Records `IMetrics` and serves it to Prometheus | [Scrape](features/metrics/README.md#flow-of-a-scrape) |
+| [messaging](features/messaging/README.md) | Sends the outbox and handles events over BullMQ | [Event](features/messaging/README.md#flow-of-an-event) |
 
 ## Decisions
 

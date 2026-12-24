@@ -1,0 +1,91 @@
+---
+title: Messaging
+owner: JSisques
+sources:
+  - src/messaging/**
+  - src/shared/**
+verified: ede4b8b
+status: current
+---
+
+# Messaging
+
+`MessagingModule` runs the `OutboxRelay` and the `MessageConsumerPipeline` of ddd-kit while the application runs, over BullMQ ([ADR-0015](../../decisions/0015-messaging-uses-bullmq.md)). For usage and options, see [`/messaging` in the README](../../../README.md#messaging).
+
+## Components (C4 level 3)
+
+```mermaid
+flowchart LR
+    handlers["Integration event handlers<br/>of the application"]
+    ports["OUTBOX, INBOX and<br/>DEAD_LETTER_QUEUE"]
+    subgraph kit["/messaging"]
+        module["MessagingModule"]
+        relay["OutboxRelay and publisher"]
+        worker["Worker of BullMQ"]
+        pipeline["MessageConsumerPipeline<br/>(MESSAGE_CONSUMER)"]
+    end
+    redis[("Redis")]
+    module -->|"Runs"| relay
+    module -->|"Runs"| worker
+    relay -->|"Claims entries through"| ports
+    relay -->|"Adds jobs to the subscriber queues in"| redis
+    worker -->|"Takes jobs from its queue in"| redis
+    worker -->|"Delivers to"| pipeline
+    pipeline -->|"Claims ids and records dead letters through"| ports
+    pipeline -->|"Calls"| handlers
+```
+
+| Component | Responsibility | Code |
+|---|---|---|
+| `MessagingModule` | Global module; checks the options, registers the handlers, runs the relay and the worker and closes them | `src/messaging/messaging.module.ts` |
+| `@IntegrationEventHandler` | Marks a handler with its contracts | `src/messaging/integration-event-handler.decorator.ts` |
+| `toEvent` | Rebuilds the event of a job, or rejects a broken envelope | `src/messaging/to-event.ts` |
+| `watch` | Logs the errors of a queue or a worker and keeps its client | `src/messaging/watch.ts` |
+
+## Flow of an event
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant R as Relay
+    participant Q as Redis
+    participant W as Worker
+    participant P as MessageConsumerPipeline
+    participant H as Handler
+    R->>Q: Add the event to every subscriber queue
+    R->>R: Mark the entry sent
+    Q->>W: Job
+    alt broken envelope
+        W->>Q: Failed job
+    else no handler for the name
+        W->>Q: Completed
+    else
+        W->>P: deliver(event)
+        P->>H: The event, with its payload checked
+        alt handled, duplicate or dead lettered
+            P-->>W: Resolves
+            W->>Q: Completed
+        else inbox or dead letter queue failed
+            P-->>W: Rejects
+            W->>Q: Delayed, to deliver again
+        end
+    end
+```
+
+## Design notes
+
+- **The raw event goes through the pipeline**, and the handler checks and parses the payload. So a dead letter keeps what arrived, and can be replayed once the contract or the handler is fixed.
+- **Events without a handler skip the pipeline**, so they do not fill the inbox.
+- **The relay never runs twice at once.** It waits for a pass to end, then `intervalMs`.
+- **It closes in `onModuleDestroy`**, before the database closes on application shutdown. The relay takes no new entry, also in the middle of a long backlog, and the worker waits for its running jobs.
+- **The shutdown does not wait for Redis.** BullMQ and ioredis keep a command until Redis is back, and `close` of a worker waits for it. So without a connection the module waits only for the handlers and then disconnects. A queue that never connected is closed first, which rejects its publication.
+- **An outage is logged once** per queue and worker, because ioredis emits an error on every attempt to reconnect.
+
+## Depends on / used by
+
+- Uses: ddd-kit (`application`, `infrastructure`), `bullmq`, `DiscoveryService` and `ModuleRef` of `@nestjs/core`, `LOGGER` of [logging](../logging/README.md), the port tokens of [mikro-orm](../mikro-orm/README.md) without loading MikroORM, and Redis.
+- Used by: the application.
+
+## See also
+
+[Errors](../../operations/errors.md) · [Threat model](../../security/threat-model.md)

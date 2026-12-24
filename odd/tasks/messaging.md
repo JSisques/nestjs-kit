@@ -12,6 +12,7 @@ Quoted from issue #9 and the owner's answers:
 - S3: "To decide first: the broker (the old kit used Kafka)." → "BullMQ sobre Redis": "cada evento va a un consumidor, y para varios hay que publicar en una cola por suscriptor. No garantiza el orden con varios workers."
 - S4: "It needs a durable outbox, so it goes after the TypeORM module." → `/mikro-orm` already has one, so it does not wait for #5.
 - S5: who provides the durable dead letter queue → "Tabla en /mikro-orm": "El kit añade una implementación en PostgreSQL con su entidad, como el outbox y el inbox. La aplicación crea la migración."
+- S6 (#44): "Move the peer range to `^0.5.0`, ideally before publishing 0.2.0." "The kit installs next to ddd-kit 0.5.0 without a peer warning". "The tests run against ddd-kit 0.5.0".
 
 ## Design
 
@@ -26,14 +27,16 @@ Quoted from issue #9 and the owner's answers:
 - `OUTBOX`, `INBOX` and `DEAD_LETTER_QUEUE` are injected as required, from a global module, and also exported by `/messaging`. `/messaging` imports the tokens of `src/mikro-orm/tokens.ts` and never MikroORM.
 - Relay loop: `relay()`, wait `intervalMs` (1000), repeat, never two at once. A failure is logged as `warn` and the next pass tries again. Started in `onApplicationBootstrap`.
 - Shutdown in `onModuleDestroy`, before the database closes: the relay takes no new entry and waits for the one in progress, the worker waits for its running jobs, then the connections close. A Redis that is down must not hang the shutdown or the relay for ever, nor crash the process with an unhandled `error` event.
-- The kit stays on ddd-kit 0.3; #44 upgrades it.
+- T1 and T2 are built on ddd-kit 0.3; T3 moves the kit to 0.5.
 
 ## Tasks
 
 - [ ] T1 (S5) `MikroOrmDeadLetterQueue`, its entity, token, tests and docs. Inline.
 - [ ] T2 (S1-S4, S5 tokens) `/messaging`, tests, README, ADR-0015, architecture docs. Inline. Risk: item 4 (shutdown while messages run).
+- [ ] T3 (S6) ddd-kit 0.5: peer and dev ranges, `IInbox.prune` in `MikroOrmInbox`, the `AbortSignal` of the health indicators, docs. After T2. Risk: item 3 (the peer range excludes 0.3) and item 1 (`prune` deletes rows).
 
 ## Log
 
 - L1 (user, verbatim): "En un worktree propio tenemos que hacer esta https://github.com/JSisques/nestjs-kit/issues/9"
 - L2 (user): from a questionnaire, broker "BullMQ sobre Redis (recomendada)"; dead letters "Tabla en /mikro-orm (recomendada)". `house-radar` already runs BullMQ, and `homelab` removed Kafka.
+- L3 (user, verbatim): "Puedes subir la version de ddd-kit a la 0.5 y cuando cres la pr tambien cierra la 44". It reopens nothing in T1 or T2. `prune` is what #29 asks for.

@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, metrics. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, metrics, messaging. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/mcp` needs `@modelcontextprotocol/sdk`, and `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/mcp` needs `@modelcontextprotocol/sdk`, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, and `/messaging` needs `bullmq` and `ioredis`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -39,6 +39,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox and the dead letter queue | `0.2.0` |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
+| `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, over BullMQ on Redis | Next |
 
 ## `/context`
 
@@ -343,10 +344,10 @@ The event is committed or discarded with the data. Outside a `run`, `append` thr
 
 Entries are delivered in the order in which they were appended, not committed. `save` locks the row of the aggregate, so appending after it keeps the order within one aggregate, as long as one relay runs at a time: parallel ones may deliver two events of an aggregate in any order.
 
-The kit does not send anything. Run the `OutboxRelay` of ddd-kit with your own publisher and dead letter queue, and call `relay()` when you want to deliver:
+[`/messaging`](#messaging) delivers the entries while the application runs. Without it, run the `OutboxRelay` of ddd-kit with your own publisher and a dead letter queue, and call `relay()` when you want to deliver:
 
 ```ts
-const relay = new OutboxRelay(outbox, publisher, deadLetterQueue);
+const relay = new OutboxRelay(outbox, publisher, deadLetters);
 await relay.relay();
 ```
 
@@ -395,6 +396,79 @@ await deadLetters.remove(entry.id);
 ```
 
 `readAll` returns the entries in the order in which they were recorded. Each one has the `event`, the `attempts`, the time in `recordedAt` and the `lastError` as plain data: the name, message, stack, code and cause of an `Error`. Deliver the event again to replay it, then remove the entry, in that order: a failure between the two handles the event twice instead of losing it. `remove` ignores an unknown id.
+
+## `/messaging`
+
+It sends the outbox to other applications and handles their events, over [BullMQ](https://bullmq.io) on Redis. It runs the `OutboxRelay` and the `MessageConsumerPipeline` of ddd-kit while the application runs. The application installs `bullmq` and `ioredis`.
+
+```ts
+import { MessagingModule } from '@jsisques/nestjs-kit/messaging';
+
+@Module({
+  imports: [
+    MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities }),
+    MikroOrmPersistenceModule.forRoot(),
+    MessagingModule.forRoot({
+      connection: { host: 'localhost', port: 6379 },
+      relay: { queues: ['billing', 'shipping'] },
+      consumer: { queue: 'orders' },
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+Call `app.enableShutdownHooks()`, so the module closes when the process is told to stop.
+
+It needs `OUTBOX`, `INBOX` and `DEAD_LETTER_QUEUE` from a global module, such as `MikroOrmPersistenceModule` with its [three entities](#outbox-and-inbox). Another adapter of those ports of ddd-kit works too.
+
+A process may send, handle, both or neither. Each subscriber has one queue of its own and its own inbox. Every event goes to every queue of `relay.queues`, so **adding a subscriber means adding its queue to the publisher**. A subscriber skips the events that it has no handler for.
+
+### Handlers
+
+```ts
+const orderPlaced = { name: 'order.placed', version: 1, payload: z.object({ orderId: z.string() }) };
+
+@IntegrationEventHandler(orderPlaced)
+export class ShipOrder implements IIntegrationEventHandler<{ orderId: string }> {
+  constructor(@Inject(COMMAND_BUS) private readonly commands: ICommandBus) {}
+
+  async handle(event: IntegrationEvent<{ orderId: string }>): Promise<void> {
+    await this.commands.dispatch(new CreateShipment(event.payload.orderId));
+  }
+}
+```
+
+A handler is a singleton provider of the application. Its contracts hold any synchronous Standard Schema, and the payload it gets is the output of the schema. One event name has one handler: a second one stops the start. For two versions of an event, give both contracts to the same handler. `currentExecutionContext()` of ddd-kit has the correlation id and the tenant of the event.
+
+### What is guaranteed
+
+- **Delivery is at least once.** The inbox drops a repeated event, but the claim and its completion are outside the transaction of the handler. If the process dies between the commit of the handler and the completion, the handler runs again once the claim expires. Do the work in a command, so `UNIT_OF_WORK_MIDDLEWARE` makes it atomic, and make it safe to repeat.
+- **Order is not guaranteed.**
+- **A handler that keeps failing makes a [dead letter](#dead-letters)**, after `consumer.retry`. So does a payload that does not match its contract, or a version without one. To replay it, call `deliver` of `MESSAGE_CONSUMER` and then `remove`:
+
+```ts
+await consumer.deliver(entry.event);
+await deadLetters.remove(entry.id);
+```
+
+- **When the event cannot be processed or dead lettered**, such as with the database down, BullMQ delivers it again every 5 seconds.
+- **Some jobs stay among the failed ones of BullMQ:** one whose envelope is broken, and one whose worker dies with it more than once (`maxStalledCount`). The kit does not delete them.
+
+### When Redis is down
+
+The application starts, and each queue and worker logs `Redis error` once per outage. The entries stay pending in the outbox and are sent when Redis is back. `app.close()` waits for the running handlers, not for Redis. A Redis that keeps the connection open and does not answer can still delay the close.
+
+Set `maxmemory-policy` of Redis to `noeviction`: with another one Redis may delete jobs.
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `connection` | Required | The `RedisOptions` of BullMQ, such as `host`, `port`, `password`, `tls` or `url`. A client instance is rejected, so there is no Redis Cluster |
+| `relay.queues` | No relay | One queue for each subscriber |
+| `relay.intervalMs` | `1000` | The wait between two passes of the relay |
+| `consumer.queue` | No consumer | The queue of this application |
+| `consumer.concurrency` | `1` | Events handled at the same time |
+| `consumer.retry` | 3 attempts, 100 ms to 10 s | The `IRetryPolicyOptions` of ddd-kit, before an event becomes a dead letter |
 
 ## `/mcp`
 
@@ -592,6 +666,7 @@ this.metrics.observe('payment.duration', 120); // payment_duration
 - Node.js `^20.19.0 || ^22.13.0 || >=24`
 - An ESM project
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
+- For `/messaging`: `bullmq` 6.9.0 or later within 6.x, `ioredis` 6.2.0 or later within 6.x, and Redis 6.2 or later with `maxmemory-policy noeviction`
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
 - For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
 

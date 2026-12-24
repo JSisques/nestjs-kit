@@ -5,7 +5,7 @@ sources:
   - package.json
   - src/*/index.ts
   - src/cqrs/imports.spec.ts
-verified: ece3709
+verified: ede4b8b
 status: current
 ---
 
@@ -26,8 +26,10 @@ flowchart LR
         mikro["MikroORM 7<br/>(optional)"]
         mcpsdk["MCP SDK<br/>(optional)"]
         otel["OpenTelemetry<br/>(optional)"]
+        bull["BullMQ and ioredis<br/>(optional)"]
     end
     db[("PostgreSQL")]
+    redis[("Redis")]
     npm["npm registry"]
     client -->|"Sends HTTP requests to"| app
     ai(["MCP client"]) -->|"Calls the tools of"| app
@@ -41,6 +43,8 @@ flowchart LR
     kit -->|"Stores data with"| mikro
     kit -->|"Answers MCP messages with"| mcpsdk
     kit -->|"Records metrics with"| otel
+    kit -->|"Sends and takes events with"| bull
+    bull -->|"Reads and writes"| redis
     mikro -->|"Reads and writes"| db
     npm -->|"Delivers the package to"| app
 ```
@@ -54,6 +58,8 @@ flowchart LR
 | `@mikro-orm/core`, `@mikro-orm/postgresql` | Run the persistence of `/mikro-orm`; the application configures them, with `@mikro-orm/nestjs` | Optional peers |
 | `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
 | `@opentelemetry/api`, `@opentelemetry/sdk-metrics`, `@opentelemetry/exporter-prometheus` | Record and serialize the metrics of `/metrics` | Optional peers |
+| `bullmq`, `ioredis` | Run the queues of `/messaging` | Optional peers |
+| Redis | Holds one queue for each subscriber | Through the connection options of `/messaging` |
 | Prometheus | Reads `/metrics` with its bearer token | HTTP |
 | Other metric destinations | Receive the metrics, such as an OpenTelemetry collector | The `readers` that the application passes to `/metrics` |
 | PostgreSQL | Stores the data, the outbox, the inbox and the dead letters | Through the MikroORM of the application |
@@ -75,6 +81,7 @@ flowchart TB
     mikroorm["/mikro-orm"]
     mcp["/mcp"]
     metrics["/metrics"]
+    messaging["/messaging"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
     shared["src/shared<br/>(internal)"]
     logging --> token
@@ -90,8 +97,11 @@ flowchart TB
     http --> shared
     health --> shared
     mcp --> shared
+    messaging --> token
+    messaging -->|"Port tokens"| mikroorm
+    messaging --> shared
 ```
 
-The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens.
+The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` imports only the tokens of `/mikro-orm`, not its code.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp` and `/metrics` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, and that only `/metrics` loads OpenTelemetry. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/metrics` and `/messaging` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, that only `/metrics` loads OpenTelemetry, and that only `/messaging` loads BullMQ and ioredis. The root entry point, `src/index.ts`, exports nothing.

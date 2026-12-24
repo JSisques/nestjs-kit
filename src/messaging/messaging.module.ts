@@ -1,0 +1,261 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import type {
+  IDeadLetterQueue,
+  IEventContract,
+  IInbox,
+  ILogger,
+  IMessageConsumer,
+  IMessagePublisher,
+  IntegrationEvent,
+  IOutbox,
+} from '@jsisques/ddd-kit/application';
+import { EventNameRegistry } from '@jsisques/ddd-kit/application';
+import {
+  ConsoleLogger,
+  InMemoryMessageConsumer,
+  JsonMessageSerializer,
+  MessageConsumerPipeline,
+  OutboxRelay,
+  RetryPolicy,
+} from '@jsisques/ddd-kit/infrastructure';
+import {
+  Inject,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
+import { Queue, UnrecoverableError, Worker, type IRedisClient as RedisClient, type Job } from 'bullmq';
+
+import { LOGGER } from '../logging/logger.token.js';
+import { DEAD_LETTER_QUEUE, INBOX, OUTBOX } from '../mikro-orm/tokens.js';
+import { assertSingleton } from '../shared/assert-singleton.js';
+import { findProvider } from '../shared/find-provider.js';
+import { INTEGRATION_EVENTS_HANDLED, type IIntegrationEventHandler } from './integration-event-handler.decorator.js';
+import { OPTIONS, type IMessagingOptions } from './options.js';
+import { toEvent } from './to-event.js';
+import { MESSAGE_CONSUMER } from './tokens.js';
+import { watch } from './watch.js';
+
+const RETRY = { maxAttempts: 3, baseDelayMs: 100, maxDelayMs: 10_000 };
+
+// A job is delivered again for as long as `deliver` rejects: a billion attempts, 5 s apart. Failed ones are kept.
+const JOB = { attempts: 1_000_000_000, backoff: { type: 'fixed', delay: 5_000 }, removeOnComplete: true };
+
+/**
+ * Resolves once the client is not connected. BullMQ and ioredis keep what they are doing until Redis
+ * is back, for which a shutdown must not wait.
+ */
+const lost = (client: RedisClient): Promise<void> =>
+  new Promise((resolve) => {
+    if (client.status === 'ready') client.once('close', () => resolve());
+    else resolve();
+  });
+
+const toLogger = (moduleRef: ModuleRef): ILogger => findProvider<ILogger>(moduleRef, LOGGER) ?? new ConsoleLogger();
+
+interface IOpenQueue {
+  readonly queue: Queue;
+  readonly client: () => RedisClient | undefined;
+}
+
+interface IOpenWorker {
+  readonly worker: Worker;
+  readonly client: () => RedisClient | undefined;
+  readonly blockingClient: () => RedisClient | undefined;
+}
+
+/**
+ * Sends the outbox to the queues of the subscribers and handles the events of one queue, over BullMQ,
+ * while the application runs. Import `forRoot` once, in the root module, and call
+ * `app.enableShutdownHooks()`.
+ */
+@Module({})
+export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
+  private readonly names = new Set<string>();
+  private readonly queues: IOpenQueue[] = [];
+  private readonly jobs = new Set<Promise<void>>();
+  private readonly stop = new AbortController();
+  private worker: IOpenWorker | undefined;
+  private relaying: Promise<void> | undefined;
+
+  constructor(
+    @Inject(OPTIONS) private readonly options: IMessagingOptions,
+    @Inject(DiscoveryService) private readonly discovery: DiscoveryService,
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    @Inject(MESSAGE_CONSUMER) private readonly consumer: IMessageConsumer,
+    @Inject(OUTBOX) private readonly outbox: IOutbox,
+    @Inject(DEAD_LETTER_QUEUE) private readonly deadLetters: IDeadLetterQueue,
+  ) {}
+
+  static forRoot(options: IMessagingOptions): DynamicModule {
+    const { connection, relay, consumer } = options;
+    // A client of the application could not be closed here when Redis is down.
+    if ('duplicate' in connection) {
+      throw new TypeError('MessagingModule: connection must be the options of a Redis connection, not a client');
+    }
+    if (relay && relay.queues.length === 0) {
+      throw new TypeError('MessagingModule: relay.queues must name at least one queue');
+    }
+    if (relay?.intervalMs !== undefined && !(Number.isFinite(relay.intervalMs) && relay.intervalMs > 0)) {
+      throw new TypeError('MessagingModule: relay.intervalMs must be a finite number > 0');
+    }
+    const retry = new RetryPolicy(consumer?.retry ?? RETRY);
+
+    return {
+      module: MessagingModule,
+      global: true,
+      imports: [DiscoveryModule],
+      providers: [
+        { provide: OPTIONS, useValue: options },
+        {
+          provide: MESSAGE_CONSUMER,
+          useFactory: (inbox: IInbox, deadLetters: IDeadLetterQueue, moduleRef: ModuleRef) =>
+            new MessageConsumerPipeline(new InMemoryMessageConsumer(), inbox, retry, deadLetters, {
+              onReleaseError: (error, eventId) =>
+                toLogger(moduleRef).log('warn', 'Inbox claim could not be released', { eventId, error }),
+            }),
+          inject: [INBOX, DEAD_LETTER_QUEUE, ModuleRef],
+        },
+      ],
+      exports: [MESSAGE_CONSUMER],
+    };
+  }
+
+  onModuleInit(): void {
+    const registry = new EventNameRegistry();
+    const serializer = new JsonMessageSerializer(registry);
+    const registered = new Set<object>();
+
+    for (const wrapper of this.discovery.getProviders()) {
+      const instance = wrapper.instance as IIntegrationEventHandler | null | undefined;
+      if (typeof instance !== 'object' || instance === null || registered.has(instance)) continue;
+      const type: unknown = instance.constructor;
+      if (typeof type !== 'function') continue;
+      const contracts = Reflect.getMetadata(INTEGRATION_EVENTS_HANDLED, type) as IEventContract[] | undefined;
+      if (!contracts) continue;
+
+      assertSingleton(wrapper, type.name, 'an integration event handler', 'Handlers must be singletons.');
+      registered.add(instance);
+      for (const contract of contracts) registry.register(contract);
+      const handle = (event: IntegrationEvent) =>
+        instance.handle(serializer.deserialize(event.name, serializer.serialize(event)));
+      for (const name of new Set(contracts.map((contract) => contract.name))) {
+        this.consumer.register(name, handle);
+        this.names.add(name);
+      }
+    }
+  }
+
+  onApplicationBootstrap(): void {
+    if (this.options.consumer) this.consume(this.options.consumer);
+    if (this.options.relay) this.relaying = this.relay(this.options.relay);
+  }
+
+  // Not later: the database closes on application shutdown, and both sides still use it here.
+  async onModuleDestroy(): Promise<void> {
+    this.stop.abort();
+    // A queue that never connected holds its publication for ever. Closing it rejects it.
+    await Promise.all(this.queues.filter(({ client }) => !client()).map(({ queue }) => queue.close()));
+    const connected = this.queues.flatMap(({ client }) => client() ?? []);
+    await Promise.all([Promise.race([this.relaying, ...connected.map(lost)]), this.closeWorker()]);
+    await Promise.all(this.queues.map((open) => this.closeQueue(open)));
+  }
+
+  private consume({ queue, concurrency = 1 }: NonNullable<IMessagingOptions['consumer']>): void {
+    const worker = new Worker(
+      queue,
+      (job) => {
+        const running = this.process(job);
+        this.jobs.add(running);
+        return running.finally(() => this.jobs.delete(running));
+      },
+      { connection: this.options.connection, concurrency },
+    );
+    const backend = worker.getBackend();
+    let blocking: RedisClient | undefined;
+    void (backend.blockingClient as Promise<RedisClient> | undefined)?.then(
+      (client) => (blocking = client),
+      () => {},
+    );
+    this.worker = { worker, client: watch(worker, backend.client, toLogger(this.moduleRef)), blockingClient: () => blocking };
+  }
+
+  private async process(job: Job): Promise<void> {
+    const event = toEvent(job.data);
+    if (!event) {
+      toLogger(this.moduleRef).log('error', 'Broken integration event', { queue: job.queueName, jobId: job.id });
+      throw new UnrecoverableError('Broken integration event');
+    }
+    // Before the pipeline, so the inbox does not keep the events of others.
+    if (!this.names.has(event.name)) return;
+    try {
+      await this.consumer.deliver(event);
+    } catch (error) {
+      toLogger(this.moduleRef).log('warn', 'Integration event will be delivered again', {
+        eventId: event.eventId,
+        name: event.name,
+        error,
+      });
+      throw error;
+    }
+  }
+
+  private async relay({ queues, intervalMs = 1000 }: NonNullable<IMessagingOptions['relay']>): Promise<void> {
+    const logger = toLogger(this.moduleRef);
+    for (const name of queues) {
+      const queue = new Queue(name, { connection: this.options.connection, defaultJobOptions: JOB });
+      this.queues.push({ queue, client: watch(queue, queue.getBackend().client, logger) });
+    }
+
+    const { signal } = this.stop;
+    const publisher: IMessagePublisher = {
+      publish: async (event) => {
+        // Ends a long backlog: `relay()` goes on until nothing is pending.
+        if (signal.aborted) throw new Error('MessagingModule is closing');
+        await Promise.all(this.queues.map(({ queue }) => queue.add(event.name, event)));
+      },
+    };
+    const retry = new RetryPolicy({ ...RETRY, shouldRetry: () => !signal.aborted });
+    const relay = new OutboxRelay(this.outbox, publisher, this.deadLetters, retry);
+
+    while (!signal.aborted) {
+      try {
+        await relay.relay();
+      } catch (error) {
+        if (!signal.aborted) logger.log('warn', 'Outbox relay failed', { error });
+      }
+      // Rejects when the shutdown aborts it.
+      await sleep(intervalMs, undefined, { signal }).catch(() => {});
+    }
+  }
+
+  /** Waits for the running jobs. BullMQ also waits for Redis, which is not done when it is down. */
+  private async closeWorker(): Promise<void> {
+    if (!this.worker) return;
+    const { worker, client, blockingClient } = this.worker;
+    const connected = client();
+    if (!connected) {
+      await Promise.allSettled(this.jobs);
+      await worker.close(true);
+      return;
+    }
+
+    await Promise.race([worker.close(), lost(connected).then(() => Promise.allSettled(this.jobs))]);
+    // Stops the attempts to reconnect.
+    if (connected.status !== 'ready') {
+      connected.disconnect();
+      blockingClient()?.disconnect();
+    }
+  }
+
+  private async closeQueue({ queue, client }: IOpenQueue): Promise<void> {
+    const connected = client();
+    // Without a connection, `close` would wait for one.
+    if (connected && connected.status !== 'ready') connected.disconnect();
+    else await queue.close();
+  }
+}
