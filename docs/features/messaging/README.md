@@ -10,7 +10,7 @@ status: current
 
 # Messaging
 
-`MessagingModule` runs the `OutboxRelay` and the `MessageConsumerPipeline` of ddd-kit while the application runs, over BullMQ ([ADR-0019](../../decisions/0019-messaging-uses-bullmq.md)). For usage and options, see [`/messaging` in the README](../../../README.md#messaging).
+`MessagingModule` runs the `OutboxRelay` and the `MessageConsumerPipeline` of ddd-kit while the application runs, over BullMQ ([ADR-0020](../../decisions/0020-messaging-uses-bullmq.md)). For usage and options, see [`/messaging` in the README](../../../README.md#messaging).
 
 ## Components (C4 level 3)
 

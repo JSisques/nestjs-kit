@@ -1,5 +1,5 @@
 ---
-title: "ADR-0019: Messaging uses BullMQ"
+title: "ADR-0020: Messaging uses BullMQ"
 owner: JSisques
 sources:
   - src/messaging/**
@@ -7,7 +7,7 @@ verified: ede4b8b
 status: current
 ---
 
-# ADR-0019: Messaging uses BullMQ
+# ADR-0020: Messaging uses BullMQ
 
 - **Status:** Accepted
 - **Date:** 2026-12-24

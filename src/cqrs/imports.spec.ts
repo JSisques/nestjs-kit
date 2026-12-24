@@ -50,7 +50,7 @@ it('should not load pino from /health', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
-it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mcp/index.ts', 'metrics/index.ts', 'messaging/index.ts'])(
+it.each(['index.ts', 'auth/index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mcp/index.ts', 'metrics/index.ts', 'messaging/index.ts'])(
   'should not load MikroORM from %s',
   (entry) => {
     const packages = packagesImportedBy([new URL(entry, src)]);
@@ -66,7 +66,7 @@ it('should load neither pino nor @mikro-orm/nestjs from /mikro-orm', () => {
   expect(packages.filter((name) => name.startsWith('pino') || name === '@mikro-orm/nestjs')).toStrictEqual([]);
 });
 
-it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'metrics/index.ts', 'messaging/index.ts'])(
+it.each(['index.ts', 'auth/index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'metrics/index.ts', 'messaging/index.ts'])(
   'should not load the MCP SDK from %s',
   (entry) => {
     const packages = packagesImportedBy([new URL(entry, src)]);
@@ -82,7 +82,7 @@ it('should not load pino from /mcp', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
-it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'mcp/index.ts', 'messaging/index.ts'])(
+it.each(['index.ts', 'auth/index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'mcp/index.ts', 'messaging/index.ts'])(
   'should not load OpenTelemetry from %s',
   (entry) => {
     const packages = packagesImportedBy([new URL(entry, src)]);
@@ -105,7 +105,7 @@ it('should not load pino from /messaging', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
-it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'mcp/index.ts', 'metrics/index.ts', 'graphql/index.ts'])(
+it.each(['index.ts', 'auth/index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'mcp/index.ts', 'metrics/index.ts', 'graphql/index.ts'])(
   'should load neither BullMQ nor ioredis from %s',
   (entry) => {
     const packages = packagesImportedBy([new URL(entry, src)]);
@@ -116,6 +116,7 @@ it.each(['index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'h
 
 it.each([
   'index.ts',
+  'auth/index.ts',
   'context/index.ts',
   'logging/index.ts',
   'cqrs/index.ts',
@@ -136,4 +137,11 @@ it('should not load pino, MikroORM, OpenTelemetry nor the MCP SDK from /graphql'
 
   expect(packages).toContain('@jsisques/ddd-kit/graphql');
   expect(packages.filter((name) => /^(pino|@mikro-orm|@opentelemetry|@modelcontextprotocol)/.test(name))).toStrictEqual([]);
+});
+
+it('should not load pino from /auth', () => {
+  const packages = packagesImportedBy([new URL('auth/index.ts', src)]);
+
+  expect(packages).toContain('@jsisques/ddd-kit/transport');
+  expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });

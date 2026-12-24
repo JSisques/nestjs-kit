@@ -23,7 +23,8 @@
     "mcp",
     "metrics",
     "graphql",
-    "bullmq"
+    "bullmq",
+    "authentication"
   ],
   "packageManager": "pnpm@12.30.1",
   "engines": {
@@ -77,6 +78,10 @@
     "./messaging": {
       "types": "./dist/messaging/index.d.ts",
       "default": "./dist/messaging/index.js"
+    },
+    "./auth": {
+      "types": "./dist/auth/index.d.ts",
+      "default": "./dist/auth/index.js"
     },
     "./package.json": "./package.json"
   },

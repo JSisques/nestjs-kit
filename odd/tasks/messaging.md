@@ -31,7 +31,7 @@ Quoted from issue #9 and the owner's answers:
 ## Tasks
 
 - [x] T1 (S5) `MikroOrmDeadLetterQueue`, its entity, token, tests and docs. Inline.
-- [x] T2 (S1-S4, S5 tokens) `/messaging`, tests, README, ADR-0019, architecture docs. Inline. Risk: item 4 (shutdown while messages run).
+- [x] T2 (S1-S4, S5 tokens) `/messaging`, tests, README, ADR-0020, architecture docs. Inline. Risk: item 4 (shutdown while messages run).
 - [x] T3 (S6) ddd-kit 0.5. `main` already had the range and `prune` (#46, #47), so this branch only proves S6 with the new modules.
 
 ## Log
@@ -41,4 +41,4 @@ Quoted from issue #9 and the owner's answers:
 - L3 (user, verbatim): "Puedes subir la version de ddd-kit a la 0.5 y cuando cres la pr tambien cierra la 44". It reopens nothing in T1 or T2. `prune` is what #29 asks for.
 - L4 (T1, T2 evidence): by a delegated writer. T1 was test-first; T2 was not: its tests came after the module, and found that Redis rounds a too large `attempts` and that the shutdown hung after a lost connection. Changes of the design: `connection` takes options and not a client, because the module could not close a client when Redis is down.
 - L5 (parent review): an invalid queue name of the relay was an unhandled rejection. RED: the application started. GREEN: it stops the start.
-- L6 (T3): while this branch was open, `main` moved to ddd-kit 0.5. The own upgrade was dropped and `main` merged. The ADR is 0019, because 0015 was taken.
+- L6 (T3): while this branch was open, `main` moved to ddd-kit 0.5. The own upgrade was dropped and `main` merged. The ADR is 0020, because the numbers before it were taken.
