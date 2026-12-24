@@ -584,10 +584,11 @@ TypeOrmModule.forRoot({
 });
 ```
 
-Then create their tables with a migration of your application:
+Then create their tables with a migration of your application. The CLI needs a file that exports a `DataSource` with those same entities and with `migrations: ['dist/migrations/*.js']`: without that option, `migration:run` ends well and creates nothing. Build before each command, because it reads the compiled files:
 
 ```sh
 npx typeorm migration:generate src/migrations/messaging -d dist/data-source.js
+npm run build
 npx typeorm migration:run -d dist/data-source.js
 ```
 
@@ -601,7 +602,7 @@ TypeOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
 
 What differs from `/mikro-orm`:
 
-- They join only a `run` of the unit of work, not your own `dataSource.transaction`. Like `manager`, they throw `UnitOfWorkNotActiveException` in code that outlived its run.
+- They join only a `run` of the unit of work, not your own `dataSource.transaction`. Like `manager`, they throw `UnitOfWorkNotActiveException` in code that outlived its run: start workers, timers and relays when the application starts, not inside a command.
 - The tables are in the `schema` of the entity or of the `DataSource`, or else in the `search_path` of the connection.
 - The entities name their columns. A naming strategy that renames a column even when it has a name, unlike the usual ones, creates tables that the kit cannot use.
 

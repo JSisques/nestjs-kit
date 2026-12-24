@@ -52,3 +52,4 @@ Docs in each task: README, ROADMAP, ADR index, feature page, errors.
 - L13 (user, verbatim): "Nada saltate la revision entonces", to the native review of T2, whose reviewer timed out twice without a result.
 - L14 (user, verbatim): "Fusiona cuando el ci este en verde y limpia", to PR #56.
 - L15 (T3 evidence): `pnpm check`, 923 tests pass, and `src/typeorm` on TypeORM 1.0.0. The SQL of the outbox, the inbox and the dead letter queue moved to `src/shared`, over `ISqlSession`; the specs of `/mikro-orm` and `/messaging` pass unedited. `tables.spec.ts` proves that both ORMs create the same tables.
+- L16 (T3 review and verification): the native review approved it. The verifier found no fault in the code: the same SQL for `/mikro-orm` in 84 comparisons, 900 deliveries of 60 messages with random failures stored once each, 600 entries sent once by six relays. The commands of the migrations in the README ended well without creating the tables: fixed.

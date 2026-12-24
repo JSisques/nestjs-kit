@@ -294,6 +294,23 @@ describe('TypeOrmInbox', () => {
   });
 });
 
+it('should reject the operations of code that outlived its run, and store nothing', async () => {
+  const { inbox, outbox, unitOfWork } = await start();
+  let end = (): void => {};
+  const ended = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  let late: Promise<unknown>[] = [];
+
+  await unitOfWork.run(() => {
+    late = [ended.then(() => inbox.claim('m-1')), ended.then(() => outbox.claimPending(claim))];
+  });
+  end();
+
+  for (const operation of late) await expect(operation).rejects.toThrow(UnitOfWorkNotActiveException);
+  expect(await inbox.claim('m-1')).toMatchObject({ status: 'claimed' });
+});
+
 describe('in a schema of its own', () => {
   const inSchema = (entity: EntitySchema, schema: string) => new EntitySchema({ ...entity.options, schema });
 
