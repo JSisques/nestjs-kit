@@ -9,6 +9,7 @@ sources:
   - src/mikro-orm/**
   - src/mcp/**
   - src/metrics/**
+  - src/auth/**
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
@@ -18,13 +19,13 @@ status: current
 
 # Threat model
 
-The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own, and nothing authorizes: `/auth` is on the [roadmap](../../ROADMAP.md), and until then the application does the rest.
+The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own. The other routes are open unless the application imports `/auth`, which authenticates and authorizes with what the application provides.
 
 ```mermaid
 flowchart LR
     client(["Client"])
     subgraph app["Application with the kit"]
-        modules["/context, /http, /health, /mcp, /metrics"]
+        modules["/context, /http, /health, /mcp, /metrics, /auth"]
         logging["/logging"]
         persistence["/mikro-orm"]
     end
@@ -96,7 +97,7 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Tampering | A text that the model reads makes it call a tool | None: the server cannot tell | Offer only tools that the user may run, and check permissions in the handlers |
 | Information disclosure | The error of a tool reveals a host | From 500 on the message is generic (`toMcpErrorResult`), and the cause goes to the log | Below 500 the message is sent as it is |
 | Denial of service | Many calls, or one batch with up to the limit of the SDK | The body limit of NestJS | No rate limit: add a guard |
-| Elevation of privilege | A user calls a tool that they may not run | None: every tool is listed and callable by any authenticated user | Check permissions in the handlers |
+| Elevation of privilege | A user calls a tool that they may not run | None: every tool is listed and callable by any authenticated user, and `@RequirePermissions` does not work on tools | Check permissions in the handlers |
 
 ## 6. Prometheus → application
 
@@ -110,6 +111,19 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Denial of service | A tag with an id creates one series per value | OpenTelemetry limits each metric to 2000 combinations of tags and groups the rest | Use tags with few values |
 | Information disclosure | The metrics leave to the destination of a reader | Only the `readers` that the application passes; none by default | The kit does not protect that connection: use TLS and the credentials of the destination in the exporter |
 | Denial of service | Repeated scrapes | Without the token nothing is serialized | No rate limit, and global guards do not apply |
+
+## 7. Client → routes behind `/auth`
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A request without a valid credential | 401 before the route runs, on every route that is not `@Public()` | The kit does not read credentials: check signature, audience, issuer and expiry in each `IAuthenticator` |
+| Spoofing | The token of the MCP is used on the web, or the session on `/mcp` | Each credential goes only to its own `IAuthenticator`, and `/mcp` never reads cookies | Make each one reject the tokens of the others |
+| Spoofing | Another site sends a request with the cookie of the user (CSRF) | None | Set `SameSite`, `HttpOnly` and `Secure` on the cookie, and change nothing in a `GET` |
+| Information disclosure | The answer tells why a credential or a permission failed | The messages of the 401 and the 403 are always the same | None |
+| Denial of service | Many requests with invalid credentials reach the `IAuthenticator` | None | No rate limit: add one before the application |
+| Elevation of privilege | A route is forgotten | It needs a credential by default | It needs no permission: declare them with `@RequirePermissions` |
+| Elevation of privilege | `@RequirePermissions` without an `IAuthorizer`, or on a `@Public()` route | 500 and 401: the route stays closed | None |
+| Elevation of privilege | A user reads the order of another user | None: permissions do not know about resources | Check the owner in the handler |
 
 ## Open questions
 

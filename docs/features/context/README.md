@@ -35,7 +35,8 @@ flowchart LR
 |---|---|---|
 | `ContextModule` | Subscribes to `HttpAdapterHost.init$` and adds the middleware to the adapter | `src/context/context.module.ts:ContextModule` |
 | `openExecutionContext` | Builds the context, writes the `x-correlation-id` response header and continues inside the context | `src/context/context.module.ts:openExecutionContext` |
-| `setPrincipal` | Replaces the user and tenant in the context of the current request | `src/context/request-message.ts:setPrincipal` |
+| `setPrincipal` | Replaces the user and tenant in the context of the current request, and keeps the name of the credential | `src/context/request-message.ts:setPrincipal` |
+| `currentPrincipal` | Returns them with the credential. `/auth` exports it | `src/context/request-message.ts:currentPrincipal` |
 
 ## Design notes
 

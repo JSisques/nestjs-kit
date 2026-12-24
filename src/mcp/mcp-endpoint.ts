@@ -11,7 +11,9 @@ import {
 import { ForbiddenException, Inject, UnauthorizedException, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 
-import { bearerToken } from '../shared/bearer-token.js';
+import { runWithPrincipal } from '../context/request-message.js';
+import { authenticate } from '../shared/authenticate.js';
+import { bearerChallenge, bearerToken } from '../shared/bearer-token.js';
 import { findProvider } from '../shared/find-provider.js';
 import { OPTIONS, type IMcpOptions } from './options.js';
 import { AUTHENTICATOR } from './tokens.js';
@@ -43,22 +45,20 @@ export class McpEndpoint implements OnModuleInit {
     const principal = await this.authenticate(headers.authorization, challenge);
     const { correlationId, causationId, userId, tenantId } = currentExecutionContext() ?? executionContextFromHeaders(headers);
     const context: IExecutionContext = { correlationId, causationId, userId, tenantId, ...(principal && toAuthContext(principal)) };
-    return runWithMessage({ context, messageId: null }, () => this.tools.handle(headers, body));
+    const run = () => runWithMessage({ context, messageId: null }, () => this.tools.handle(headers, body));
+    // Without a principal of its own, an anonymous request keeps the one that a global guard set.
+    if (!principal) return run();
+    return runWithPrincipal({ principal: { userId: principal.userId, tenantId: principal.tenantId, credential: 'mcp' } }, run);
   }
 
   private async authenticate(authorization: string | undefined, challenge: (value: string) => void): Promise<IPrincipal | undefined> {
     if (this.options.allowAnonymous && (authorization === undefined || !this.authenticator)) return undefined;
 
-    const token = bearerToken(authorization);
     try {
-      if (!this.authenticator || token === undefined) throw new UnauthenticatedException();
-      const principal = (await this.authenticator.authenticate(token)) as Partial<IPrincipal> | null | undefined;
-      // Breaks the contract, but it must not run as anonymous.
-      if (!principal?.userId) throw new UnauthenticatedException();
-      return principal as IPrincipal;
+      return await authenticate(this.authenticator, bearerToken(authorization));
     } catch (error) {
       if (!(error instanceof UnauthenticatedException)) throw error;
-      challenge(authorization === undefined ? 'Bearer' : 'Bearer error="invalid_token"');
+      challenge(bearerChallenge(authorization));
       // Of NestJS, which answers 401 without HttpErrorsModule too.
       throw new UnauthorizedException(error.message, { cause: error });
     }

@@ -19,6 +19,7 @@
 | [health](features/health/README.md) | Serves liveness and readiness | [Readiness, shutdown](features/health/flows.md) |
 | [mikro-orm](features/mikro-orm/README.md) | Unit of work, repositories, outbox, inbox and event store on PostgreSQL | [Save, relay, inbox, append](features/mikro-orm/flows.md) |
 | [mcp](features/mcp/README.md) | Serves commands and queries as MCP tools | [Tool call](features/mcp/flows.md) |
+| [auth](features/auth/README.md) | Asks each route for a credential and its permissions | [Request](features/auth/README.md#flow-of-a-request) |
 | [metrics](features/metrics/README.md) | Records `IMetrics` and serves it to Prometheus | [Scrape](features/metrics/README.md#flow-of-a-scrape) |
 
 ## Decisions
