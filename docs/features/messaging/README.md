@@ -22,7 +22,7 @@ flowchart LR
         module["MessagingModule"]
         relay["OutboxRelay and publisher"]
         worker["Worker of BullMQ"]
-        pipeline["MessageConsumerPipeline<br/>(MESSAGE_CONSUMER)"]
+        pipeline["IntegrationEventConsumer<br/>(MESSAGE_CONSUMER)"]
     end
     redis[("Redis")]
     module -->|"Runs"| relay
@@ -37,6 +37,7 @@ flowchart LR
 
 | Component | Responsibility | Code |
 |---|---|---|
+| `IntegrationEventConsumer` | The pipeline of ddd-kit, which also rejects an event without a handler, so a replay in the wrong application does not lose it | `src/messaging/integration-event-consumer.ts` |
 | `MessagingModule` | Global module; checks the options, registers the handlers, runs the relay and the worker and closes them | `src/messaging/messaging.module.ts` |
 | `@IntegrationEventHandler` | Marks a handler with its contracts | `src/messaging/integration-event-handler.decorator.ts` |
 | `toEvent` | Rebuilds the event of a job, or rejects a broken envelope | `src/messaging/to-event.ts` |
@@ -50,7 +51,7 @@ sequenceDiagram
     participant R as Relay
     participant Q as Redis
     participant W as Worker
-    participant P as MessageConsumerPipeline
+    participant P as IntegrationEventConsumer
     participant H as Handler
     R->>Q: Add the event to every subscriber queue
     R->>R: Mark the entry sent

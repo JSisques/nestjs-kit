@@ -5,7 +5,6 @@ import type {
   IEventContract,
   IInbox,
   ILogger,
-  IMessageConsumer,
   IMessagePublisher,
   IntegrationEvent,
   IOutbox,
@@ -15,7 +14,6 @@ import {
   ConsoleLogger,
   InMemoryMessageConsumer,
   JsonMessageSerializer,
-  MessageConsumerPipeline,
   OutboxRelay,
   RetryPolicy,
 } from '@jsisques/ddd-kit/infrastructure';
@@ -34,6 +32,7 @@ import { LOGGER } from '../logging/logger.token.js';
 import { DEAD_LETTER_QUEUE, INBOX, OUTBOX } from '../mikro-orm/tokens.js';
 import { assertSingleton } from '../shared/assert-singleton.js';
 import { findProvider } from '../shared/find-provider.js';
+import { IntegrationEventConsumer } from './integration-event-consumer.js';
 import { INTEGRATION_EVENTS_HANDLED, type IIntegrationEventHandler } from './integration-event-handler.decorator.js';
 import { OPTIONS, type IMessagingOptions } from './options.js';
 import { toEvent } from './to-event.js';
@@ -75,7 +74,6 @@ interface IOpenWorker {
  */
 @Module({})
 export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
-  private readonly names = new Set<string>();
   private readonly queues: IOpenQueue[] = [];
   private readonly jobs = new Set<Promise<void>>();
   private readonly stop = new AbortController();
@@ -86,7 +84,7 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
     @Inject(OPTIONS) private readonly options: IMessagingOptions,
     @Inject(DiscoveryService) private readonly discovery: DiscoveryService,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
-    @Inject(MESSAGE_CONSUMER) private readonly consumer: IMessageConsumer,
+    @Inject(MESSAGE_CONSUMER) private readonly consumer: IntegrationEventConsumer,
     @Inject(OUTBOX) private readonly outbox: IOutbox,
     @Inject(DEAD_LETTER_QUEUE) private readonly deadLetters: IDeadLetterQueue,
   ) {}
@@ -114,7 +112,7 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
         {
           provide: MESSAGE_CONSUMER,
           useFactory: (inbox: IInbox, deadLetters: IDeadLetterQueue, moduleRef: ModuleRef) =>
-            new MessageConsumerPipeline(new InMemoryMessageConsumer(), inbox, retry, deadLetters, {
+            new IntegrationEventConsumer(new InMemoryMessageConsumer(), inbox, retry, deadLetters, {
               onReleaseError: (error, eventId) =>
                 toLogger(moduleRef).log('warn', 'Inbox claim could not be released', { eventId, error }),
             }),
@@ -143,22 +141,19 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       for (const contract of contracts) registry.register(contract);
       const handle = (event: IntegrationEvent) =>
         instance.handle(serializer.deserialize(event.name, serializer.serialize(event)));
-      for (const name of new Set(contracts.map((contract) => contract.name))) {
-        this.consumer.register(name, handle);
-        this.names.add(name);
-      }
+      for (const name of new Set(contracts.map((contract) => contract.name))) this.consumer.register(name, handle);
     }
   }
 
   onApplicationBootstrap(): void {
-    if (this.options.consumer) this.consume(this.options.consumer);
-    if (!this.options.relay) return;
-    // Not in `relay`, where an invalid name would be an unhandled rejection instead of stopping the start.
-    for (const name of this.options.relay.queues) {
+    const { relay, consumer } = this.options;
+    // First of all, so an invalid name stops the start before anything runs.
+    for (const name of relay?.queues ?? []) {
       const queue = new Queue(name, { connection: this.options.connection, defaultJobOptions: JOB });
       this.queues.push({ queue, client: watch(queue, queue.getBackend().client, toLogger(this.moduleRef)) });
     }
-    this.relaying = this.relay(this.options.relay.intervalMs);
+    if (consumer) this.consume(consumer);
+    if (relay) this.relaying = this.relay(relay.intervalMs);
   }
 
   // Not later: the database closes on application shutdown, and both sides still use it here.
@@ -169,6 +164,8 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
     const connected = this.queues.flatMap(({ client }) => client() ?? []);
     await Promise.all([Promise.race([this.relaying, ...connected.map(lost)]), this.closeWorker()]);
     await Promise.all(this.queues.map((open) => this.closeQueue(open)));
+    // Closing rejected what it was sending. It still frees its entries, before the database closes.
+    await this.relaying;
   }
 
   private consume({ queue, concurrency = 1 }: NonNullable<IMessagingOptions['consumer']>): void {
@@ -197,7 +194,7 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       throw new UnrecoverableError('Broken integration event');
     }
     // Before the pipeline, so the inbox does not keep the events of others.
-    if (!this.names.has(event.name)) return;
+    if (!this.consumer.handles(event.name)) return;
     try {
       await this.consumer.deliver(event);
     } catch (error) {
@@ -239,7 +236,9 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
     if (!this.worker) return;
     const { worker, client, blockingClient } = this.worker;
     const connected = client();
-    if (!connected) {
+    const blocking = blockingClient();
+    // It takes no jobs without both, and `close` would wait for the one that is missing.
+    if (!connected || !blocking) {
       await Promise.allSettled(this.jobs);
       await worker.close(true);
       return;
@@ -249,7 +248,7 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
     // Stops the attempts to reconnect.
     if (connected.status !== 'ready') {
       connected.disconnect();
-      blockingClient()?.disconnect();
+      blocking.disconnect();
     }
   }
 

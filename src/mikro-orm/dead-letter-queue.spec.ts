@@ -157,6 +157,22 @@ describe('MikroOrmDeadLetterQueue', () => {
     expect(await stored(queue, Object.assign(new Error('x'), { code: 1n }))).toMatchObject({ message: 'x', code: '1' });
   });
 
+  it.each([
+    ['a getter that throws', () => Object.defineProperty(new Error('x'), 'cause', { get: () => { throw new Error('boom'); } })],
+    ['a message that is a cycle', () => { const cycle: { self?: unknown } = {}; cycle.self = cycle; return Object.assign(new Error('x'), { message: cycle }); }],
+    ['a message that is a bigint', () => Object.assign(new Error('x'), { message: 1n })],
+    ['a toJSON that throws', () => Object.assign(new Error('x'), { name: { toJSON: () => { throw new Error('boom'); } } })],
+    ['an AggregateError without errors', () => Object.assign(new AggregateError([], 'x'), { errors: undefined })],
+    ['a revoked proxy', () => { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy; }],
+    ['endless causes', () => Array.from({ length: 20_000 }).reduce<Error>((cause) => new Error('x', { cause }), new Error('x'))],
+  ])('should record an error with %s', async (_name, make) => {
+    const { queue } = await start();
+
+    await queue.record({ event: event(1), lastError: make(), attempts: 1 });
+
+    expect(await queue.readAll()).toHaveLength(1);
+  });
+
   it('should store the entries in the configured schema', async () => {
     const tenant = await MikroORM.init(options({ schema: 'tenant' }));
     await tenant.schema.create();

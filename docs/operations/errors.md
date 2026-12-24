@@ -55,6 +55,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be an integration event handler: …` | A request-scoped or transient handler | `src/shared/assert-singleton.ts` |
 | `InMemoryMessageConsumer: a handler is already registered for event name "<name>"` | Two integration event handlers of one name | ddd-kit, `InMemoryMessageConsumer` |
 | `Nest can't resolve dependencies of … MESSAGE_CONSUMER` | No global module provides `OUTBOX`, `INBOX` or `DEAD_LETTER_QUEUE` | NestJS |
+| `Queue name cannot contain :` | A name in `relay.queues` or `consumer.queue` with a colon | BullMQ |
 | `UnknownElementException` of NestJS | A token in `commandMiddlewares`, `queryMiddlewares` or `eventMiddlewares` that no module provides | `src/cqrs/cqrs.module.ts:CqrsModule.get` |
 
 ## A request fails

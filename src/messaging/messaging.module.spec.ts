@@ -71,11 +71,13 @@ class Proxy {
   private readonly server: Server;
   private up = false;
   private frozen = false;
+  /** The connections that it accepts at once. */
+  limit = Number.POSITIVE_INFINITY;
 
   private constructor() {
     this.server = createServer((socket) => {
       socket.on('error', () => {});
-      if (!this.up) return void socket.destroy();
+      if (!this.up || this.sockets.size >= this.limit) return void socket.destroy();
       const redis = connect(container.getMappedPort(6379), container.getHost());
       redis.on('error', () => socket.destroy());
       socket.on('close', () => redis.destroy());
@@ -367,6 +369,15 @@ describe('MessagingModule', () => {
     expect(handled.events).toStrictEqual([]);
   });
 
+  it('should reject a replay that no handler takes, without claiming it', async () => {
+    const { consumer, inbox } = await start({});
+    const replayed = event(1);
+
+    await expect(consumer.deliver(replayed)).rejects.toThrow('MessagingModule: no handler takes the event "order.placed"');
+
+    expect(await inbox.claim(replayed.eventId)).toMatchObject({ status: 'claimed' });
+  });
+
   it('should skip an event that no handler takes, without claiming it', async () => {
     const name = queueName();
     const all = adapters();
@@ -529,6 +540,15 @@ describe('MessagingModule without Redis', () => {
 
     expect(await all.outbox.readPending()).toHaveLength(1);
     expect(all.logger.of('Outbox relay failed')).toStrictEqual([]);
+  });
+
+  it('should close in bounded time when only one connection of the worker is accepted', async () => {
+    const proxy = (await Proxy.start()).restore();
+    proxy.limit = 1;
+    const { close } = await start({ connection: proxy.connection, consumer: { queue: queueName() } });
+    await sleep(500);
+
+    expect(await elapsed(close)).toBeLessThan(2_000);
   });
 
   it('should recover from a lost connection, and send what was appended meanwhile', async () => {

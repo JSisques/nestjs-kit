@@ -534,7 +534,7 @@ A handler is a singleton provider of the application. Its contracts hold any syn
 
 - **Delivery is at least once.** The inbox drops a repeated event, but the claim and its completion are outside the transaction of the handler. If the process dies between the commit of the handler and the completion, the handler runs again once the claim expires. Do the work in a command, so `UNIT_OF_WORK_MIDDLEWARE` makes it atomic, and make it safe to repeat.
 - **Order is not guaranteed.**
-- **A handler that keeps failing makes a [dead letter](#dead-letters)**, after `consumer.retry`. So does a payload that does not match its contract, or a version without one. To replay it, call `deliver` of `MESSAGE_CONSUMER` and then `remove`:
+- **A handler that keeps failing makes a [dead letter](#dead-letters)**, after `consumer.retry`. So does a payload that does not match its contract, or a version without one. To replay it, call `deliver` of `MESSAGE_CONSUMER` and then `remove`, in an application that has the handler: elsewhere `deliver` rejects, so the event is not lost:
 
 ```ts
 await consumer.deliver(entry.event);
@@ -546,7 +546,7 @@ await deadLetters.remove(entry.id);
 
 ### When Redis is down
 
-The application starts, and each queue and worker logs `Redis error` once per outage. The entries stay pending in the outbox and are sent when Redis is back. `app.close()` waits for the running handlers, not for Redis. A Redis that keeps the connection open and does not answer can still delay the close.
+The application starts, and each queue and worker logs `Redis error` once per outage. The entries stay pending in the outbox and are sent when Redis is back. `app.close()` waits for the running handlers, not for Redis. That includes the retries of `consumer.retry`, so keep them shorter than the time your platform gives the process to stop. A Redis that keeps the connection open and does not answer can still hold the close: nothing limits that wait.
 
 Set `maxmemory-policy` of Redis to `noeviction`: with another one Redis may delete jobs.
 
