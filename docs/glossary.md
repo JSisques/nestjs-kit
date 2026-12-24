@@ -42,4 +42,4 @@ status: current
 | MCP | Model Context Protocol, with which an AI client lists and calls the tools of a server | An HTTP API for people or programs | `McpModule` |
 | Tool | A command or query that an MCP client can call | A development tool | `@McpTool`, `IMcpTool` |
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
-| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR` |
+| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal` |

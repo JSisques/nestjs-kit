@@ -2,6 +2,7 @@
 title: Error catalog
 owner: JSisques
 sources:
+  - src/context/**
   - src/cqrs/**
   - src/http/**
   - src/health/**
@@ -54,6 +55,8 @@ With `HttpErrorsModule.forRoot`, the client gets Problem Details. "Retryable" me
 | `INTERNAL_ERROR` | 500 | Anything else | `An unexpected error occurred.` | Unknown |
 
 To find the cause of a 500, take `x-correlation-id` from the response, which `ContextModule` adds, and search the log for the entry `Request failed` with that `correlationId`.
+
+`setPrincipal: call it in a request that ContextModule opened, outside the handlers of commands, queries and events.` is an `INTERNAL_ERROR`: import `ContextModule`, and call `setPrincipal` in a guard or a middleware (`src/context/request-message.ts`).
 
 ## Persistence fails
 

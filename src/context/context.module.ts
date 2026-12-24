@@ -5,11 +5,13 @@ import { executionContextFromHeaders } from '@jsisques/ddd-kit/transport';
 import { Inject, Module } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 
+import { RequestMessage } from './request-message.js';
+
 // Express and Fastify both hand a middleware the Node request and response.
 function openExecutionContext(req: IncomingMessage, res: ServerResponse, next: () => void): void {
   const { responseCorrelationId, correlationId, causationId, userId, tenantId } = executionContextFromHeaders(req.headers);
   res.setHeader('x-correlation-id', responseCorrelationId);
-  void runWithMessage({ context: { correlationId, causationId, userId, tenantId }, messageId: null }, next);
+  void runWithMessage(new RequestMessage({ correlationId, causationId, userId, tenantId }), next);
 }
 
 /** Opens the execution context of every request. Import it once, in the root module. */
