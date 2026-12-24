@@ -135,7 +135,7 @@ These come from `/graphql`, with or without `HttpErrorsModule`. Each error has i
 | 400 `INVALID_REQUEST` | A scalar of the application rejected a value | Fix the client |
 | 200 with `INVALID_REQUEST` | `@CriteriaArg` rejected a value or the page; every issue in `errors` | Fix the client |
 | 200 with `INVALID_FILTER_FIELD` | A filter or sort outside the `FilterFieldRegistry` | Fix the client |
-| 200 with `UNAUTHORIZED` or `FORBIDDEN` | The guard of `/auth` rejected that field; the others ran | Sign in again or grant the permission |
+| 200 with `UNAUTHORIZED` or `FORBIDDEN` | The guard of `/auth` rejected that field, which did not run. The mutations after it did not either, if its type does not accept `null` | Sign in again or grant the permission |
 | 200 with the code of an exception, or the name of a status | A resolver or a guard failed | Below 500 the message says why; from 500 on, search the log for `GraphQL request failed` |
 
 ## A scrape fails

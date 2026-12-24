@@ -1106,11 +1106,11 @@ export class OrdersResolver {
 }
 ```
 
-- **Each field answers for itself.** Without a valid credential, or without a permission, that field does not run and the others do. If its type does not accept `null`, GraphQL leaves the whole `data` as `null`, although the other queries ran.
+- **Each field answers for itself.** Without a valid credential, or without a permission, that field does not run and the others do. If its type does not accept `null`, GraphQL leaves the whole `data` as `null`: the other queries run anyway, but the mutations after it do not.
 - **The client reads the error in `extensions`:** `{ "code": "UNAUTHORIZED", "status": 401 }` or `{ "code": "FORBIDDEN", "status": 403 }`. The HTTP status is 200, and no `WWW-Authenticate` is sent.
 - **The credential is authenticated once per request**, however many fields it asks for. The permissions are checked in each field.
 - **A `@Public()` field may see a principal** when it shares the request with one that is not public: do not rely on it being `undefined`.
-- **Fields of an object (`@ResolveField`).** NestJS runs no guard for them unless `GraphqlModule.forRoot` has `fieldResolverEnhancers: ['guards']`. Without it, the application does not start if one of them, or its class, has `@RequirePermissions`. With it, every `@ResolveField` needs a credential unless it is `@Public()`, and the permissions are checked for each item of a list.
+- **Fields of an object (`@ResolveField`).** NestJS runs no guard for them unless `GraphqlModule.forRoot` has `fieldResolverEnhancers: ['guards']`. Without it, the application does not start if one of them, or its class, has `@RequirePermissions`. The `GraphQLModule` of NestJS, used directly, ignores that permission without saying so. With it, every `@ResolveField` needs a credential unless it is `@Public()`, and the permissions are checked for each item of a list.
 
 ### What it does not cover
 
