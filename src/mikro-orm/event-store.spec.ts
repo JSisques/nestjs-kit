@@ -200,8 +200,23 @@ describe('append and read', () => {
     await store.append('s', [added(1)], 0);
     const { store: later } = await start({}, {});
 
-    await expect(later.read('s', 0)).rejects.toThrow(/NOTE_ADDED/);
-    await expect(later.readAll(0)).rejects.toThrow(/NOTE_ADDED/);
+    const [stored] = await store.readAll(0);
+    const message = `Stored event NOTE_ADDED at position ${stored?.position} cannot be built`;
+    await expect(later.read('s', 0)).rejects.toThrow(message);
+    await expect(later.readAll(0)).rejects.toThrow(message);
+  });
+
+  it('should reject an event whose class declares no EVENT_NAME, and store nothing', async () => {
+    class Nameless extends DomainEvent {
+      constructor(metadata: IEventMetadata) {
+        super(metadata);
+      }
+    }
+    const { store } = await start();
+
+    await expect(store.append('s', [new Nameless(added(1))], 0)).rejects.toThrow('Nameless declares no static EVENT_NAME');
+
+    expect(await store.readAll(0)).toStrictEqual([]);
   });
 
   it('should store and load the aggregates of an EventSourcedRepository', async () => {
@@ -377,6 +392,71 @@ describe('inside a unit of work', () => {
     expect(failure).toBeInstanceOf(VersionConflictException);
     expect(failure).toMatchObject({ storedVersion: 1, attemptedVersion: 0 });
     expect((await store.read('s', 0)).map((event) => (event as NoteAdded).note)).toStrictEqual(['x']);
+  });
+
+  it('should store one of two parallel appends inside em.transactional, and reject the other', async () => {
+    const { em, store } = await start();
+
+    const results = await em.transactional(() =>
+      Promise.allSettled(['x', 'y'].map((note) => store.append('s', [added(1, note)], 0))),
+    );
+
+    expect(results.map(({ status }) => status)).toStrictEqual(['fulfilled', 'rejected']);
+    expect((await store.read('s', 0)).map((event) => (event as NoteAdded).note)).toStrictEqual(['x']);
+  });
+
+  it('should roll the append back with the em.transactional of the application', async () => {
+    const { em, store } = await start();
+
+    await expect(
+      em.transactional(async () => {
+        await store.append('s', [added(1)], 0);
+        throw new Error('failed');
+      }),
+    ).rejects.toThrow('failed');
+
+    expect(await store.readAll(0)).toStrictEqual([]);
+  });
+
+  it('should keep the em.transactional usable after a database error that it catches', async () => {
+    const { em, store } = await start();
+
+    await em.transactional(async () => {
+      await store.append('s', [added(1)], 0);
+      await expect(store.append('nul \u0000', [added(1)], 0)).rejects.toThrow();
+      await store.append('s', [added(2)], 1);
+    });
+
+    expect(versions(await store.read('s', 0))).toStrictEqual([1, 2]);
+  });
+
+  it('should not hold other appends back with an append without events', async () => {
+    const { store, unitOfWork } = await start();
+    const held = await heldRun(unitOfWork, () => store.append('s', [], 0));
+
+    try {
+      await store.append('other', [added(1)], 0);
+    } finally {
+      held.end();
+      await held.done;
+    }
+  }, 5_000);
+
+  it('should commit on its own an append that outlives its unit of work', async () => {
+    const { store, unitOfWork } = await start();
+    let end = (): void => {};
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    let late: Promise<void> = Promise.resolve();
+
+    await unitOfWork.run(async () => {
+      late = ended.then(() => store.append('s', [added(1)], 0));
+    });
+    end();
+    await late;
+
+    expect(versions(await store.read('s', 0))).toStrictEqual([1]);
   });
 
   it('should let the work go on after a conflict that it catches', async () => {
