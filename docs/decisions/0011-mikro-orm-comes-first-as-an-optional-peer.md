@@ -17,4 +17,4 @@ PostgreSQL aborts a transaction when a statement fails, and answers its COMMIT w
 
 - MikroORM needs Node.js `>=22.17`. The minimum of the kit does not change (ADR-0004), because the peers are optional. On an older Node.js, `vitest.config.ts` leaves the tests of `src/mikro-orm` out and says so.
 - `pnpm check` is the same command everywhere and needs Docker. Without it the tests fail; they are not skipped.
-- `/typeorm` needs its own decision.
+- `/typeorm` has its own decision, [ADR-0021](0021-typeorm-writes-through-the-manager-of-the-unit-of-work.md).

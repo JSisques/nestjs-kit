@@ -20,13 +20,8 @@ When a piece is planned, add it to a release with its issue. When its release is
 | `/metrics` | `IMetrics`, the duration of HTTP requests and the use of the process to Prometheus, and to other destinations, through OpenTelemetry. Everything is done; only the release is pending | [#6](https://github.com/JSisques/nestjs-kit/issues/6), [#33](https://github.com/JSisques/nestjs-kit/issues/33), [#34](https://github.com/JSisques/nestjs-kit/issues/34), [#35](https://github.com/JSisques/nestjs-kit/issues/35) |
 | `/messaging` | `OutboxRelay` and `IMessagePublisher` / `IMessageConsumer` to BullMQ on Redis. Everything is done; only the release is pending | [#9](https://github.com/JSisques/nestjs-kit/issues/9) |
 | `/auth` | `IAuthenticator` and `IAuthorizer` to a global guard. Everything is done; only the release is pending | [#8](https://github.com/JSisques/nestjs-kit/issues/8) |
+| `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox`, `IDeadLetterQueue` and `IEventStore`, on PostgreSQL. Everything is done; only the release is pending | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
 
 ## Later
-
-Candidates taken from [`sisques-labs/nestjs-kit`](https://github.com/sisques-labs/nestjs-kit), which this kit replaces. `/typeorm` is in progress.
-
-| Module | What it would connect | Issue |
-|---|---|---|
-| `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox`, `IDeadLetterQueue` and `IEventStore`, on PostgreSQL. The unit of work, the repositories, the outbox, the inbox and the dead letter queue are done | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
 
 Not planned as issues, because no project of the owner needs them yet: MongoDB, KurrentDB and a schema registry.
