@@ -10,6 +10,7 @@ sources:
   - src/mcp/**
   - src/graphql/**
   - src/metrics/**
+  - src/auth/**
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
@@ -19,13 +20,13 @@ status: current
 
 # Threat model
 
-The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own, and nothing authorizes: `/auth` is on the [roadmap](../../ROADMAP.md), and until then the application does the rest.
+The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own. The other routes are open unless the application imports `/auth`, which authenticates and authorizes with what the application provides.
 
 ```mermaid
 flowchart LR
     client(["Client"])
     subgraph app["Application with the kit"]
-        modules["/context, /http, /health, /mcp, /graphql, /metrics"]
+        modules["/context, /http, /health, /mcp, /graphql, /metrics, /auth"]
         logging["/logging"]
         persistence["/mikro-orm"]
     end
@@ -97,7 +98,7 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Tampering | A text that the model reads makes it call a tool | None: the server cannot tell | Offer only tools that the user may run, and check permissions in the handlers |
 | Information disclosure | The error of a tool reveals a host | From 500 on the message is generic (`toMcpErrorResult`), and the cause goes to the log | Below 500 the message is sent as it is |
 | Denial of service | Many calls, or one batch with up to the limit of the SDK | The body limit of NestJS | No rate limit: add a guard |
-| Elevation of privilege | A user calls a tool that they may not run | None: every tool is listed and callable by any authenticated user | Check permissions in the handlers |
+| Elevation of privilege | A user calls a tool that they may not run | None: every tool is listed and callable by any authenticated user, and `@RequirePermissions` does not work on tools | Check permissions in the handlers |
 
 ## 6. Prometheus → application
 
@@ -116,13 +117,27 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
-| Spoofing | A client runs a query without a token | None: the module authenticates nobody | Add the guards of the application to the resolvers |
+| Spoofing | A client runs a query without a token | None: the module authenticates nobody. With `/auth`, every resolver that is not `@Public()` is rejected | Add the guards of the application to the resolvers |
 | Denial of service | A huge or deep query, or many aliases | `maxComplexity`, required, refuses it before any resolver. Above 10000 nodes it is not counted and not run | A field costs 1 unless `complexity` says otherwise, and introspection is free. No rate limit |
 | Denial of service | A huge page | `maxPageSize` of `@CriteriaArg` | It is optional: always set it. The limit counts the page only if the `complexity` of the field does |
 | Denial of service | One request with many operations | `allowBatchedHttpRequests` of Apollo is off by default | If you turn it on, the limit is per operation, not per request |
 | Elevation of privilege | A client filters or sorts by a private field | `@CriteriaArg` rejects any field or operator outside the `FilterFieldRegistry` | It covers only the `criteria` argument |
 | Information disclosure | An error reveals a query or a host | From 500 on the message is generic, and no stacktrace is sent | Below 500 the message is sent as it is. `includeStacktraceInErrorResponses: true` sends the stacks |
 | Information disclosure | A client reads the schema or uses GraphiQL | Off when `NODE_ENV` is `production` (defaults of Apollo and NestJS) | Elsewhere both are on: set `introspection` and `graphiql` in a public environment |
+
+## 8. Client → routes behind `/auth`
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A request without a valid credential | 401 before the route runs, on every route that is not `@Public()` | The kit does not read credentials: check signature, audience, issuer and expiry in each `IAuthenticator` |
+| Spoofing | The token of the MCP is used on the web, or the session on `/mcp` | Each credential goes only to its own `IAuthenticator`, and `/mcp` never reads cookies | Make each one reject the tokens of the others |
+| Spoofing | Another site sends a request with the cookie of the user (CSRF) | None | Set `SameSite`, `HttpOnly` and `Secure` on the cookie, and change nothing in a `GET` |
+| Information disclosure | The answer tells why a credential or a permission failed | The messages of the 401 and the 403 are always the same | None |
+| Denial of service | Many requests with invalid credentials reach the `IAuthenticator` | None | No rate limit: add one before the application |
+| Spoofing | A message reaches a microservice added with `connectMicroservice` | None: NestJS runs no global guard there | Set `inheritAppConfig`, which rejects what is not `@Public()`, or authenticate in the application |
+| Elevation of privilege | A route is forgotten | It needs a credential by default | It needs no permission: declare them with `@RequirePermissions` |
+| Elevation of privilege | `@RequirePermissions` without an `IAuthorizer`, or on a `@Public()` route | 500 and 401: the route stays closed | None |
+| Elevation of privilege | A user reads the order of another user | None: permissions do not know about resources | Check the owner in the handler |
 
 ## Open questions
 

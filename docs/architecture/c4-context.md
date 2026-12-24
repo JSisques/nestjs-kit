@@ -80,6 +80,7 @@ flowchart TB
     mcp["/mcp"]
     graphql["/graphql"]
     metrics["/metrics"]
+    auth["/auth"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
     shared["src/shared<br/>(internal)"]
     logging --> token
@@ -98,8 +99,11 @@ flowchart TB
     http --> shared
     health --> shared
     mcp --> shared
+    mcp -->|"Principal"| context
+    auth -->|"Principal"| context
+    auth --> shared
 ```
 
 The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql` and `/metrics` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, and that only `/metrics` loads OpenTelemetry. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics` and `/auth` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, and that only `/metrics` loads OpenTelemetry. The root entry point, `src/index.ts`, exports nothing.

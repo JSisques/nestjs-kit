@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, authentication. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -40,6 +40,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
+| `/auth` | Asks each route for a credential and its permissions, and tells which credential was used | Next |
 
 ## `/context`
 
@@ -76,7 +77,7 @@ export class SessionGuard implements CanActivate {
 }
 ```
 
-It takes the `IPrincipal` of ddd-kit, `{ userId, tenantId }`. From then on, `currentExecutionContext()` returns them to the rest of the request, and to the handlers of the commands, queries and events that it sends. What was sent before keeps `null`.
+[`/auth`](#auth) has a guard that does this. It takes the `IPrincipal` of ddd-kit, `{ userId, tenantId }`, and optionally the name of the `credential`. From then on, `currentExecutionContext()` returns them to the rest of the request, and to the handlers of the commands, queries and events that it sends. What was sent before keeps `null`.
 
 Only pass what you have verified: `setPrincipal` checks nothing. It throws outside a request, and in the handler of a command, query or event, whose user is already decided.
 
@@ -536,9 +537,9 @@ Each request carries `Authorization: Bearer <token>`. The module gives the token
 | Without a token, or with one that the authenticator rejects with `UnauthenticatedException` or resolves without a `userId` | 401 with `WWW-Authenticate`; no tool runs |
 | The authenticator fails for another reason | 500, or the status that `HttpErrorsModule` declares for its code |
 
-The kit does not check permissions: do it in the handlers. It does not publish OAuth metadata either, so give the token to the client in its configuration.
+The credential is called `mcp` in [`currentPrincipal()`](#who-runs-the-request). With [`/auth`](#auth), its guard leaves this endpoint alone, so the credentials of the web are not valid here. The kit does not check the permissions of a tool: do it in the handlers. It does not publish OAuth metadata either, so give the token to the client in its configuration.
 
-Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated. If a global guard calls [`setPrincipal`](#user-and-tenant), the anonymous request runs as that user.
+Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated. If a global guard of the application calls [`setPrincipal`](#user-and-tenant), the anonymous request runs as that user.
 
 ### Failures
 
@@ -802,6 +803,87 @@ this.metrics.observe('payment.duration', 120); // payment_duration
 - The buckets of your histograms go from 0 to 10000, meant for milliseconds.
 - Use tags with few values, never ids: OpenTelemetry keeps up to 2000 combinations per metric and groups the rest under `otel_metric_overflow`.
 - Metrics live in the memory of each instance and start from zero with it, so Prometheus has to scrape every instance.
+
+## `/auth`
+
+A global guard asks every route for a credential, and `IAuthenticator` and `IAuthorizer` of ddd-kit decide. The application provides them: the kit reads no token, and ships no JWT authenticator. It works on Express and Fastify.
+
+```ts
+import { AuthModule, AUTHORIZER } from '@jsisques/nestjs-kit/auth';
+
+@Module({
+  providers: [SessionAuthenticator, ApiTokenAuthenticator, { provide: AUTHORIZER, useClass: RoleAuthorizer }],
+})
+export class IdentityModule {}
+
+@Module({
+  imports: [
+    ContextModule,
+    IdentityModule,
+    AuthModule.forRoot({
+      credentials: {
+        session: { authenticator: SessionAuthenticator, cookie: 'sid' },
+        api: { authenticator: ApiTokenAuthenticator },
+      },
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+Each entry of `credentials` is one kind of credential, with the name that you choose:
+
+| Field | Default | What it does |
+|---|---|---|
+| `authenticator` | required | Injection token of its `IAuthenticator`, in any module |
+| `cookie` | none | The cookie that carries it. Without it, it is the token of `Authorization: Bearer` |
+
+When a request carries several, the first one in `credentials` decides: if it is rejected, the answer is 401 and the rest are not tried.
+
+```ts
+@RequirePermissions('orders.read')
+@Controller('orders')
+export class OrdersController {
+  @Get()
+  list(@CurrentPrincipal() { userId }: ICurrentPrincipal) {}
+
+  @RequirePermissions('orders.write')
+  @Post()
+  place() {}
+}
+
+@Public()
+@Controller('sign-in')
+export class SignInController {}
+```
+
+| Request | Answer |
+|---|---|
+| Without a credential, or with one that its authenticator rejects with `UnauthenticatedException` or resolves without a `userId` | 401; the route does not run |
+| The `IAuthorizer` denies one of the permissions of the controller or the route | 403; the route does not run |
+| The authenticator or the authorizer fails for another reason | 500, or the status that `HttpErrorsModule` declares for its code |
+| To a `@Public()` route | It runs without a principal, whatever credential comes |
+
+`@RequirePermissions` wins over `@Public()`, and without an `AUTHORIZER` its routes answer 500.
+
+### Who runs the request
+
+`currentExecutionContext()` returns the `userId` and `tenantId`, as always. `currentPrincipal()` adds the `credential`, in a route, in the handlers of the commands, queries and events that it sends, and in the tools of [`/mcp`](#mcp), where it is `mcp`:
+
+```ts
+import { currentPrincipal } from '@jsisques/nestjs-kit/auth';
+
+const github = currentPrincipal()?.credential === 'mcp' ? this.bot : this.user;
+```
+
+It is `undefined` without an authenticated request, such as in a message that comes from the outbox: put the credential in the message if its handler needs it.
+
+### What it does not cover
+
+- **CSRF.** Browsers send the cookie on their own: set `SameSite`, `HttpOnly` and `Secure` on it.
+- **Routes that are not controllers.** `/health` and `/metrics` do not go through guards.
+- **GraphQL and WebSockets.** The guard rejects every resolver, and every message of a gateway, that is not `@Public()`; authenticate those in the application.
+- **Microservices.** NestJS runs no global guard for one that `connectMicroservice` adds, so its handlers are open. With `inheritAppConfig: true`, the guard rejects those that are not `@Public()`.
 
 ## Requirements
 

@@ -11,6 +11,7 @@ sources:
   - src/mcp/**
   - src/graphql/**
   - src/metrics/**
+  - src/auth/**
   - src/shared/**
 verified: ece3709
 status: current
@@ -33,6 +34,10 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be an MCP tool: …` | The same two causes, in a tool | `src/shared/assert-singleton.ts` |
 | `McpToolRegistry: a tool named "<name>" is already registered` | Two tools share a `name` | ddd-kit, `McpToolRegistry` |
 | `McpModule: provide an IAuthenticator under AUTHENTICATOR, or set allowAnonymous to serve the tools to anyone.` | No module provides `AUTHENTICATOR` | `src/mcp/mcp-endpoint.ts` |
+| `AuthModule: set at least one credential.` | `credentials` is empty, so nobody could sign in | `src/auth/auth.module.ts` |
+| `AuthModule: no module provides the authenticator of "<credential>".` | No module provides the token in `authenticator` | `src/auth/auth.guard.ts` |
+| `AuthModule: import ContextModule in the root module.` | The guard has no request to fill | `src/auth/auth.guard.ts` |
+| `AuthModule: "<a>" and "<b>" read the same place of the request.` | Two credentials use the same cookie, or two have no `cookie` | `src/auth/auth.module.ts` |
 | `GraphqlModule: maxComplexity must be a finite number > 0` | `maxComplexity` is missing or not positive, often an environment variable that is not set | `src/graphql/graphql.module.ts` |
 | `GraphqlModule: <option> is not accepted` | An option that the kit owns, or subscriptions, which would skip the limit | `src/graphql/graphql.module.ts` |
 | `MetricsModule: set a token or readers, or set allowAnonymous to serve the metrics to anyone.` | `token` is missing or empty, often because its environment variable is not set, and there are no `readers` | `src/metrics/metrics.module.ts` |
@@ -60,6 +65,15 @@ With `HttpErrorsModule.forRoot`, the client gets Problem Details. "Retryable" me
 To find the cause of a 500, take `x-correlation-id` from the response, which `ContextModule` adds, and search the log for the entry `Request failed` with that `correlationId`.
 
 `setPrincipal: call it in a request that ContextModule opened, outside the handlers of commands, queries and events.` is an `INTERNAL_ERROR`: import `ContextModule`, and call `setPrincipal` in a guard or a middleware (`src/context/request-message.ts`).
+
+With `AuthModule`, also without `HttpErrorsModule`:
+
+| Answer | Cause | What to do |
+|---|---|---|
+| 401 | No credential, or its authenticator rejected it. `WWW-Authenticate` comes only if one of the credentials is a token | Sign in again, or mark the route `@Public()` |
+| 403 | The user lacks a permission of the route or its controller | Grant it |
+| 500, `AuthModule: provide an IAuthorizer under AUTHORIZER to use @RequirePermissions.` | No module provides `AUTHORIZER` | Provide it |
+| `AuthModule: only HTTP routes can be authenticated.` | The global guard ran for something else, such as a GraphQL resolver | Mark it `@Public()` and authenticate it in the application |
 
 ## Persistence fails
 

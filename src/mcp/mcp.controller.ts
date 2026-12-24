@@ -3,9 +3,12 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { Delete, Get, Inject, MethodNotAllowedException, Post, Req, Res } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 
+import { Public } from '../shared/public.decorator.js';
 import { McpEndpoint } from './mcp-endpoint.js';
 
 /** Streamable HTTP without sessions: each POST is answered on its own, by any instance of the application. */
+// Public for the guard of `/auth`, whose credentials are not those of MCP: McpEndpoint authenticates each request.
+@Public()
 export abstract class BaseMcpController {
   constructor(
     @Inject(McpEndpoint) private readonly endpoint: McpEndpoint,

@@ -43,4 +43,5 @@ status: current
 | Tool | A command or query that an MCP client can call | A development tool | `@McpTool`, `IMcpTool` |
 | Complexity | What a GraphQL operation costs, counted field by field before it runs | The time it takes | `maxComplexity` of `GraphqlModule` |
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
-| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal` |
+| Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal`, `currentPrincipal` |
+| Credential | What proves the user of a request, such as a session or a token, by the name that the application gives it | The principal, which it proves | `IAuthOptions.credentials`, `ICurrentPrincipal.credential` |
