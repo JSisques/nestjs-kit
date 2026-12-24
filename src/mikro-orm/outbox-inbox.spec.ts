@@ -418,11 +418,12 @@ describe('MikroOrmInbox', () => {
   });
 
   it('should not let a duplicate extend a live claim', async () => {
-    const { inbox } = await start({ inboxLeaseMs: 400 });
+    const { inbox } = await start({ inboxLeaseMs: 2000 });
+    // One sleep is shorter than the lease, and both together are longer.
     await claimOf(inbox, 'm-1');
-    await sleep(250);
+    await sleep(1250);
     expect(await inbox.claim('m-1')).toStrictEqual({ status: 'in-progress' });
-    await sleep(250);
+    await sleep(1250);
 
     expect(await inbox.claim('m-1')).toMatchObject({ status: 'claimed' });
   });
