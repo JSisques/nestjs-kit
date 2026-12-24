@@ -1,5 +1,8 @@
 import 'reflect-metadata';
 
+import { createServer, IncomingMessage } from 'node:http';
+import { Socket, type AddressInfo } from 'node:net';
+
 import { runWithMessage, type ILogger } from '@jsisques/ddd-kit/application';
 import { Controller, Get, Inject, Injectable, Logger, Module, Req, Res, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -156,6 +159,16 @@ describe('LoggingModule', () => {
     expect(JSON.stringify(entries)).not.toContain('s3cret');
   });
 
+  it('should summarize the response that a Node client receives, which has no URL', async () => {
+    const { logger } = await open();
+    const response = new IncomingMessage(new Socket());
+    response.headers = { 'content-type': 'text/plain' };
+
+    logger.log('info', 'client response', { response });
+
+    expect(byMessage('client response')?.['response']).toMatchObject({ headers: { 'content-type': 'text/plain' } });
+  });
+
   it('should keep the fields that are not plain objects', async () => {
     const { logger } = await open();
 
@@ -223,6 +236,32 @@ describe('LoggingModule', () => {
   });
 });
 
+describe('LoggingModule with a plain Node server', () => {
+  it('should summarize a whole request without its query string, with the address of the client', async () => {
+    const { logger, nest } = await open();
+    const server = createServer((req, res) => {
+      logger.log('info', 'whole request', { req });
+      logger.log('info', 'request as fields', req as unknown as Entry);
+      nest.log({ req });
+      nest.log(req);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/reset?token=abc123`);
+    } finally {
+      server.close();
+    }
+
+    const summary = { method: 'GET', url: '/reset', remoteAddress: '127.0.0.1', remotePort: expect.any(Number) as number };
+    expect(byMessage('whole request')?.['req']).toMatchObject(summary);
+    expect(byMessage('request as fields')).toMatchObject(summary);
+    expect(entries).toHaveLength(4);
+    expect(JSON.stringify(entries)).not.toContain('abc123');
+  });
+});
+
 const waiting: (() => void)[] = [];
 
 // Holds each request until both have arrived, so the two runs overlap.
@@ -239,7 +278,7 @@ class OrderController {
     @Inject(NestPinoLogger) private readonly nest: NestPinoLogger,
   ) {}
 
-  @Get('whole-request')
+  @Get('whole-request/:id')
   wholeRequest(@Req() req: object, @Res({ passthrough: true }) res: { header(name: string, value: string): unknown }) {
     res.header('set-cookie', 'sid=s3cret');
     this.logger.log('info', 'whole request', { req, res });
@@ -268,7 +307,7 @@ class AppModule {}
 describe.each([
   ['Express', () => new ExpressAdapter()],
   ['Fastify', () => new FastifyAdapter()],
-])('LoggingModule in an application on %s', (_name, adapter) => {
+])('LoggingModule in an application on %s', (name, adapter) => {
   let app: INestApplication;
   let url: string;
   const startup: Entry[] = [];
@@ -302,16 +341,40 @@ describe.each([
   });
 
   it('should summarize a whole request or response, without its credentials', async () => {
-    await fetch(`${url}/whole-request`, { headers: { authorization: 's3cret', cookie: 'sid=s3cret' } });
+    await fetch(`${url}/whole-request/1`, { headers: { authorization: 's3cret', cookie: 'sid=s3cret' } });
 
     expect(byMessage('whole request')).toMatchObject({
-      req: { method: 'GET', url: '/whole-request', headers: { authorization: '[Redacted]', cookie: '[Redacted]' } },
+      req: { method: 'GET', url: '/whole-request/1', headers: { authorization: '[Redacted]', cookie: '[Redacted]' } },
       // pino gives no status until the headers are sent.
       res: { statusCode: null },
     });
-    expect(byMessage('request as fields')).toMatchObject({ method: 'GET', url: '/whole-request' });
+    expect(byMessage('request as fields')).toMatchObject({ method: 'GET', url: '/whole-request/1' });
     expect(entries).toHaveLength(4);
     expect(JSON.stringify(entries)).not.toContain('s3cret');
+  });
+
+  it('should summarize a whole request without its query string, with the address of the client', async () => {
+    await fetch(`${url}/whole-request/1?token=abc123`);
+
+    const summary = {
+      // Fastify gives each request an id.
+      ...(name === 'Fastify' ? { id: expect.any(String) as string } : {}),
+      method: 'GET',
+      url: '/whole-request/1',
+      headers: expect.any(Object) as object,
+      remoteAddress: '127.0.0.1',
+      remotePort: expect.any(Number) as number,
+    };
+    const [inField, asFields, nestInField, nestAsFields] = entries;
+    expect(inField?.['req']).toStrictEqual(summary);
+    expect(asFields).toMatchObject(summary);
+    expect(nestInField?.['req']).toStrictEqual(summary);
+    expect(nestAsFields).toMatchObject(summary);
+    for (const entry of [asFields, nestAsFields]) {
+      expect(entry).not.toHaveProperty('query');
+      expect(entry).not.toHaveProperty('params');
+    }
+    expect(JSON.stringify(entries)).not.toContain('abc123');
   });
 
   it('should write an unhandled exception with its stack and correlation id', async () => {
