@@ -58,7 +58,7 @@ flowchart LR
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
 | Information disclosure | Credentials in a logged request | `authorization`, `cookie`, `set-cookie` and `rawHeaders` are redacted (`createPino`), and whole requests are summarized (`summarizeHttp`) | Other credential headers, such as `x-api-key`, are not: add them to `redact` |
-| Information disclosure | A token in the query string | `ProblemDetailsFilter` logs the path without it | A request that the application logs itself keeps its `url`, `query` and `params`, with the address of the client ([#23](https://github.com/JSisques/nestjs-kit/issues/23)) |
+| Information disclosure | A token in the query string | `ProblemDetailsFilter` logs the path without it, and so does the summary of a whole request (`summarizeHttp`) | The `referer` header of a whole request can hold the query string of another page, and its summary keeps the address of the client: add them to `redact` |
 | Information disclosure | Personal data in a message | Observability never writes the content of a message | Exceptions are logged whole, with their own fields |
 | Information disclosure | A password in the error of an indicator | It goes to the log, never to the client | The log holds it: restrict who can read the log |
 | Repudiation | An entry is lost | None: `write` drops it when the destination fails, on purpose | Do not use this logger as an audit trail |
