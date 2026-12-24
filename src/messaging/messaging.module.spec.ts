@@ -591,7 +591,7 @@ describe('MessagingModule without Redis', () => {
     expect(await all.outbox.readPending()).toHaveLength(1);
   });
 
-  it.each(['before', 'during'])('should close when a publication was sent and the connection is lost %s the close', async (when) => {
+  it.each(['long before', 'before', 'during'])('should close when a publication was sent and the connection is lost %s the close', async (when) => {
     const proxy = (await Proxy.start()).restore();
     const name = queueName();
     const all = adapters();
@@ -603,12 +603,15 @@ describe('MessagingModule without Redis', () => {
     proxy.freeze();
     await all.append(event(2));
     await sleep(200);
-    if (when === 'before') proxy.cut();
+    if (when !== 'during') proxy.cut();
+    // After an attempt to reconnect, ioredis no longer rejects that command when it disconnects.
+    if (when === 'long before') await sleep(500);
     const closing = close();
     await sleep(100);
     proxy.cut();
 
     expect(await elapsed(() => closing)).toBeLessThan(2_000);
+    expect(await all.outbox.claimPending({ claimant: 'other', limit: 1, leaseMs: 1_000 })).toHaveLength(1);
     expect(await all.outbox.readPending()).toHaveLength(1);
     expect(all.logger.of('Outbox relay failed')).toStrictEqual([]);
   });

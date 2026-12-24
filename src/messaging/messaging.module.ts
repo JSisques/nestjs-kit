@@ -79,6 +79,8 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
   private readonly stop = new AbortController();
   private worker: IOpenWorker | undefined;
   private relaying: Promise<void> | undefined;
+  /** Rejects the publication in progress. */
+  private abandon: ((reason: Error) => void) | undefined;
 
   constructor(
     @Inject(OPTIONS) private readonly options: IMessagingOptions,
@@ -164,7 +166,8 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
     const connected = this.queues.flatMap(({ client }) => client() ?? []);
     await Promise.all([Promise.race([this.relaying, ...connected.map(lost)]), this.closeWorker()]);
     await Promise.all(this.queues.map((open) => this.closeQueue(open)));
-    // Closing rejected what it was sending. It still frees its entries, before the database closes.
+    // ioredis may never settle what it was sending. The relay still frees its entries, before the database closes.
+    this.abandon?.(new Error('MessagingModule is closing'));
     await this.relaying;
   }
 
@@ -214,7 +217,11 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       publish: async (event) => {
         // Ends a long backlog: `relay()` goes on until nothing is pending.
         if (signal.aborted) throw new Error('MessagingModule is closing');
-        await Promise.all(this.queues.map(({ queue }) => queue.add(event.name, event)));
+        const sent = Promise.all(this.queues.map(({ queue }) => queue.add(event.name, event)));
+        await new Promise((resolve, reject) => {
+          this.abandon = reject;
+          sent.then(resolve, reject);
+        });
       },
     };
     const retry = new RetryPolicy({ ...RETRY, shouldRetry: () => !signal.aborted });
