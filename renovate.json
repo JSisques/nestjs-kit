@@ -10,7 +10,8 @@
     "enabled": true,
     "schedule": ["before 6am on monday"],
     "minimumReleaseAge": null,
-    "automerge": true
+    "automerge": true,
+    "prConcurrentLimit": 0
   },
   "packageRules": [
     {
@@ -18,7 +19,17 @@
       "matchFileNames": [".release-please-manifest.json", "CHANGELOG.md", "**/CHANGELOG.md"],
       "enabled": false
     },
-    { "matchUpdateTypes": ["minor", "patch"], "automerge": true },
-    { "matchManagers": ["github-actions"], "automerge": false }
+    {
+      "description": "Merge minor and patch updates on their own, and never hold them for the pull requests that wait for a person",
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true,
+      "prConcurrentLimit": 0
+    },
+    {
+      "description": "A person merges every update of the workflows. Keep this rule last: the last match wins",
+      "matchManagers": ["github-actions"],
+      "automerge": false,
+      "prConcurrentLimit": 3
+    }
   ]
 }
