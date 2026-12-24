@@ -28,7 +28,7 @@ status: current
 
 A tool runs commands. If a missing authenticator meant anonymous access, forgetting it would open them to anyone who knows the URL, with nothing to show it.
 
-`IAuthenticator` already exists in ddd-kit and is the port that `/auth` ([#8](https://github.com/JSisques/nestjs-kit/issues/8)) will use, so this module does not wait for it. The alternative, a guard of the application, cannot fill the execution context of the handler that runs after it ([#21](https://github.com/JSisques/nestjs-kit/issues/21)).
+`IAuthenticator` already exists in ddd-kit and is the port that `/auth` ([#8](https://github.com/JSisques/nestjs-kit/issues/8)) will use, so this module does not wait for it. The alternative, a guard of the application, could not fill the execution context of the handler that runs after it when this was decided. Since [ADR-0017](0017-the-application-sets-the-principal-of-a-request.md) it can.
 
 The MCP specification asks a server to check `Origin`, because a web page can reach a server in the network of its visitor through DNS rebinding.
 

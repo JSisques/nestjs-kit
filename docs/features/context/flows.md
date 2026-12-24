@@ -2,8 +2,8 @@
 title: Context flows
 owner: JSisques
 sources:
-  - src/context/context.module.ts
-verified: ece3709
+  - src/context/**
+verified: e5e4ac5
 status: current
 ---
 
@@ -39,3 +39,26 @@ The correlation id is the first of these that exists (`executionContextFromHeade
 Nothing here rejects a request: a malformed header falls through to the next source.
 
 Overlapping requests keep separate contexts, because on Node.js the store of ddd-kit uses `AsyncLocalStorage`. `src/context/context.module.spec.ts` covers this, the 404 and the unreadable body.
+
+## A guard sets the principal
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant G as Guard of the application
+    participant P as setPrincipal
+    participant S as ddd-kit context store
+    participant H as Controller
+    participant B as Bus and handler
+    G->>G: Authenticate the request
+    G->>P: userId, tenantId
+    P->>S: currentHandledMessage()
+    S-->>P: Message of this request
+    P->>P: Replace its context
+    H->>S: currentExecutionContext()
+    S-->>H: Context with the user and tenant
+    H->>B: dispatch, ask or publish
+    B->>S: Runs the handler in a context with the same user and tenant
+```
+
+When the current message is not the one of a request, `setPrincipal` throws and changes nothing: there is no request, or a command, query or event is being handled.

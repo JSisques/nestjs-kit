@@ -44,7 +44,7 @@ flowchart LR
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
-| Spoofing | A client sends a header to act as another user | The context takes no user or tenant from headers; both are `null` (`executionContextFromHeaders` of ddd-kit) | The kit has no supported way to set them after authentication ([#21](https://github.com/JSisques/nestjs-kit/issues/21)) |
+| Spoofing | A client sends a header to act as another user | The context takes no user or tenant from headers; both are `null` (`executionContextFromHeaders` of ddd-kit) | Only the application fills them, with `setPrincipal`, which trusts what it gets: call it only after authentication |
 | Tampering | A client puts line breaks in `x-correlation-id` to forge log entries | Only 1 to 128 safe ASCII characters are accepted | None |
 | Repudiation | A client reuses the correlation id of someone else to blur a trace | None: the client can choose the id | Never use it as proof of identity or as a unique key |
 | Information disclosure | An error reveals a query or a host | From 500 on the `detail` is generic and `errors` is left out (`toProblemDetails`) | Below 500 the message of the exception is sent as it is: write those messages for the client |

@@ -55,6 +55,30 @@ Each request then runs inside its execution context, which `currentExecutionCont
 
 It covers every request, including one that matches no route or whose body cannot be parsed.
 
+### User and tenant
+
+Both are `null` until the application sets them: no header can. Call `setPrincipal` once the request is authenticated, such as in a guard:
+
+```ts
+import { setPrincipal } from '@jsisques/nestjs-kit/context';
+
+@Injectable()
+export class SessionGuard implements CanActivate {
+  constructor(private readonly sessions: SessionAuthenticator) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const { headers } = context.switchToHttp().getRequest<{ headers: IncomingHttpHeaders }>();
+    const principal = await this.sessions.authenticate(headers.authorization ?? '');
+    setPrincipal(principal);
+    return true;
+  }
+}
+```
+
+It takes the `IPrincipal` of ddd-kit, `{ userId, tenantId }`. From then on, `currentExecutionContext()` returns them to the rest of the request, and to the handlers of the commands, queries and events that it sends. What was sent before keeps `null`.
+
+Only pass what you have verified: `setPrincipal` checks nothing. It throws outside a request, and in the handler of a command, query or event, whose user is already decided.
+
 ## `/logging`
 
 It writes through [pino](https://getpino.io), which the application installs (`pino@^10`).
@@ -122,7 +146,7 @@ The buses are injected with the `COMMAND_BUS`, `QUERY_BUS` and `EVENT_BUS` token
 constructor(@Inject(COMMAND_BUS) private readonly commands: ICommandBus) {}
 ```
 
-The handlers are registered when the application starts and can be used from `onApplicationBootstrap`. A second handler for a command or query stops the start, and so does a handler that is transient or request-scoped, directly or through a dependency. Handlers are singletons: they read the user and the correlation id from the execution context, with `currentExecutionContext()`.
+The handlers are registered when the application starts and can be used from `onApplicationBootstrap`. A second handler for a command or query stops the start, and so does a handler that is transient or request-scoped, directly or through a dependency. Handlers are singletons: they read the user and the correlation id from the execution context, with `currentExecutionContext()`. The user is `null` unless the application [sets it](#user-and-tenant).
 
 | Option | Default | What it does |
 |---|---|---|
@@ -450,7 +474,7 @@ Each request carries `Authorization: Bearer <token>`. The module gives the token
 
 The kit does not check permissions: do it in the handlers. It does not publish OAuth metadata either, so give the token to the client in its configuration.
 
-Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated.
+Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated. If a global guard calls [`setPrincipal`](#user-and-tenant), the anonymous request runs as that user.
 
 ### Failures
 
