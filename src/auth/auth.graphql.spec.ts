@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 
-import { Query, type IQueryBus, type IQueryHandler } from '@jsisques/ddd-kit/application';
+import { Query, runWithMessage, type IQueryBus, type IQueryHandler } from '@jsisques/ddd-kit/application';
 import { UnauthenticatedException, type IAuthenticator, type IAuthorizer } from '@jsisques/ddd-kit/transport';
 import { Inject, Module, type INestApplication } from '@nestjs/common';
 import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host.js';
@@ -11,6 +11,7 @@ import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ContextModule } from '../context/index.js';
+import { RequestMessage } from '../context/request-message.js';
 import { CqrsModule, QUERY_BUS, QueryHandler } from '../cqrs/index.js';
 import { GraphqlModule, type IGraphqlOptions } from '../graphql/index.js';
 import { AuthGuard } from './auth.guard.js';
@@ -245,13 +246,16 @@ describe.each(adapters)('AuthModule with GraphQL on %s', (_name, adapter) => {
     expect((await ask('{ order { cost } }', { cookie: 'sid=web-admin' })).data).toStrictEqual({ order: { cost: '10' } });
   });
 
-  it('should reject what is neither a route nor a resolver', async () => {
+  it('should reject what is neither a route nor a resolver, also inside a request with a valid credential', async () => {
     await start();
     const context = new ExecutionContextHost([], OrdersResolver, OrdersResolver.prototype.me);
     context.setType('ws');
 
-    await expect(app?.get(AuthGuard, { strict: false }).canActivate(context)).rejects.toThrow(
+    const request = new RequestMessage({ correlationId: 'c', causationId: null, userId: null, tenantId: null }, { cookie: 'sid=web-ana' });
+
+    await expect(runWithMessage(request, async () => app?.get(AuthGuard, { strict: false }).canActivate(context))).rejects.toThrow(
       'AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.',
     );
+    expect(seenTokens).toStrictEqual([]);
   });
 });
