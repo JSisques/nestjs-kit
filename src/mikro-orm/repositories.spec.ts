@@ -305,6 +305,34 @@ describe('MikroOrmWriteRepository', () => {
     expect(await committed()).toStrictEqual(['o-1:A@2[l-2=ivy,l-3=palm]']);
   });
 
+  it.each([
+    ['a new aggregate', false, ['o-1:A@1[l-1=fern]']],
+    ['a stored aggregate', true, ['o-1:A@1[l-1=fern]', 'o-2:B@1[]']],
+  ])('should reject a child of another aggregate in %s, and change nothing', async (_, isStored, expected) => {
+    const { orders } = await start();
+    await orders.save(new Order('o-1', 'A', [{ id: 'l-1', product: 'fern' }]));
+    const other = new Order('o-2', 'B');
+    if (isStored) await orders.save(other);
+
+    other.lines = [{ id: 'l-1', product: 'taken' }];
+    await expect(orders.save(other)).rejects.toThrow(UniqueConstraintViolationException);
+
+    expect(await committed()).toStrictEqual(expected);
+  });
+
+  it('should reject a child of another aggregate that the same command has loaded', async () => {
+    const { orders, command } = await start();
+    await orders.save(new Order('o-1', 'A', [{ id: 'l-1', product: 'fern' }]));
+
+    const work = command(async () => {
+      const owner = await load(orders, 'o-1');
+      await orders.save(new Order('o-2', 'B', owner.lines));
+    });
+
+    await expect(work).rejects.toThrow(UniqueConstraintViolationException);
+    expect(await committed()).toStrictEqual(['o-1:A@1[l-1=fern]']);
+  });
+
   it('should replace a value object, not merge it, in the aggregate and in its children', async () => {
     const { orders } = await start();
     const address = { city: 'Madrid', zip: '28001' };
