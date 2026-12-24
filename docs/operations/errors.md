@@ -49,6 +49,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
 | `HealthAggregator requires timeoutMs to be a number > 0` | An invalid `timeoutMs` | ddd-kit, `HealthAggregator` |
 | `MikroOrmPersistenceModule: inboxLeaseMs must be a finite number > 0` | An invalid `inboxLeaseMs` | `src/mikro-orm/mikro-orm.module.ts` |
+| `TypeOrmPersistenceModule: inboxLeaseMs must be a finite number > 0` | An invalid `inboxLeaseMs` | `src/typeorm/typeorm.module.ts` |
 | `MessagingModule: connection must be the options of a Redis connection, not a client` | A client instance in `connection` | `src/messaging/messaging.module.ts` |
 | `MessagingModule: relay.queues must name at least one queue` | An empty list | `src/messaging/messaging.module.ts` |
 | `MessagingModule: relay.intervalMs must be a finite number > 0` | An invalid `intervalMs` | `src/messaging/messaging.module.ts` |
@@ -87,12 +88,12 @@ With `AuthModule`, also without `HttpErrorsModule`:
 
 ## Persistence fails
 
-These come from `/mikro-orm`, and those of the unit of work and the repositories also from `/typeorm`. A request that lets one through answers as the table above says.
+These come from `/mikro-orm`, and, except those of the event store, also from `/typeorm`. A request that lets one through answers as the table above says.
 
 | Error | HTTP | Cause | What to do |
 |---|---|---|---|
 | `VersionConflictException`, code `VERSION_CONFLICT` | 409 | `save` or `delete` of an aggregate that someone else changed, or a new one whose id is stored; or an `append` to a stream that is at another version | Load it again and retry, or give up |
-| `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, `manager` of `/typeorm` in code that outlived its run, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
+| `UnitOfWorkNotActiveException`, code `UNIT_OF_WORK_NOT_ACTIVE` | 500 | `outbox.append` or `afterCommit` outside a `run`, `manager`, the outbox, the inbox or the dead letter queue of `/typeorm` in code that outlived its run, or a nested run that ends after the outer work settled | Call it inside a command or `run`, and await nested runs |
 | `A nested run of this unit of work is still running: await it before starting another one` | 500 | Two nested runs of one unit at the same time. Inside an `em.transactional`, also two parallel `save`, `delete` or `append` | Await the first before the second |
 | `current transaction is aborted, commands ignored until end of transaction block` | 500 | A statement of the command failed and the handler caught its error | Let the error out, or put that statement in a nested `run` |
 | `Unknown field in a Criteria: <field>` | 500 | A filter or sort of `/typeorm` names something that the entity does not have | Map in the `FilterFieldRegistry` only properties of the entity |

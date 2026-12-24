@@ -37,7 +37,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue | `0.2.0`; the event store and the dead letter queue, next |
-| `/typeorm` | Runs each command in a TypeORM transaction on PostgreSQL, and stores aggregates and views | Next |
+| `/typeorm` | Runs each command in a TypeORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox and the dead letter queue | Next |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
@@ -351,6 +351,8 @@ MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities: [...enti
 
 An application that uses neither registers neither. Both use the schema that MikroORM is configured with, or else the `search_path` of the connection.
 
+A change in the tables of the kit is released as a breaking change, with the SQL that it needs in the release notes.
+
 Append inside the command, after you save the aggregate:
 
 ```ts
@@ -489,7 +491,7 @@ await deadLetters.remove(entry.id);
 
 ## `/typeorm`
 
-It implements the unit of work and the repositories of ddd-kit with [TypeORM](https://typeorm.io) 1 on PostgreSQL. The application installs `typeorm`, `pg` and `@nestjs/typeorm`, and configures the default `DataSource` itself.
+It implements the unit of work, the repositories, the outbox, the inbox and the dead letter queue of ddd-kit with [TypeORM](https://typeorm.io) 1 on PostgreSQL. The application installs `typeorm`, `pg` and `@nestjs/typeorm`, and configures the default `DataSource` itself.
 
 ```ts
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -564,6 +566,47 @@ export class OrderViews extends TypeOrmReadRepository<string, OrderRow, OrderVie
 
 The fields of a `Criteria` are the properties of the entity, dotted for the ones inside a relation, embedded or JSON property; an unknown one throws a `TypeError`. Inside a JSON property, numbers filter and sort as numbers. Everything else is as in `/mikro-orm`.
 
+### Outbox, inbox and dead letters
+
+`OUTBOX`, `INBOX` and `DEAD_LETTER_QUEUE` work as in `/mikro-orm`: see [outbox and inbox](#outbox-and-inbox) and [dead letters](#dead-letters). The tables are the same. Add the entities that you use to the `DataSource`:
+
+```ts
+import {
+  DeadLetterMessageEntity,
+  InboxMessageEntity,
+  OutboxMessageEntity,
+} from '@jsisques/nestjs-kit/typeorm';
+
+TypeOrmModule.forRoot({
+  type: 'postgres',
+  url,
+  entities: [...entities, OutboxMessageEntity, InboxMessageEntity, DeadLetterMessageEntity],
+});
+```
+
+Then create their tables with a migration of your application:
+
+```sh
+npx typeorm migration:generate src/migrations/messaging -d dist/data-source.js
+npx typeorm migration:run -d dist/data-source.js
+```
+
+```ts
+TypeOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
+```
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `inboxLeaseMs` | `300000` (5 minutes) | How long a claim that nothing completes or releases keeps others out |
+
+What differs from `/mikro-orm`:
+
+- They join only a `run` of the unit of work, not your own `dataSource.transaction`. Like `manager`, they throw `UnitOfWorkNotActiveException` in code that outlived its run.
+- The tables are in the `schema` of the entity or of the `DataSource`, or else in the `search_path` of the connection.
+- The entities name their columns. A naming strategy that renames a column even when it has a name, unlike the usual ones, creates tables that the kit cannot use.
+
+A change in the tables of the kit is released as a breaking change, with the SQL that it needs in the release notes.
+
 ## `/messaging`
 
 It sends the outbox to other applications and handles their events, over [BullMQ](https://bullmq.io) on Redis. It runs the `OutboxRelay` and the `MessageConsumerPipeline` of ddd-kit while the application runs. The application installs `bullmq` and `ioredis`.
@@ -587,7 +630,7 @@ export class AppModule {}
 
 Call `app.enableShutdownHooks()`, so the module closes when the process is told to stop.
 
-It needs `OUTBOX`, `INBOX` and `DEAD_LETTER_QUEUE` from a global module, such as `MikroOrmPersistenceModule` with its [three entities](#outbox-and-inbox). Another adapter of those ports of ddd-kit works too.
+It needs `OUTBOX`, `INBOX` and `DEAD_LETTER_QUEUE` from a global module, such as `MikroOrmPersistenceModule` with its [three entities](#outbox-and-inbox) or `TypeOrmPersistenceModule` with [its own](#outbox-inbox-and-dead-letters). Another adapter of those ports of ddd-kit works too.
 
 A process may send, handle, both or neither. Each subscriber has one queue of its own and its own inbox. Every event goes to every queue of `relay.queues`, so **adding a subscriber means adding its queue to the publisher**. A subscriber skips the events that it has no handler for.
 

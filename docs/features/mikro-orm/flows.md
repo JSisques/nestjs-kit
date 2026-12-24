@@ -6,6 +6,8 @@ sources:
   - src/mikro-orm/mikro-orm-write-repository.ts
   - src/mikro-orm/mikro-orm-outbox.ts
   - src/mikro-orm/mikro-orm-inbox.ts
+  - src/shared/sql-outbox.ts
+  - src/shared/sql-inbox.ts
 verified: 819f100
 status: current
 ---

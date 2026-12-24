@@ -84,7 +84,7 @@ sequenceDiagram
 
 ## Depends on / used by
 
-- Uses: ddd-kit (`application`, `infrastructure`), `bullmq`, `DiscoveryService` and `ModuleRef` of `@nestjs/core`, `LOGGER` of [logging](../logging/README.md), the port tokens of [mikro-orm](../mikro-orm/README.md) without loading MikroORM, and Redis.
+- Uses: ddd-kit (`application`, `infrastructure`), `bullmq`, `DiscoveryService` and `ModuleRef` of `@nestjs/core`, `LOGGER` of [logging](../logging/README.md), the port tokens of `src/shared`, which [mikro-orm](../mikro-orm/README.md) and [typeorm](../typeorm/README.md) provide, without loading either ORM, and Redis.
 - Used by: the application.
 
 ## See also

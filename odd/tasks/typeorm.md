@@ -29,8 +29,8 @@ Decided by the parent. The behavior is that of `/mikro-orm` unless this says oth
 ## Tasks
 
 - [x] T1 (S1, S2) Module, unit of work, middleware, ADR-0021. Inline. Merged as 8436940 (#55).
-- [x] T2 (S1) Repositories and `Criteria`. Worker. Branch `feat/typeorm-repositories`.
-- [ ] T3 (S1, S3, S4, S5) Outbox, inbox and dead letter queue, shared tokens, the rule of S5 in the docs of both modules. Branch `feat/typeorm-outbox-inbox`, on T2.
+- [x] T2 (S1) Repositories and `Criteria`. Worker. Merged as 88a3d38 (#56).
+- [x] T3 (S1, S3, S4, S5) Outbox, inbox and dead letter queue, shared tokens, the rule of S5 in the docs of both modules. Worker. Branch `feat/typeorm-outbox-inbox`.
 - [ ] T4 (S3, S4) Event store. Branch `feat/typeorm-event-store`, on T3.
 
 Docs in each task: README, ROADMAP, ADR index, feature page, errors.
@@ -50,3 +50,5 @@ Docs in each task: README, ROADMAP, ADR index, feature page, errors.
 - L11 (user): the verifier asked to rerun a probe that a safety guard had blocked for its text (`...key(`), with that helper renamed. The owner allowed it.
 - L12 (T2, second verification): 560 random sequences of saves over trees of three levels, no difference between the model and what is stored. It found that removing a child cascaded to its parent when their relation says so, one query for each new child instead of one for each entity, and that subclasses were stored as their base. All fixed; the number of queries has no test, nor has a child relation declared `eager` and not named in `relations`, which every save rejected.
 - L13 (user, verbatim): "Nada saltate la revision entonces", to the native review of T2, whose reviewer timed out twice without a result.
+- L14 (user, verbatim): "Fusiona cuando el ci este en verde y limpia", to PR #56.
+- L15 (T3 evidence): `pnpm check`, 923 tests pass, and `src/typeorm` on TypeORM 1.0.0. The SQL of the outbox, the inbox and the dead letter queue moved to `src/shared`, over `ISqlSession`; the specs of `/mikro-orm` and `/messaging` pass unedited. `tables.spec.ts` proves that both ORMs create the same tables.
