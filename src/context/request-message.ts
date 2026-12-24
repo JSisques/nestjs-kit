@@ -34,8 +34,10 @@ export function setPrincipal(principal: IPrincipal & { readonly credential?: str
   if (!(message instanceof RequestMessage)) {
     throw new Error('setPrincipal: call it in a request that ContextModule opened, outside the handlers of commands, queries and events.');
   }
-  message.context = { ...message.context, ...toAuthContext(principal) };
-  message.principal = { userId: principal.userId, tenantId: principal.tenantId, credential: principal.credential ?? null };
+  // The buses turn a missing tenant into null, and currentPrincipal() compares both.
+  const current = { userId: principal.userId, tenantId: principal.tenantId ?? null, credential: principal.credential ?? null };
+  message.context = { ...message.context, ...toAuthContext(current) };
+  message.principal = current;
 }
 
 /**

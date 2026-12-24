@@ -56,6 +56,7 @@ const asked: unknown[] = [];
 const authorizer: IAuthorizer = {
   can: async (userId, tenantId, permission) => {
     asked.push([userId, tenantId, permission]);
+    if (userId === 'unlucky') throw new Error('s3cret role server');
     return userId === 'admin' || permission === 'orders.read';
   },
 };
@@ -374,6 +375,15 @@ describe.each(adapters)('AuthModule on %s', (_name, adapter) => {
     expect(runs).toBe(0);
   });
 
+  it('should answer 500 without the cause when the authorizer is down, and not run the route', async () => {
+    await start();
+
+    const { status, json } = await get('/orders', { cookie: 'sid=web-unlucky' });
+    expect(status).toBe(500);
+    expect(JSON.stringify(json)).not.toContain('s3cret');
+    expect(runs).toBe(0);
+  });
+
   it('should leave /mcp to its own authenticator, and tell its tools that the credential is mcp', async () => {
     await start();
 
@@ -412,21 +422,29 @@ describe.each(adapters)('AuthModule on %s', (_name, adapter) => {
     expect((await get('/as-other', { cookie: 'sid=web-ana' })).json).toStrictEqual({ principal: null });
   });
 
-  it('should tell no credential when a guard of the application sets the principal', async () => {
+  it('should tell the principal that a guard of the application sets, without a credential, also to an anonymous call of /mcp', async () => {
     const canActivate = () => {
-      setPrincipal({ userId: 'ana', tenantId: null });
+      // Without a tenant, as a guard with loose types can do.
+      setPrincipal({ userId: 'ana' } as never);
       return true;
     };
     @Module({
-      imports: [ContextModule, CqrsModule.forRoot({ observability: false })],
+      imports: [
+        ContextModule,
+        CqrsModule.forRoot({ observability: false }),
+        McpModule.forRoot({ server: { name: 'shop', version: '1.0.0' }, allowAnonymous: true }),
+      ],
       controllers: [UsersController],
-      providers: [WhoAmIHandler, PlaceHandler, OnPlaced, { provide: APP_GUARD, useValue: { canActivate } }],
+      providers: [WhoAmIHandler, WhoAmITool, PlaceHandler, OnPlaced, { provide: APP_GUARD, useValue: { canActivate } }],
     })
     class OwnGuardModule {}
     await start(OwnGuardModule);
 
     const principal = { userId: 'ana', tenantId: null, credential: null };
     expect((await get('/me')).json).toStrictEqual({ route: principal, handler: principal });
+    expect((await place({})).json).toMatchObject({ handler: principal });
+    expect(seenByEvent).toStrictEqual([principal]);
+    expect(await callTool({})).toStrictEqual({ status: 200, principal });
   });
 
   it.each([
