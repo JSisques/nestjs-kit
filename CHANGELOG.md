@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.2.0](https://github.com/JSisques/nestjs-kit/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+### Features
+
+* add the auth module ([#51](https://github.com/JSisques/nestjs-kit/issues/51)) ([9762226](https://github.com/JSisques/nestjs-kit/commit/976222646fc2411375e5fd76074619e3fb291ac6))
+* add the GraphQL module ([#50](https://github.com/JSisques/nestjs-kit/issues/50)) ([4f6d549](https://github.com/JSisques/nestjs-kit/commit/4f6d549bae1ff9884e2df475880e289773e5bb80))
+* add the MCP module ([#31](https://github.com/JSisques/nestjs-kit/issues/31)) ([d08f979](https://github.com/JSisques/nestjs-kit/commit/d08f97935d2ec697642aa82d7d5fbba3df587588))
+* add the messaging module ([#53](https://github.com/JSisques/nestjs-kit/issues/53)) ([7040ad3](https://github.com/JSisques/nestjs-kit/commit/7040ad3277e7e227902eec06315da391b0a3d288))
+* add the metrics module ([#32](https://github.com/JSisques/nestjs-kit/issues/32)) ([2d39d98](https://github.com/JSisques/nestjs-kit/commit/2d39d98222dca862a8a450d9b47360dd29bb2c14))
+* add the MikroORM event store ([#46](https://github.com/JSisques/nestjs-kit/issues/46)) ([3ffbce1](https://github.com/JSisques/nestjs-kit/commit/3ffbce1dd8056e48c80586d65d724f519712ace8))
+* add the MikroORM outbox and inbox ([#28](https://github.com/JSisques/nestjs-kit/issues/28)) ([2f39ff0](https://github.com/JSisques/nestjs-kit/commit/2f39ff06238cf569e053f3201de26edebf988940))
+* add the MikroORM repositories ([#27](https://github.com/JSisques/nestjs-kit/issues/27)) ([bea6d09](https://github.com/JSisques/nestjs-kit/commit/bea6d09667ec4367ed2f9ccce8f6aad0aafc381a))
+* add the MikroORM unit of work ([#24](https://github.com/JSisques/nestjs-kit/issues/24)) ([24690a0](https://github.com/JSisques/nestjs-kit/commit/24690a0d5d95de794dc5fd69806df54f7d861f02))
+* add the TypeORM event store ([#58](https://github.com/JSisques/nestjs-kit/issues/58)) ([b53da0e](https://github.com/JSisques/nestjs-kit/commit/b53da0e008524e91a40bcc0c25539f6d4dd8ab1c))
+* add the TypeORM outbox, inbox and dead letter queue ([#57](https://github.com/JSisques/nestjs-kit/issues/57)) ([4bc9f7e](https://github.com/JSisques/nestjs-kit/commit/4bc9f7e514205e703eded7b5b4d6b9a7f7fc53ab))
+* add the TypeORM repositories ([#56](https://github.com/JSisques/nestjs-kit/issues/56)) ([88a3d38](https://github.com/JSisques/nestjs-kit/commit/88a3d3898dafe96f13168ce0ab39217b835129ac))
+* add the TypeORM unit of work ([#55](https://github.com/JSisques/nestjs-kit/issues/55)) ([8436940](https://github.com/JSisques/nestjs-kit/commit/8436940436c14eade575342173b523d6838f8385))
+* authenticate GraphQL resolvers with the auth module ([#59](https://github.com/JSisques/nestjs-kit/issues/59)) ([c285564](https://github.com/JSisques/nestjs-kit/commit/c285564ef704dffb8657433b060587a040d28234))
+* delete old processed messages from the MikroORM inbox ([#47](https://github.com/JSisques/nestjs-kit/issues/47)) ([0ebc68c](https://github.com/JSisques/nestjs-kit/commit/0ebc68c29c464d44fe4a7be16c36e29534feb3ee))
+* record the metrics of HTTP requests ([#37](https://github.com/JSisques/nestjs-kit/issues/37)) ([5781d59](https://github.com/JSisques/nestjs-kit/commit/5781d59961974c6c9991cb5a761778cb76a27b9d))
+* record the metrics of the process ([#38](https://github.com/JSisques/nestjs-kit/issues/38)) ([4edc8f0](https://github.com/JSisques/nestjs-kit/commit/4edc8f05993ec1d2bd5471bafada8f258f22ebf8))
+* send the metrics to the readers of the application ([#39](https://github.com/JSisques/nestjs-kit/issues/39)) ([639f13d](https://github.com/JSisques/nestjs-kit/commit/639f13dd6459efa15e32b89adb64941ac21256af))
+* set the user and tenant of a request after authentication ([#48](https://github.com/JSisques/nestjs-kit/issues/48)) ([6ac5fdf](https://github.com/JSisques/nestjs-kit/commit/6ac5fdf88245eeb80db65b1e8a672e3cc8af1d19))
+* share the readiness check between overlapping probes ([#49](https://github.com/JSisques/nestjs-kit/issues/49)) ([3bb8f68](https://github.com/JSisques/nestjs-kit/commit/3bb8f68cca49e12f5262c2de6b530d907c7adf16))
+* support ddd-kit 0.6 ([#65](https://github.com/JSisques/nestjs-kit/issues/65)) ([64f9ac6](https://github.com/JSisques/nestjs-kit/commit/64f9ac6d3e17fddd0e1714be2a330c8796f80961))
+
+
+### Bug Fixes
+
+* keep the code of every schema issue in http errors ([#67](https://github.com/JSisques/nestjs-kit/issues/67)) ([fb09b25](https://github.com/JSisques/nestjs-kit/commit/fb09b25bb0836d0139d511fe3f4327aad1d54775))
+* leave the query string out of a logged request ([#45](https://github.com/JSisques/nestjs-kit/issues/45)) ([7ca03af](https://github.com/JSisques/nestjs-kit/commit/7ca03af911a2ab1266efdf806987f64f934cc291))
+* reject parallel works inside a MikroORM transaction ([#54](https://github.com/JSisques/nestjs-kit/issues/54)) ([fdd64a2](https://github.com/JSisques/nestjs-kit/commit/fdd64a2cc5593e08d1c97ec43f7c34ff644b30ec))
+* start ContextModule in an application without HTTP ([#42](https://github.com/JSisques/nestjs-kit/issues/42)) ([e5e4ac5](https://github.com/JSisques/nestjs-kit/commit/e5e4ac50cced5925841a9c763f451c2d3864fb5d))
+
 ## 0.1.0 (2026-12-23)
 
 
