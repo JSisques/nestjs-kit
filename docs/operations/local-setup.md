@@ -6,7 +6,7 @@ sources:
   - tsconfig.json
   - vitest.config.ts
   - .github/workflows/ci.yml
-verified: ece3709
+verified: ede4b8b
 status: current
 ---
 
@@ -18,7 +18,7 @@ status: current
 |---|---|---|
 | Node.js | `^20.19.0 \|\| ^22.13.0 \|\| >=24` (CI uses 26, and the lowest version of each line) | `package.json:engines`, `.github/workflows/ci.yml` |
 | pnpm | `12.30.1` | `package.json:packageManager` |
-| Docker | Running | The tests of `src/mikro-orm` start PostgreSQL 18 in a container and remove it |
+| Docker | Running | The tests of `src/mikro-orm` start PostgreSQL 18, and those of `src/messaging` and one of `src/mikro-orm` start Redis 8, in containers that they remove |
 
 ## Install and check
 
@@ -27,7 +27,7 @@ pnpm install
 pnpm check
 ```
 
-Without Docker the tests fail. On a Node.js older than 22.17, which MikroORM needs, the tests of `src/mikro-orm` are left out with a message ([ADR-0011](../decisions/0011-mikro-orm-comes-first-as-an-optional-peer.md)). The same happens to `src/metrics` below 22.15 ([ADR-0014](../decisions/0014-metrics-use-opentelemetry-behind-a-token.md)).
+Without Docker the tests fail. On a Node.js older than 22.17, which MikroORM needs, the tests of `src/mikro-orm` are left out with a message ([ADR-0011](../decisions/0011-mikro-orm-comes-first-as-an-optional-peer.md)). The same happens to `src/metrics` below 22.15 ([ADR-0014](../decisions/0014-metrics-use-opentelemetry-behind-a-token.md)), and to `src/messaging` below 22.19, which the client of the test containers needs. `/messaging` itself runs on every Node.js of the kit.
 
 `pnpm check` is what CI runs. It chains these scripts and stops at the first failure:
 

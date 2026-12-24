@@ -10,11 +10,12 @@ sources:
   - src/mcp/**
   - src/graphql/**
   - src/metrics/**
+  - src/messaging/**
   - src/auth/**
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
-verified: ece3709
+verified: ede4b8b
 status: current
 ---
 
@@ -29,8 +30,10 @@ flowchart LR
         modules["/context, /http, /health, /mcp, /graphql, /metrics, /auth"]
         logging["/logging"]
         persistence["/mikro-orm"]
+        messaging["/messaging"]
     end
     db[("PostgreSQL")]
+    redis[("Redis")]
     readers(["Readers of the log"])
     ci["GitHub Actions"]
     npm["npm registry"]
@@ -40,6 +43,7 @@ flowchart LR
     ci -->|"3. Publishes the package to"| npm
     npm -->|"Installed by"| app
     persistence -->|"4. Queries and stored payloads"| db
+    messaging -->|"9. Events"| redis
 ```
 
 ## 1. Client → application
@@ -80,9 +84,10 @@ flowchart LR
 |---|---|---|---|
 | Tampering | SQL in a filter value or a message id | MikroORM escapes every value | None |
 | Information disclosure | A client filters by a private column or relation | `parseCriteria` accepts only the fields of the `FilterFieldRegistry` | `MikroOrmReadRepository` accepts any property of the entity: build a `Criteria` from client input only through the registry |
-| Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events, of the outbox and of the event store, and inbox values are stored in clear | Do not put secrets in payloads, and restrict who can read the tables |
+| Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events, of the outbox and of the event store, inbox values and the errors of dead letters, with their stack and causes, are stored in clear | Do not put secrets in payloads or error messages, and restrict who can read the tables |
 | Denial of service | The inbox grows with every message id | `prune` deletes the old rows, but the kit never calls it | Call `prune` periodically, with a date older than any message that can still arrive |
 | Denial of service | A long command that has appended to the event store holds back every other append | None: appends run one at a time | Keep those commands short, and append last |
+| Denial of service | The dead letter table grows with every message that fails | None: entries stay until they are removed | Watch the table, and replay or remove its entries |
 | Spoofing | A message with a forged id marks a real one as processed | None: the inbox trusts the id | Consume only from trusted sources |
 
 The connection, its credentials and TLS belong to the MikroORM configuration of the application.
@@ -138,6 +143,20 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Elevation of privilege | A route is forgotten | It needs a credential by default | It needs no permission: declare them with `@RequirePermissions` |
 | Elevation of privilege | `@RequirePermissions` without an `IAuthorizer`, or on a `@Public()` route | 500 and 401: the route stays closed | None |
 | Elevation of privilege | A user reads the order of another user | None: permissions do not know about resources | Check the owner in the handler |
+
+## 9. Application ↔ Redis
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | Whoever writes to Redis sends an event with any tenant and correlation id | None: the consumer trusts its queue | Require a password and TLS in `connection`, and keep Redis off public networks |
+| Tampering | A job carries a payload that does not follow the contract | The envelope is checked, and the payload against the schema of the contract | The schema does not prove who sent it |
+| Tampering | A job reuses the id of a real event, so the real one is dropped | None: the inbox trusts the id | Consume only from trusted sources |
+| Information disclosure | Anyone reads the events in Redis, its dumps or a dashboard | None: jobs are stored in clear | Do not put secrets in payloads |
+| Information disclosure | Failed jobs keep events and error text for good | None: the kit does not delete them | Delete them once they are not needed |
+| Information disclosure | The log holds the error of a handler or of Redis | It goes only to the log | Restrict who can read the log |
+| Denial of service | Redis deletes jobs when its memory is full | None in the kit: BullMQ only warns | Set `maxmemory-policy noeviction` |
+| Denial of service | A subscriber is down and its queue grows | None | Watch the length of the queues |
+| Denial of service | A job that can never be processed comes back every 5 seconds | A failing handler makes a dead letter instead. A broken envelope fails at once | Watch the log for `Integration event will be delivered again` |
 
 ## Open questions
 

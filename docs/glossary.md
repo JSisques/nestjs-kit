@@ -5,7 +5,7 @@ sources:
   - src/*/index.ts
   - src/*/tokens.ts
   - src/logging/logger.token.ts
-verified: ece3709
+verified: ede4b8b
 status: current
 ---
 
@@ -17,7 +17,7 @@ status: current
 | Token | The symbol that injects a port, because an interface leaves nothing to inject by type at runtime | An authentication token | `LOGGER`, `COMMAND_BUS`, `METRICS` |
 | Subpath | An entry point of the package, one per module | A route | `package.json:exports` |
 | Execution context | Correlation id, causation id, user and tenant of what is being handled | `ExecutionContext` of NestJS, which describes the call of a handler | `currentExecutionContext()` of ddd-kit |
-| Message | A command, a query or a domain event | A message of a broker | `Command`, `Query`, `DomainEvent` of ddd-kit |
+| Message | A command, a query or a domain event | A job of a queue | `Command`, `Query`, `DomainEvent` of ddd-kit |
 | Correlation id | Identifies everything that one request causes | Causation id | `x-correlation-id` |
 | Causation id | The id of the message that directly caused this one; `null` for a request | Correlation id | `causationId` |
 | Command | Asks for a change; it has exactly one handler | Event | `@CommandHandler` |
@@ -35,6 +35,10 @@ status: current
 | Unit of work | Work whose changes are committed together or not at all | A database connection | `IUnitOfWork`, `UNIT_OF_WORK` |
 | Outbox | Integration events stored with the data until a relay delivers them | The `EventBus`, which works inside one process | `IOutbox`, `OUTBOX` |
 | Inbox | The ids of received messages, so a repeated one is not processed twice | A queue of incoming messages | `IInbox`, `INBOX` |
+| Dead letter | An event that was given up, kept with its last error so it can be replayed | A failed job of a queue | `IDeadLetterQueue`, `DEAD_LETTER_QUEUE` |
+| Integration event | A versioned event that crosses to other applications | A domain event, which stays in the process | `IntegrationEvent`, `@IntegrationEventHandler` |
+| Relay | What sends the pending entries of the outbox | The publisher, which sends one event | `OutboxRelay` |
+| Subscriber | An application that gets the events through a queue of its own | A handler of the `EventBus` | `relay.queues`, `consumer.queue` |
 | Event store | The events of each aggregate, kept as streams from which it is rebuilt | The outbox, whose entries are deleted once sent | `IEventStore`, `EVENT_STORE` |
 | Position | The place of a stored event among those of every stream | The version, its place in its own stream | `readAll`, `IStoredEvent` |
 | Claim | Taking an outbox entry or a message id so that nobody else takes it | A claim of an authentication token | `claimPending`, `IInbox.claim` |

@@ -22,6 +22,7 @@
 | [graphql](features/graphql/README.md) | Runs GraphQL on Apollo with criteria, errors and a complexity limit | None |
 | [auth](features/auth/README.md) | Asks each route for a credential and its permissions | [Request](features/auth/README.md#flow-of-a-request) |
 | [metrics](features/metrics/README.md) | Records `IMetrics` and serves it to Prometheus | [Scrape](features/metrics/README.md#flow-of-a-scrape) |
+| [messaging](features/messaging/README.md) | Sends the outbox and handles events over BullMQ | [Event](features/messaging/README.md#flow-of-an-event) |
 
 ## Decisions
 

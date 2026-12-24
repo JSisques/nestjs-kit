@@ -6,9 +6,10 @@ minimumReleaseAgeExclude:
   - '@nestjs/testing@12.7.6'
   - '@nestjs/platform-express@12.7.6'
   - '@nestjs/platform-fastify@12.7.6'
-# Optional native builds of the test containers client, and a postinstall of Apollo that only warns. The tests need neither.
+# Optional native builds of the test containers client and of BullMQ, and a postinstall of Apollo that only warns. The tests need neither.
 allowBuilds:
   '@apollo/protobufjs': false
   cpu-features: false
+  msgpackr-extract: false
   protobufjs: false
   ssh2: false

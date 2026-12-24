@@ -5,7 +5,7 @@ sources:
   - package.json
   - src/*/index.ts
   - src/cqrs/imports.spec.ts
-verified: ece3709
+verified: ede4b8b
 status: current
 ---
 
@@ -26,9 +26,11 @@ flowchart LR
         mikro["MikroORM 7<br/>(optional)"]
         mcpsdk["MCP SDK<br/>(optional)"]
         otel["OpenTelemetry<br/>(optional)"]
+        bull["BullMQ and ioredis<br/>(optional)"]
         apollo["NestJS GraphQL and Apollo<br/>(optional)"]
     end
     db[("PostgreSQL")]
+    redis[("Redis")]
     npm["npm registry"]
     client -->|"Sends HTTP requests to"| app
     ai(["MCP client"]) -->|"Calls the tools of"| app
@@ -43,6 +45,8 @@ flowchart LR
     kit -->|"Stores data with"| mikro
     kit -->|"Answers MCP messages with"| mcpsdk
     kit -->|"Records metrics with"| otel
+    kit -->|"Sends and takes events with"| bull
+    bull -->|"Reads and writes"| redis
     kit -->|"Serves GraphQL with"| apollo
     mikro -->|"Reads and writes"| db
     npm -->|"Delivers the package to"| app
@@ -57,10 +61,12 @@ flowchart LR
 | `@mikro-orm/core`, `@mikro-orm/postgresql` | Run the persistence of `/mikro-orm`; the application configures them, with `@mikro-orm/nestjs` | Optional peers |
 | `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
 | `@opentelemetry/api`, `@opentelemetry/sdk-metrics`, `@opentelemetry/exporter-prometheus` | Record and serialize the metrics of `/metrics` | Optional peers |
+| `bullmq`, `ioredis` | Run the queues of `/messaging` | Optional peers |
+| Redis | Holds one queue for each subscriber | Through the connection options of `/messaging` |
 | `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` | Serve GraphQL and count the complexity for `/graphql`; the application adds the Apollo integration of its adapter | Optional peers |
 | Prometheus | Reads `/metrics` with its bearer token | HTTP |
 | Other metric destinations | Receive the metrics, such as an OpenTelemetry collector | The `readers` that the application passes to `/metrics` |
-| PostgreSQL | Stores the data, the outbox, the inbox and the event store | Through the MikroORM of the application |
+| PostgreSQL | Stores the data, the outbox, the inbox, the event store and the dead letters | Through the MikroORM of the application |
 | npm registry | Distributes the package; see [release and publish](../operations/release-and-publish.md) | Trusted publishing (OIDC) |
 
 The version ranges are in `package.json:peerDependencies`. The application and the kit must share a single copy of ddd-kit, because two copies break `instanceof` and the context store ([ADR-0003](../decisions/0003-one-package-with-a-subpath-per-module.md)).
@@ -80,6 +86,7 @@ flowchart TB
     mcp["/mcp"]
     graphql["/graphql"]
     metrics["/metrics"]
+    messaging["/messaging"]
     auth["/auth"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
     shared["src/shared<br/>(internal)"]
@@ -99,11 +106,14 @@ flowchart TB
     http --> shared
     health --> shared
     mcp --> shared
+    messaging --> token
+    messaging -->|"Port tokens"| mikroorm
+    messaging --> shared
     mcp -->|"Principal"| context
     auth -->|"Principal"| context
     auth --> shared
 ```
 
-The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens.
+The arrows are the only imports between folders. `/context` and `/mikro-orm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` imports only the tokens of `/mikro-orm`, not its code.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics` and `/auth` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, and that only `/metrics` loads OpenTelemetry. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging` and `/auth` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/metrics` loads OpenTelemetry, and that only `/messaging` loads BullMQ and ioredis. The root entry point, `src/index.ts`, exports nothing.

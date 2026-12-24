@@ -15,3 +15,6 @@ export const EVENT_STORE = Symbol('EVENT_STORE');
 
 /** Injection token of the `IInbox` of ddd-kit, which is a `MikroOrmInbox`. */
 export const INBOX = Symbol('INBOX');
+
+/** Injection token of the `IDeadLetterQueue` of ddd-kit, which is a `MikroOrmDeadLetterQueue`. */
+export const DEAD_LETTER_QUEUE = Symbol('DEAD_LETTER_QUEUE');
