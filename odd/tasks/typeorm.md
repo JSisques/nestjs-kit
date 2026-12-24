@@ -30,8 +30,8 @@ Decided by the parent. The behavior is that of `/mikro-orm` unless this says oth
 
 - [x] T1 (S1, S2) Module, unit of work, middleware, ADR-0021. Inline. Merged as 8436940 (#55).
 - [x] T2 (S1) Repositories and `Criteria`. Worker. Merged as 88a3d38 (#56).
-- [x] T3 (S1, S3, S4, S5) Outbox, inbox and dead letter queue, shared tokens, the rule of S5 in the docs of both modules. Worker. Branch `feat/typeorm-outbox-inbox`.
-- [ ] T4 (S3, S4) Event store. Branch `feat/typeorm-event-store`, on T3.
+- [x] T3 (S1, S3, S4, S5) Outbox, inbox and dead letter queue, shared tokens, the rule of S5 in the docs of both modules. Worker. Merged as 4bc9f7e (#57).
+- [x] T4 (S3, S4) Event store. Worker. Branch `feat/typeorm-event-store`.
 
 Docs in each task: README, ROADMAP, ADR index, feature page, errors.
 
@@ -53,3 +53,7 @@ Docs in each task: README, ROADMAP, ADR index, feature page, errors.
 - L14 (user, verbatim): "Fusiona cuando el ci este en verde y limpia", to PR #56.
 - L15 (T3 evidence): `pnpm check`, 923 tests pass, and `src/typeorm` on TypeORM 1.0.0. The SQL of the outbox, the inbox and the dead letter queue moved to `src/shared`, over `ISqlSession`; the specs of `/mikro-orm` and `/messaging` pass unedited. `tables.spec.ts` proves that both ORMs create the same tables.
 - L16 (T3 review and verification): the native review approved it. The verifier found no fault in the code: the same SQL for `/mikro-orm` in 84 comparisons, 900 deliveries of 60 messages with random failures stored once each, 600 entries sent once by six relays. The commands of the migrations in the README ended well without creating the tables: fixed.
+- L17 (user, verbatim): "Si", to merging PR #57 once its CI is green.
+- L18 (T4 evidence): `pnpm check`, 940 tests pass, and `src/typeorm` on TypeORM 1.0.0. The SQL of the event store moved to `src/shared` unchanged, and the spec of `/mikro-orm` passes unedited. An append through one ORM waits for one through the other on the same table.
+- L19 (T4): `messaging.spec.ts` failed once. It replayed a dead letter before the inbox had released its claim, which is rejected: reproduced with a slow release, and both specs now wait for it.
+- L20 (T4 review and verification): the native review approved it. The verifier found nothing missing in S1-S6: random concurrent appends through both ORMs left no gap and no lost event, and the packed kit runs in an application that has only TypeORM.

@@ -37,7 +37,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue | `0.2.0`; the event store and the dead letter queue, next |
-| `/typeorm` | Runs each command in a TypeORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox and the dead letter queue | Next |
+| `/typeorm` | Runs each command in a TypeORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue | Next |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
@@ -491,7 +491,7 @@ await deadLetters.remove(entry.id);
 
 ## `/typeorm`
 
-It implements the unit of work, the repositories, the outbox, the inbox and the dead letter queue of ddd-kit with [TypeORM](https://typeorm.io) 1 on PostgreSQL. The application installs `typeorm`, `pg` and `@nestjs/typeorm`, and configures the default `DataSource` itself.
+It implements the unit of work, the repositories, the outbox, the inbox, the event store and the dead letter queue of ddd-kit with [TypeORM](https://typeorm.io) 1 on PostgreSQL. The application installs `typeorm`, `pg` and `@nestjs/typeorm`, and configures the default `DataSource` itself.
 
 ```ts
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -599,12 +599,22 @@ TypeOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
 | `inboxLeaseMs` | `300000` (5 minutes) | How long a claim that nothing completes or releases keeps others out |
+| `events` | none | How the [event store](#event-store-1) builds each event again, by its `EVENT_NAME` |
 
 What differs from `/mikro-orm`:
 
-- They join only a `run` of the unit of work, not your own `dataSource.transaction`. Like `manager`, they throw `UnitOfWorkNotActiveException` in code that outlived its run: start workers, timers and relays when the application starts, not inside a command.
+- The outbox, the inbox and the dead letter queue join only a `run` of the unit of work, not your own `dataSource.transaction`. Like `manager`, they throw `UnitOfWorkNotActiveException` in code that outlived its run: start workers, timers and relays when the application starts, not inside a command.
 - The tables are in the `schema` of the entity or of the `DataSource`, or else in the `search_path` of the connection.
 - The entities name their columns. A naming strategy that renames a column even when it has a name, unlike the usual ones, creates tables that the kit cannot use.
+
+### Event store
+
+`EVENT_STORE` works [as in `/mikro-orm`](#event-store), and is a `TypeOrmEventStore`. Add `StoredEventEntity` of `@jsisques/nestjs-kit/typeorm` to the `entities` of the `DataSource`, create its table, `stored_events`, with a migration, and declare the events in `events` of `TypeOrmPersistenceModule.forRoot`.
+
+What differs from `/mikro-orm`, besides the points above:
+
+- `append` in your own `dataSource.transaction` does not join it, and commits on its own.
+- In code that outlived its run, `read` and `readAll` throw, but `append` still commits on its own.
 
 A change in the tables of the kit is released as a breaking change, with the SQL that it needs in the release notes.
 

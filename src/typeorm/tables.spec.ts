@@ -25,7 +25,7 @@ it('should create the tables of /mikro-orm, and leave nothing for another migrat
     driver: PostgreSqlDriver,
     clientUrl: url,
     schema: 'mikro',
-    entities: [mikroOrm.OutboxMessageEntity, mikroOrm.InboxMessageEntity, mikroOrm.DeadLetterMessageEntity],
+    entities: [mikroOrm.OutboxMessageEntity, mikroOrm.InboxMessageEntity, mikroOrm.DeadLetterMessageEntity, mikroOrm.StoredEventEntity],
   });
   await mikro.schema.create();
   await mikro.close(true);
@@ -33,7 +33,7 @@ it('should create the tables of /mikro-orm, and leave nothing for another migrat
     type: 'postgres',
     url,
     schema: 'typed',
-    entities: [typeOrm.OutboxMessageEntity, typeOrm.InboxMessageEntity, typeOrm.DeadLetterMessageEntity],
+    entities: [typeOrm.OutboxMessageEntity, typeOrm.InboxMessageEntity, typeOrm.DeadLetterMessageEntity, typeOrm.StoredEventEntity],
   }).initialize();
   try {
     await dataSource.query('create schema typed');
@@ -58,7 +58,7 @@ it('should create the tables of /mikro-orm, and leave nothing for another migrat
     };
     const expected = await read('mikro');
 
-    expect(expected.columns).toHaveLength(17);
+    expect(expected.columns).toHaveLength(22);
     expect(await read('typed')).toStrictEqual(expected);
     expect((await dataSource.driver.createSchemaBuilder().log()).upQueries).toStrictEqual([]);
   } finally {
