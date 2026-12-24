@@ -5,7 +5,7 @@
 
 ## Decision
 
-`MikroOrmEventStore` takes an advisory lock on its table before an append gets its position, and holds it until the transaction ends. The application declares, by `EVENT_NAME`, the function that builds each event again. The table belongs to the migrations of the application, like those of the outbox and the inbox.
+The event store of each ORM, `MikroOrmEventStore` and `TypeOrmEventStore`, takes an advisory lock on its table before an append gets its position, and holds it until the transaction ends. The application declares, by `EVENT_NAME`, the function that builds each event again. The table belongs to the migrations of the application, like those of the outbox and the inbox.
 
 ## Context
 

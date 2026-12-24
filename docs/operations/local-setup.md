@@ -18,7 +18,7 @@ status: current
 |---|---|---|
 | Node.js | `^20.19.0 \|\| ^22.13.0 \|\| >=24` (CI uses 26, and the lowest version of each line) | `package.json:engines`, `.github/workflows/ci.yml` |
 | pnpm | `12.30.1` | `package.json:packageManager` |
-| Docker | Running | The tests of `src/mikro-orm` and `src/typeorm` start PostgreSQL 18, and those of `src/messaging` and one of `src/mikro-orm` start Redis 8, in containers that they remove |
+| Docker | Running | The tests of `src/mikro-orm` and `src/typeorm` start PostgreSQL 18, and those of `src/messaging` and one each of `src/mikro-orm` and `src/typeorm` start Redis 8, in containers that they remove |
 
 ## Install and check
 

@@ -56,3 +56,4 @@ Docs in each task: README, ROADMAP, ADR index, feature page, errors.
 - L17 (user, verbatim): "Si", to merging PR #57 once its CI is green.
 - L18 (T4 evidence): `pnpm check`, 940 tests pass, and `src/typeorm` on TypeORM 1.0.0. The SQL of the event store moved to `src/shared` unchanged, and the spec of `/mikro-orm` passes unedited. An append through one ORM waits for one through the other on the same table.
 - L19 (T4): `messaging.spec.ts` failed once. It replayed a dead letter before the inbox had released its claim, which is rejected: reproduced with a slow release, and both specs now wait for it.
+- L20 (T4 review and verification): the native review approved it. The verifier found nothing missing in S1-S6: random concurrent appends through both ORMs left no gap and no lost event, and the packed kit runs in an application that has only TypeORM.

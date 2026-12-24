@@ -9,7 +9,7 @@ import {
   type IEventMetadata,
   type IEventStore,
 } from '@jsisques/ddd-kit/domain';
-import { EventSourcedRepository } from '@jsisques/ddd-kit/infrastructure';
+import { EventSourcedRepository, UnitOfWorkNotActiveException } from '@jsisques/ddd-kit/infrastructure';
 import { MikroORM } from '@mikro-orm/core';
 import { PostgreSqlDriver } from '@mikro-orm/postgresql';
 import { Test } from '@nestjs/testing';
@@ -281,6 +281,22 @@ describe('with a unit of work', () => {
     expect(await items()).toStrictEqual([]);
     await store.append('s', [added(1)], 0);
     expect(versions(await store.read('s', 0))).toStrictEqual([1]);
+  });
+
+  it('should reject the reads of code that outlived its run', async () => {
+    const { store, unitOfWork } = await start();
+    let end = (): void => {};
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    let late: Promise<unknown>[] = [];
+
+    await unitOfWork.run(() => {
+      late = [ended.then(() => store.read('s-1', 1)), ended.then(() => store.readAll(0))];
+    });
+    end();
+
+    for (const read of late) await expect(read).rejects.toThrow(UnitOfWorkNotActiveException);
   });
 
   it('should commit on its own an append that outlived its run', async () => {
