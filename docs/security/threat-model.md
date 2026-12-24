@@ -134,6 +134,7 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Spoofing | Another site sends a request with the cookie of the user (CSRF) | None | Set `SameSite`, `HttpOnly` and `Secure` on the cookie, and change nothing in a `GET` |
 | Information disclosure | The answer tells why a credential or a permission failed | The messages of the 401 and the 403 are always the same | None |
 | Denial of service | Many requests with invalid credentials reach the `IAuthenticator` | None | No rate limit: add one before the application |
+| Spoofing | A message reaches a microservice added with `connectMicroservice` | None: NestJS runs no global guard there | Set `inheritAppConfig`, which rejects what is not `@Public()`, or authenticate in the application |
 | Elevation of privilege | A route is forgotten | It needs a credential by default | It needs no permission: declare them with `@RequirePermissions` |
 | Elevation of privilege | `@RequirePermissions` without an `IAuthorizer`, or on a `@Public()` route | 500 and 401: the route stays closed | None |
 | Elevation of privilege | A user reads the order of another user | None: permissions do not know about resources | Check the owner in the handler |

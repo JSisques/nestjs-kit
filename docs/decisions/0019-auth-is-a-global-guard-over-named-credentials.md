@@ -38,7 +38,8 @@ Atalaya signs in with GitHub. It has the session of the web and a token for the 
 
 ## Consequences
 
-- Global guards also run for GraphQL resolvers, where this one fails unless the resolver is `@Public()`. `/graphql` needs its own decision.
+- Global guards also run for GraphQL resolvers and the messages of WebSocket gateways, where this one fails unless they are `@Public()`. `/graphql` needs its own decision.
+- NestJS runs no global guard in a microservice added with `connectMicroservice`, unless it has `inheritAppConfig`: `/auth` does not protect it.
 - The kit does not protect the cookie against CSRF: its attributes belong to the application.
 - A message that comes from the outbox or a broker has no credential. If its handler needs it, put it in the message.
 - `/context` holds the principal in its own `AsyncLocalStorage`, because a guard cannot wrap the handler that runs after it.

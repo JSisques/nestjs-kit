@@ -24,7 +24,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ContextModule, setPrincipal } from '../context/index.js';
 import { COMMAND_BUS, CommandHandler, CqrsModule, EVENT_BUS, EventHandler, QUERY_BUS, QueryHandler } from '../cqrs/index.js';
 import { GraphqlModule } from '../graphql/index.js';
+import { HealthModule } from '../health/index.js';
 import { AUTHENTICATOR, McpModule, McpTool } from '../mcp/index.js';
+import { MetricsModule } from '../metrics/index.js';
 import {
   AuthModule,
   AUTHORIZER,
@@ -382,6 +384,19 @@ describe.each(adapters)('AuthModule on %s', (_name, adapter) => {
     expect(status).toBe(500);
     expect(JSON.stringify(json)).not.toContain('s3cret');
     expect(runs).toBe(0);
+  });
+
+  it('should leave the probes open and /metrics to its own token', async () => {
+    @Module({ imports: [appModule(), HealthModule.forRoot(), MetricsModule.forRoot({ token: 'scrape' })] })
+    class ObservedModule {}
+    await start(ObservedModule);
+    const status = async (path: string, headers = {}) => (await fetch(`${url}${path}`, { headers })).status;
+
+    expect(await status('/health/live')).toBe(200);
+    expect(await status('/health/ready')).toBe(200);
+    expect(await status('/metrics', { authorization: 'Bearer scrape' })).toBe(200);
+    expect(await status('/metrics', { cookie: 'sid=web-ana' })).toBe(401);
+    expect(seenTokens).toStrictEqual([]);
   });
 
   it('should leave /mcp to its own authenticator, and tell its tools that the credential is mcp', async () => {

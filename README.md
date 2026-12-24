@@ -882,7 +882,8 @@ It is `undefined` without an authenticated request, such as in a message that co
 
 - **CSRF.** Browsers send the cookie on their own: set `SameSite`, `HttpOnly` and `Secure` on it.
 - **Routes that are not controllers.** `/health` and `/metrics` do not go through guards.
-- **GraphQL.** The guard rejects every resolver that is not `@Public()`; authenticate those in the application.
+- **GraphQL and WebSockets.** The guard rejects every resolver, and every message of a gateway, that is not `@Public()`; authenticate those in the application.
+- **Microservices.** NestJS runs no global guard for one that `connectMicroservice` adds, so its handlers are open. With `inheritAppConfig: true`, the guard rejects those that are not `@Public()`.
 
 ## Requirements
 
