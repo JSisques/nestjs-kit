@@ -1,0 +1,60 @@
+---
+title: GraphQL
+owner: JSisques
+sources:
+  - src/graphql/**
+  - src/shared/**
+verified: e5e4ac5
+status: current
+---
+
+# GraphQL
+
+`GraphqlModule` runs `@nestjs/graphql` on Apollo with the criteria inputs of the kit, its errors and a limit of complexity ([ADR-0015](../../decisions/0015-graphql-runs-on-apollo-without-subscriptions.md)). For usage and options, see [`/graphql` in the README](../../../README.md#graphql).
+
+## Components (C4 level 3)
+
+```mermaid
+flowchart LR
+    client["GraphQL client"]
+    subgraph kit["/graphql"]
+        limit["complexityLimit<br/>(Apollo plugin)"]
+        arg["@CriteriaArg"]
+        errors["formatErrors"]
+    end
+    apollo["Apollo Server<br/>through @nestjs/graphql"]
+    resolvers["Resolvers of the application"]
+    client -->|"POST /graphql"| apollo
+    apollo -->|"Counts the operation with"| limit
+    apollo -->|"Reads the arguments with"| arg
+    arg -->|"Hands a Criteria to"| resolvers
+    apollo -->|"Formats every error with"| errors
+```
+
+| Component | Responsibility | Code |
+|---|---|---|
+| `GraphqlModule` | Checks `maxComplexity` and builds the options of the driver | `src/graphql/graphql.module.ts` |
+| `complexityLimit` | Refuses an operation above the limit, or one that cannot be counted | `src/graphql/complexity-limit.ts` |
+| `formatErrors` | Gives each error its code and status, hides the internals and logs them | `src/graphql/format-errors.ts` |
+| `CriteriaArg` | Builds the `Criteria` of the argument and checks its fields | `src/graphql/criteria-arg.decorator.ts` |
+| `CriteriaInput` and the other inputs | The GraphQL types of the criteria | `src/graphql/criteria.input.ts` |
+
+## Design notes
+
+- **The limit is in `didResolveOperation`.** It is the first moment with the variables and the chosen operation, and no resolver has run.
+- **What cannot be counted does not run.** Wrong variables and too many nodes answer 400. Apollo would answer 500 to an error of a plugin, so the kit sets the status.
+- **A cost is never negative.** `complexity` functions read arguments that nobody has checked yet: a negative page size would pay for the rest of the query, so it counts as 0.
+- **`autoTransformHttpErrors` is off.** The `formatError` of the kit maps the `HttpException`, and needs what was thrown as it was.
+- **The providers are looked up per error.** `ErrorStatuses` and `LOGGER` may not exist yet when the options of the driver are built.
+- **No stacktrace by default.** Apollo sends it whenever `NODE_ENV` is not `production`.
+- **NestJS logs the error too.** `ProblemDetailsFilter` leaves what is not HTTP to NestJS, which writes an `ExceptionsHandler` entry for every exception of a resolver that is not an `HttpException`, also below 500, before the kit formats it. The kit leaves that as it is.
+- **Tests run one copy of `graphql`.** `vitest.config.ts` points `graphql` to `index.js`: otherwise Vitest would give the sources another build than Node.js gives the libraries.
+
+## Depends on / used by
+
+- Uses: ddd-kit (`application`, `domain`, `graphql`, `infrastructure`, `transport`), `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity`, the statuses of [http](../http/README.md) if it is imported, and the `LOGGER` token of [logging](../logging/README.md). It does not load pino.
+- Used by: GraphQL clients.
+
+## See also
+
+[Error catalog](../../operations/errors.md) · [Threat model](../../security/threat-model.md)

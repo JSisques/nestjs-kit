@@ -10,6 +10,9 @@ const openTelemetryRuns = major > 22 || (major === 22 && minor >= 15);
 if (!openTelemetryRuns) console.warn(`Skipping src/metrics: OpenTelemetry needs Node.js >=22.15, and this is ${process.versions.node}`);
 
 export default defineConfig({
+  // Vitest would load the `module` build of graphql 16 for the sources and Node.js the `main` one for the libraries,
+  // and graphql rejects the types of another copy of itself.
+  resolve: { alias: [{ find: /^graphql$/, replacement: 'graphql/index.js' }] },
   test: {
     include: ['src/**/*.spec.ts', 'tests/**/*.spec.ts'],
     exclude: [

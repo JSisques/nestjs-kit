@@ -8,6 +8,7 @@ sources:
   - src/logging/write.ts
   - src/mikro-orm/**
   - src/mcp/**
+  - src/graphql/**
   - src/metrics/**
   - src/shared/**
 verified: ece3709
@@ -31,6 +32,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be an MCP tool: …` | The same two causes, in a tool | `src/shared/assert-singleton.ts` |
 | `McpToolRegistry: a tool named "<name>" is already registered` | Two tools share a `name` | ddd-kit, `McpToolRegistry` |
 | `McpModule: provide an IAuthenticator under AUTHENTICATOR, or set allowAnonymous to serve the tools to anyone.` | No module provides `AUTHENTICATOR` | `src/mcp/mcp-endpoint.ts` |
+| `GraphqlModule: maxComplexity must be a finite number > 0` | `maxComplexity` is missing or not positive, often an environment variable that is not set | `src/graphql/graphql.module.ts` |
 | `MetricsModule: set a token or readers, or set allowAnonymous to serve the metrics to anyone.` | `token` is missing or empty, often because its environment variable is not set, and there are no `readers` | `src/metrics/metrics.module.ts` |
 | `MetricsModule: the token cannot contain whitespace.` | Often the final line break of a secret file | `src/metrics/metrics.module.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
@@ -82,6 +84,20 @@ These come from `/mcp`, with or without `HttpErrorsModule`.
 | 200 with a JSON-RPC `error` | An unknown tool or method | Fix the client |
 | 200 with `isError` | The tool failed; its `code` and `status` are those of the exception | From 500 on, search the log for `MCP tool failed` |
 
+## A GraphQL request fails
+
+These come from `/graphql`, with or without `HttpErrorsModule`. Each error has its `code` in `extensions`, and those of the kit their `status`.
+
+| Answer | Cause | What to do |
+|---|---|---|
+| 400 `QUERY_TOO_COMPLEX` | The operation costs more than `maxComplexity`; no resolver runs | Ask for less, or raise the limit |
+| 400 `BAD_USER_INPUT` | Wrong variables, or a query with too many nodes to count | Fix the client |
+| 400 `GRAPHQL_PARSE_FAILED` or `GRAPHQL_VALIDATION_FAILED` | The query is not valid for the schema | Fix the client |
+| 400 `INVALID_REQUEST` | A scalar of the application rejected a value | Fix the client |
+| 200 with `INVALID_REQUEST` | `@CriteriaArg` rejected a value or the page; every issue in `errors` | Fix the client |
+| 200 with `INVALID_FILTER_FIELD` | A filter or sort outside the `FilterFieldRegistry` | Fix the client |
+| 200 with the code of an exception, or the name of a status | A resolver or a guard failed | Below 500 the message says why; from 500 on, search the log for `GraphQL request failed` |
+
 ## A scrape fails
 
 With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is set: there is no route.
@@ -95,6 +111,7 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Request failed` | `error` | A request answered 500 or more (`src/http/problem-details.filter.ts`) |
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
+| `GraphQL request failed` | `error` | An error of GraphQL with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/graphql/format-errors.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `<message> error` | `error` | A command, a query or a batch of events failed (`ObservabilityBusMiddleware` of ddd-kit) |
 | Any entry with `fields: "[unserializable fields]"` | That of the entry | Its fields could not be read (`src/logging/write.ts`) |

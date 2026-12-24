@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, metrics. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/mcp` needs `@modelcontextprotocol/sdk`, and `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, and `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -38,6 +38,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox and the inbox | `0.2.0` |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
+| `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 
 ## `/context`
@@ -456,6 +457,147 @@ Without an authenticator the application does not start, unless `allowAnonymous`
 
 A tool that fails answers a result with `isError` and the `code`, `status` and `message` of the exception. The statuses are those of `HttpErrorsModule`, or of ddd-kit without it. An exception without a declared status counts as 500: the message is then generic, and the error is logged as `MCP tool failed` through the `ILogger` under `LOGGER` (also exported by `/mcp`) or else the `ConsoleLogger` of ddd-kit.
 
+## `/graphql`
+
+It runs [`@nestjs/graphql`](https://docs.nestjs.com/graphql/quick-start) on [Apollo Server](https://www.apollographql.com/docs/apollo-server) 5, with criteria inputs, the errors of the kit and a limit on how much a query may ask for. It works on Express and Fastify.
+
+```sh
+npm install @nestjs/graphql @nestjs/apollo @apollo/server graphql graphql-query-complexity
+npm install @as-integrations/express5 # on Express
+npm install @as-integrations/fastify  # on Fastify
+```
+
+```ts
+import { GraphqlModule } from '@jsisques/nestjs-kit/graphql';
+
+@Module({
+  imports: [ContextModule, CqrsModule.forRoot(), GraphqlModule.forRoot({ autoSchemaFile: true, maxComplexity: 500 }), OrdersModule],
+})
+export class AppModule {}
+```
+
+Use it instead of `GraphQLModule.forRoot`. Resolvers, types and guards are those of `@nestjs/graphql`.
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `maxComplexity` | required | The highest complexity of an operation; a finite number above 0 |
+| `includeStacktraceInErrorResponses` | `false` | Sends the stack of each error to the client |
+| Any other option of `ApolloDriverConfig` | that of `@nestjs/apollo` | Passed as it is, such as `autoSchemaFile`, `path`, `plugins` or `introspection` |
+
+`driver`, `formatError` and `autoTransformHttpErrors` belong to the kit, and `subscriptions` and `installSubscriptionHandlers` are not accepted.
+
+### Filters and pagination
+
+`@CriteriaArg` adds a `criteria` argument to a query and gives the resolver the `Criteria`, already checked against the `FilterFieldRegistry`:
+
+```ts
+import { CriteriaArg } from '@jsisques/nestjs-kit/graphql';
+
+const orderCriteria: IParseCriteriaOptions = {
+  fields: new FilterFieldRegistry({ status: ['eq', 'in'], createdAt: ['gte'] }),
+  fieldTypes: { createdAt: 'date' },
+  defaultPageSize: 10,
+  maxPageSize: 50,
+};
+
+@Resolver(() => Order)
+export class OrdersResolver {
+  constructor(@Inject(QUERY_BUS) private readonly queries: IQueryBus) {}
+
+  @Query(() => [Order])
+  orders(@CriteriaArg(orderCriteria) criteria: Criteria) {
+    return this.queries.ask(new FindOrders(criteria));
+  }
+}
+```
+
+A client asks:
+
+```graphql
+query {
+  orders(
+    criteria: {
+      filters: [{ field: "status", operator: in, value: ["open", "paid"] }, { field: "createdAt", operator: gte, value: "2026-01-01" }]
+      sorts: [{ field: "createdAt", direction: desc }]
+      pagination: { page: 2, pageSize: 20 }
+    }
+  ) {
+    id
+  }
+}
+```
+
+The options are those of `parseCriteria`. The operators are those of ddd-kit, and `value` takes a string, number, boolean, `null` or, for `in`, a list. A `fieldTypes` entry converts the text of a value, as in the query string. `CriteriaInput`, `FilterInput`, `SortInput` and `PaginationInput` are exported for your own inputs. Always set `maxPageSize`: without it a page has no limit.
+
+### Errors
+
+Each error carries the `code` and `status` of the kit in its `extensions`:
+
+```json
+{
+  "errors": [
+    {
+      "message": "The request is not valid: 1 problem",
+      "locations": [{ "line": 1, "column": 3 }],
+      "path": ["orders"],
+      "extensions": {
+        "code": "INVALID_REQUEST",
+        "status": 400,
+        "errors": [{ "parameter": "pagination.pageSize", "detail": "must be at most 50" }]
+      }
+    }
+  ],
+  "data": null
+}
+```
+
+| What was thrown | `status` | `code` | `message` |
+|---|---|---|---|
+| Domain or application exception | Declared in `HttpErrorsModule`, else that of ddd-kit, else 500 | Its code | Its message |
+| `HttpException` of NestJS, such as that of a guard | Its own | Name of the status, such as `FORBIDDEN` | Its message; a list of messages goes in `errors` |
+| Anything else | 500 | `INTERNAL_ERROR` | Generic |
+
+From 500 on, the message is generic, there are no `errors`, and the error is logged once as `GraphQL request failed`, through the `ILogger` under `LOGGER` (also exported by `/graphql`) or else the `ConsoleLogger` of ddd-kit. NestJS also writes its own `ExceptionsHandler` entry for what a resolver throws, except an `HttpException`, whatever its status.
+
+Syntax and validation errors, and a `GraphQLError` that you throw, go out with their own codes. As usual in GraphQL, the HTTP status of a response whose query ran is 200; a query that is refused before it runs answers 400.
+
+### Complexity limit
+
+The complexity of each operation is counted before any resolver runs. Above `maxComplexity`, it answers 400:
+
+```json
+{
+  "errors": [
+    {
+      "message": "The query has a complexity of 1020, above the maximum of 500",
+      "extensions": { "code": "QUERY_TOO_COMPLEX", "status": 400 }
+    }
+  ]
+}
+```
+
+- Each field costs 1, and its selected fields add theirs. A field whose name starts with `__`, such as `__typename` or `__schema`, is free.
+- A list costs the same whatever its page size, unless you declare otherwise: `orders { id name }` costs 3 for one order or for fifty.
+- The `complexity` option of `@Query`, `@Field` and `@ResolveField` changes the cost of a field: a number, added to that of its selection, or a function, which gives the whole cost.
+
+For a list that should cost as many times as its page is long:
+
+```ts
+@Query(() => [Order], {
+  complexity: ({ args, childComplexity }) => childComplexity * (args.criteria?.pagination?.pageSize ?? 10),
+})
+orders(@CriteriaArg(orderCriteria) criteria: Criteria) {}
+```
+
+Use your own default page size. The arguments are not checked yet when the function runs; a negative cost counts as 0.
+
+### Not covered
+
+- Subscriptions: the WebSocket server of `@nestjs/apollo` also runs queries and skips the limit.
+- Schema-first inputs: `@CriteriaArg` and the input classes are code-first.
+- Mercurius.
+- Apollo Server 6, until `@nestjs/apollo` takes it.
+
 ## `/metrics`
 
 It records metrics with [OpenTelemetry](https://opentelemetry.io), serves them to [Prometheus](https://prometheus.io) and can send them to other destinations. It works on Express and Fastify. The application installs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`.
@@ -581,6 +723,7 @@ this.metrics.observe('payment.duration', 120); // payment_duration
 - An ESM project
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
+- For `/graphql`: `@nestjs/graphql` and `@nestjs/apollo` 14.3 or later, `@apollo/server` 5.5.5 or later, `graphql` 16.11 or later, within 16.x, `graphql-query-complexity` 2.x and, depending on the adapter, `@as-integrations/express5` or `@as-integrations/fastify`
 - For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
 
 ## Documentation

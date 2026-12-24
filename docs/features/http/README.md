@@ -4,6 +4,7 @@ owner: JSisques
 sources:
   - src/http/**
   - src/shared/find-provider.ts
+  - src/shared/describe-http-error.ts
 verified: ece3709
 status: current
 ---
@@ -50,7 +51,7 @@ flowchart TB
 
 ## Design notes
 
-- **`HttpException`s use a registry of their own.** The application may declare a code such as `NOT_FOUND` with another status, and that must not change the status of the exception.
+- **`HttpException`s use a registry of their own.** The application may declare a code such as `NOT_FOUND` with another status, and that must not change the status of the exception. `/graphql` shares it, in `src/shared/describe-http-error.ts`.
 - **The kit's own statuses can be overridden, declarations cannot disagree.** `ErrorStatuses` keeps the declared codes apart from the registry of ddd-kit.
 - **Other transports are left alone.** The filter returns without acting when the context is not `http`, such as GraphQL or RPC.
 

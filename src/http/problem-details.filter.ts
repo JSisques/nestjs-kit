@@ -1,40 +1,14 @@
-import { ApplicationException, currentExecutionContext, type ILogger } from '@jsisques/ddd-kit/application';
+import { currentExecutionContext, type ILogger } from '@jsisques/ddd-kit/application';
 import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
-import {
-  ErrorStatusRegistry,
-  PROBLEM_JSON_MEDIA_TYPE,
-  toProblemDetails,
-  type IProblemDetails,
-  type IToProblemDetailsOptions,
-} from '@jsisques/ddd-kit/transport';
-import { Catch, HttpException, HttpStatus, Inject, type ArgumentsHost } from '@nestjs/common';
+import { PROBLEM_JSON_MEDIA_TYPE, toProblemDetails, type IProblemDetails } from '@jsisques/ddd-kit/transport';
+import { Catch, HttpException, Inject, type ArgumentsHost } from '@nestjs/common';
 import { BaseExceptionFilter, ModuleRef } from '@nestjs/core';
 
 import { LOGGER } from '../logging/logger.token.js';
+import { describeHttpError } from '../shared/describe-http-error.js';
 import { findProvider } from '../shared/find-provider.js';
 import { ErrorStatuses } from './error-statuses.js';
 import { OPTIONS, type IHttpErrorsOptions } from './options.js';
-
-// Gives an error of NestJS or of the HTTP layer the shape that toProblemDetails reads.
-class HttpStatusError extends ApplicationException {
-  constructor(code: string, message: string) {
-    super(code, message);
-  }
-}
-
-function describeHttpError(
-  status: number,
-  message: string,
-  messages: unknown,
-  options: Omit<IToProblemDetailsOptions, 'registry'>,
-): IProblemDetails {
-  const code = HttpStatus[status] ?? `HTTP_${status}`;
-  // A registry of its own: the application may declare the same code with another status.
-  const registry = new ErrorStatusRegistry({ [code]: status });
-  const problem = toProblemDetails(new HttpStatusError(code, message), { ...options, registry });
-  if (status >= 500 || !Array.isArray(messages)) return problem;
-  return { ...problem, errors: messages.map((detail) => ({ detail: String(detail) })) };
-}
 
 /** Writes every exception of an HTTP request as Problem Details; the rest it leaves to NestJS. */
 @Catch()

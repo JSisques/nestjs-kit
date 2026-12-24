@@ -19,6 +19,7 @@
 | [health](features/health/README.md) | Serves liveness and readiness | [Readiness, shutdown](features/health/flows.md) |
 | [mikro-orm](features/mikro-orm/README.md) | Unit of work, repositories, outbox and inbox on PostgreSQL | [Save, relay, inbox](features/mikro-orm/flows.md) |
 | [mcp](features/mcp/README.md) | Serves commands and queries as MCP tools | [Tool call](features/mcp/flows.md) |
+| [graphql](features/graphql/README.md) | Runs GraphQL on Apollo with criteria, errors and a complexity limit | None |
 | [metrics](features/metrics/README.md) | Records `IMetrics` and serves it to Prometheus | [Scrape](features/metrics/README.md#flow-of-a-scrape) |
 
 ## Decisions
