@@ -28,9 +28,14 @@ interface IScope {
  * connection and mix their savepoints. A nested run that ends after the outer work has settled is
  * discarded and rejects with `UnitOfWorkNotActiveException`; the outer run waits for it before it
  * commits, so a nested run must not wait for the outer one to end.
+ *
+ * A `run` inside an `em.transactional` of the application is nested in it, with the same rule: await
+ * each one before the next.
  */
 export class MikroOrmUnitOfWork implements IUnitOfWork {
   private readonly scopes = new AsyncLocalStorage<IScope>();
+  /** The transactions of the application with a run in progress. */
+  private readonly joined = new WeakSet<object>();
 
   constructor(private readonly orm: MikroORM) {}
 
@@ -55,18 +60,22 @@ export class MikroOrmUnitOfWork implements IUnitOfWork {
     const current = this.scopes.getStore();
     let outer = current;
     while (outer?.open === false) outer = outer.outer;
-    if (outer?.nested) throw new Error('A nested run of this unit of work is still running: await it before starting another one');
+    // Not that of a run which has ended: MikroORM keeps it in the context.
+    const joined = current ? undefined : this.orm.em.getContext(false).getTransactionContext<object>();
+    if (outer?.nested || (joined && this.joined.has(joined))) throw new Error('A nested run of this unit of work is still running: await it before starting another one');
 
     const scope: IScope = { outer, actions: [], open: true };
     // Code that outlived its run still carries the finished transaction of MikroORM, so it starts from a clean fork.
     const stale = !outer && current;
     const running = this.transaction(stale ? this.orm.em.fork({ disableContextResolution: true }) : this.orm.em, scope, work);
     if (outer) outer.nested = running;
+    if (joined) this.joined.add(joined);
     let result: T;
     try {
       result = await running;
     } finally {
       if (outer) outer.nested = undefined;
+      if (joined) this.joined.delete(joined);
     }
 
     if (outer) outer.actions.push(...scope.actions);

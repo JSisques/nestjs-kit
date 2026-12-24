@@ -371,6 +371,38 @@ describe('nested run', () => {
     expect(await committed()).toStrictEqual([]);
   });
 
+  it('should reject a second run while the first runs inside em.transactional, and still commit the first', async () => {
+    const { em, unit, insert } = await start();
+
+    const results = await em.transactional(async () => {
+      const parallel = await Promise.allSettled([unit.run(() => insert('a')), unit.run(() => insert('b'))]);
+      await unit.run(() => insert('c'));
+      return parallel;
+    });
+
+    expect(results).toMatchObject([
+      { status: 'fulfilled' },
+      { status: 'rejected', reason: { message: expect.stringContaining('await it before starting another one') as unknown } },
+    ]);
+    expect(await committed()).toStrictEqual(['a:a', 'c:c']);
+  });
+
+  it('should commit on its own a run started by code that outlived an em.transactional inside a run', async () => {
+    const { em, unit, insert } = await start();
+    const ended = deferred();
+    let late: Promise<void> = Promise.resolve();
+
+    await unit.run(() =>
+      em.transactional(async () => {
+        late = ended.promise.then(() => unit.run(() => insert('late')));
+      }),
+    );
+    ended.resolve();
+    await late;
+
+    expect(await committed()).toStrictEqual(['late:late']);
+  });
+
   it('should commit on its own a run started by code that outlived an earlier run', async () => {
     const { command, unit, add } = await start();
     const gate = deferred();

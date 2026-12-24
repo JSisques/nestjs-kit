@@ -72,7 +72,9 @@ export class MikroOrmEventStore implements IEventStore {
     const table = this.table();
     // Before the position is taken, and until the transaction ends. By the id of the table, which is
     // the same however its schema is found. Then a new statement, to see what the previous holder committed.
-    await this.execute(`select pg_advisory_xact_lock(hashtextextended('stored_events:' || ?::regclass::oid, 0))`, [table]);
+    if (entries.length > 0) {
+      await this.execute(`select pg_advisory_xact_lock(hashtextextended('stored_events:' || ?::regclass::oid, 0))`, [table]);
+    }
     const storedVersion = await this.storedVersion(stream);
     if (expectedVersion !== storedVersion) throw new VersionConflictException(stream, storedVersion, expectedVersion);
     for (const [index, { event }] of entries.entries()) {
@@ -128,9 +130,13 @@ export class MikroOrmEventStore implements IEventStore {
     return factory;
   }
 
-  private toEvent({ name, event }: IRow): DomainEvent {
+  private toEvent({ position, name, event }: IRow): DomainEvent {
     const stored = JSON.parse(event) as StoredEventData;
-    return this.factoryOf(name)({ ...stored, occurredAt: new Date(stored.occurredAt) });
+    try {
+      return this.factoryOf(name)({ ...stored, occurredAt: new Date(stored.occurredAt) });
+    } catch (cause) {
+      throw new Error(`Stored event ${name} at position ${position} cannot be built`, { cause });
+    }
   }
 
   private table(): string {
