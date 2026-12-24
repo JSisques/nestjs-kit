@@ -47,6 +47,10 @@ const options = {
   maxPageSize: 50,
 } as const;
 
+const typedOptions = {
+  fields: new FilterFieldRegistry({ status: { type: 'string', operators: ['eq', 'in'] }, total: 'number', paid: 'boolean', createdAt: 'date' }),
+};
+
 // A scalar of the application that rejects what it gets with a plain Error.
 const Sku = new GraphQLScalarType({
   name: 'Sku',
@@ -81,6 +85,13 @@ class OrdersResolver {
   @Query(() => [Order])
   orders(@CriteriaArg(options) criteria: Criteria): Order[] {
     ran.push('orders');
+    seen.push(criteria);
+    return orders;
+  }
+
+  @Query(() => [Order])
+  typedOrders(@CriteriaArg(typedOptions) criteria: Criteria): Order[] {
+    ran.push('typedOrders');
     seen.push(criteria);
     return orders;
   }
@@ -252,6 +263,36 @@ describe.each(adapters)('GraphqlModule on %s', (_name, adapter) => {
     await ask('{ orders(criteria: { filters: [{ field: "createdAt", operator: gte, value: "2026-01-02" }] }) { id } }');
 
     expect(seen[0]?.filters).toStrictEqual([{ field: 'createdAt', operator: 'gte', value: new Date('2026-01-02') }]);
+  });
+
+  it('should convert the text of the fields declared by their type', async () => {
+    await start();
+
+    await ask(`{ typedOrders(criteria: { filters: [
+      { field: "total", operator: gt, value: "5" }
+      { field: "paid", operator: eq, value: "true" }
+      { field: "createdAt", operator: gte, value: "2026-01-02" }
+    ] }) { id } }`);
+
+    expect(seen[0]?.filters).toStrictEqual([
+      { field: 'total', operator: 'gt', value: 5 },
+      { field: 'paid', operator: 'eq', value: true },
+      { field: 'createdAt', operator: 'gte', value: new Date('2026-01-02') },
+    ]);
+  });
+
+  it.each([
+    ['createdAt', 'gte', 'yesterday', 'NOT_A_DATE'],
+    ['total', 'gt', 'many', 'NOT_A_NUMBER'],
+    ['paid', 'eq', 'maybe', 'NOT_A_BOOLEAN'],
+    ['status', 'contains', 'open', 'OPERATOR_NOT_ALLOWED'],
+  ])('should reject the filter %s %s "%s" of a typed field with %s, and run nothing', async (field, operator, value, code) => {
+    await start();
+
+    const answer = await ask(`{ typedOrders(criteria: { filters: [{ field: "${field}", operator: ${operator}, value: "${value}" }] }) { id } }`);
+
+    expect(answer.body.errors).toMatchObject([{ extensions: { code: 'INVALID_REQUEST', status: 400, errors: [{ code }] } }]);
+    expect(ran).toStrictEqual([]);
   });
 
   it.each([

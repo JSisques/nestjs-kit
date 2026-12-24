@@ -73,6 +73,12 @@ const asNumber = schema((value) => (Number.isNaN(Number(value)) ? [{ message: 'n
 
 const criteriaOptions: IParseCriteriaOptions = { fields: new FilterFieldRegistry({ name: ['eq'] }), maxPageSize: 50 };
 
+const typedCriteriaOptions: IParseCriteriaOptions = {
+  fields: new FilterFieldRegistry({ name: { type: 'string', operators: ['eq', 'in'] }, height: 'number', edible: 'boolean', plantedAt: 'date' }),
+};
+
+const typedCriteria: Criteria[] = [];
+
 const raised = new Map<string, () => unknown>(
   Object.entries({
     domain: () => new PlantNotFound(),
@@ -147,6 +153,12 @@ class PlantController {
   criteria(@QueryCriteria(criteriaOptions) criteria: Criteria) {
     return { filters: criteria.filters, sorts: criteria.sorts, pagination: criteria.pagination, isCriteria: criteria instanceof Criteria };
   }
+
+  @Get('typed-criteria')
+  typedCriteria(@QueryCriteria(typedCriteriaOptions) criteria: Criteria) {
+    typedCriteria.push(criteria);
+    return {};
+  }
 }
 
 const logged: { level: string; message: string; fields: Record<string, unknown> }[] = [];
@@ -198,6 +210,7 @@ describe.each(adapters)('HttpErrorsModule on %s', (_name, adapter) => {
 
   beforeEach(() => {
     logged.length = 0;
+    typedCriteria.length = 0;
   });
 
   const call = async (path: string, init: RequestInit = {}) => {
@@ -399,6 +412,32 @@ describe.each(adapters)('HttpErrorsModule on %s', (_name, adapter) => {
       'filter[age][eq]',
       'pageSize',
     ]);
+  });
+
+  it('should convert the filters of the fields declared by their type', async () => {
+    const response = await call('/typed-criteria?filter[height][gt]=10&filter[edible][eq]=true&filter[plantedAt][gte]=2026-01-02');
+
+    expect(response.status).toBe(200);
+    expect(typedCriteria.map(({ filters }) => filters)).toStrictEqual([
+      [
+        { field: 'height', operator: 'gt', value: 10 },
+        { field: 'edible', operator: 'eq', value: true },
+        { field: 'plantedAt', operator: 'gte', value: new Date('2026-01-02') },
+      ],
+    ]);
+  });
+
+  it.each([
+    ['plantedAt', 'gte', 'yesterday', 'NOT_A_DATE'],
+    ['height', 'gt', 'tall', 'NOT_A_NUMBER'],
+    ['edible', 'eq', 'maybe', 'NOT_A_BOOLEAN'],
+    ['name', 'contains', 'fern', 'OPERATOR_NOT_ALLOWED'],
+  ])('should reject filter[%s][%s]=%s of a typed field with %s, before the handler', async (field, operator, value, code) => {
+    const response = await call(`/typed-criteria?filter[${field}][${operator}]=${value}`);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'INVALID_REQUEST', errors: [{ parameter: `filter[${field}][${operator}]`, code }] });
+    expect(typedCriteria).toStrictEqual([]);
   });
 });
 
