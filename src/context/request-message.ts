@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { IncomingHttpHeaders } from 'node:http';
 
 import { currentExecutionContext, currentHandledMessage, type IExecutionContext, type IHandledMessage } from '@jsisques/ddd-kit/application';
 import { toAuthContext, type IPrincipal } from '@jsisques/ddd-kit/transport';
@@ -17,7 +18,10 @@ export class RequestMessage implements IHandledMessage {
   readonly messageId = null;
   principal: ICurrentPrincipal | undefined;
 
-  constructor(public context: IExecutionContext) {}
+  constructor(
+    public context: IExecutionContext,
+    readonly headers: IncomingHttpHeaders,
+  ) {}
 }
 
 /** Runs `fn` with the principal of `request`, which can be set later. */

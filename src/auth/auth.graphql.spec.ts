@@ -225,6 +225,17 @@ describe.each(adapters)('AuthModule with GraphQL on %s', (_name, adapter) => {
     expect((await ask('{ me }')).problems).toStrictEqual([['me', unauthorized]]);
   });
 
+  it('should read the credential of each request when the context of the application keeps the first one', async () => {
+    let first: unknown;
+    const context = (request: { req?: unknown }) => ({ req: (first ??= request.req ?? request) });
+    await start(appModule({ context }));
+
+    expect((await ask('{ me }', { cookie: 'sid=web-ana' })).problems).toBeUndefined();
+    ran.length = 0;
+    expect((await ask('{ me }')).problems).toStrictEqual([['me', unauthorized]]);
+    expect(ran).toStrictEqual([]);
+  });
+
   it('should check the permissions of a field when the guards of the fields are on', async () => {
     await start(appModule({ fieldResolverEnhancers: ['guards'] }, [OrdersResolver, CostResolver] as never));
 

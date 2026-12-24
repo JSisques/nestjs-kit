@@ -90,7 +90,7 @@ In GraphQL the flow is the same for each field. Those of one request share the c
 - **`currentPrincipal()` compares the user with the execution context.** A message that runs as someone else gets `undefined`, not the credential of the request.
 - **Stacked `@RequirePermissions` add up.** `SetMetadata` would keep only the top one and drop a permission in silence.
 - **GraphQL shares the promise of the principal, not its result.** The fields run in parallel, so the second one comes before the first is authenticated. A `WeakMap` with the request as key forgets it with the request.
-- **The request comes from the third argument of the resolver.** `@nestjs/graphql` puts it in `req` of the context, on Express and Fastify and also with a `context` of the application, so `/auth` needs no GraphQL library. If the application sets its own `req` there, it must have the `headers`.
+- **In GraphQL the request is the one that `ContextModule` opened.** The `context` of GraphQL belongs to the application: if it kept the request of another user, the guard would let the next one in as them.
 - **The 401 and the 403 are exceptions of NestJS.** The application gets the right status also without `HttpErrorsModule`.
 
 ## Depends on / used by

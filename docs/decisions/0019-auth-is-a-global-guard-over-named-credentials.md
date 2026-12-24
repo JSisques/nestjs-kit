@@ -54,7 +54,7 @@ GraphQL runs the guard once per field, in parallel, for one HTTP request ([#52](
 ## Consequences
 
 - Global guards also run for the messages of WebSocket gateways, where this one fails unless they are `@Public()`.
-- The guard finds the request in the context of GraphQL, where `@nestjs/graphql` puts it, so `/auth` loads no GraphQL library.
+- In GraphQL the guard reads the request that `ContextModule` opened, not the context that the application builds, which could keep the request of another user. So `/auth` loads no GraphQL library.
 - The fields of one GraphQL request share its principal, so a `@Public()` one may see it, depending on which runs first.
 - NestJS runs no global guard in a microservice added with `connectMicroservice`, unless it has `inheritAppConfig`: `/auth` does not protect it.
 - The kit does not protect the cookie against CSRF: its attributes belong to the application.

@@ -1,5 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
+import { currentHandledMessage } from '@jsisques/ddd-kit/application';
 import {
   ForbiddenException as PermissionDeniedException,
   UnauthenticatedException,
@@ -18,7 +19,7 @@ import {
 import { HttpAdapterHost, ModuleRef, Reflector } from '@nestjs/core';
 
 import { ContextModule } from '../context/context.module.js';
-import { setPrincipal } from '../context/request-message.js';
+import { RequestMessage, setPrincipal } from '../context/request-message.js';
 import { authenticate } from '../shared/authenticate.js';
 import { bearerChallenge, bearerToken } from '../shared/bearer-token.js';
 import { findProvider } from '../shared/find-provider.js';
@@ -34,16 +35,12 @@ interface ICredential {
   readonly authenticator: IAuthenticator;
 }
 
-interface IRequest {
-  readonly headers: IncomingHttpHeaders;
-}
-
 /** Lets a request through when it carries a valid credential and its user holds the permissions of the route or resolver. */
 export class AuthGuard implements CanActivate, OnModuleInit {
   private credentials: readonly ICredential[] = [];
   private authorizer: IAuthorizer | undefined;
   // GraphQL runs the guard once per field, and all of them carry the credential of one request.
-  private readonly ofGraphql = new WeakMap<object, Promise<IPrincipal>>();
+  private readonly ofGraphql = new WeakMap<RequestMessage, Promise<IPrincipal>>();
 
   constructor(
     @Inject(OPTIONS) private readonly options: IAuthOptions,
@@ -75,16 +72,16 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     const type = context.getType<string>();
     if (type === 'http') {
       const http = context.switchToHttp();
-      return this.authenticate(http.getRequest<IRequest>().headers, http.getResponse());
+      return this.authenticate(http.getRequest<{ headers: IncomingHttpHeaders }>().headers, http.getResponse());
     }
-    if (type !== 'graphql') throw new Error('AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.');
+    // Not the request in the context of GraphQL: the application builds it, and could keep that of another user.
+    const request = currentHandledMessage();
+    if (type !== 'graphql' || !(request instanceof RequestMessage)) throw new Error('AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.');
 
-    // The third argument of a resolver is the context of GraphQL, where @nestjs/graphql puts the request.
-    const { req } = context.getArgByIndex<{ req: IRequest }>(2);
-    let principal = this.ofGraphql.get(req);
+    let principal = this.ofGraphql.get(request);
     if (!principal) {
-      principal = this.authenticate(req.headers);
-      this.ofGraphql.set(req, principal);
+      principal = this.authenticate(request.headers);
+      this.ofGraphql.set(request, principal);
     }
     return principal;
   }
