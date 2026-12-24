@@ -76,3 +76,28 @@ flowchart TB
 - Outside a run, a parallel claim gets `in-progress`.
 - `complete` and `release` do nothing with a token that another claim replaced. A late `complete` works if nobody claimed again.
 - A processed message stays until the application calls `prune` with a later date. If it arrives after that, it is claimed and handled again.
+
+## Two commands append events
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Command A
+    participant B as Command B
+    participant D as PostgreSQL
+    participant R as Reader
+    A->>D: append: lock, check the version, insert at position 5
+    B->>D: append: wait for the lock
+    R->>D: readAll(4)
+    D-->>R: Nothing yet
+    A->>D: COMMIT, which frees the lock
+    alt B expects a version that A has passed
+        D-->>B: VersionConflictException
+    else another stream, or the current version
+        B->>D: Insert at position 6, and COMMIT
+    end
+    R->>D: readAll(4)
+    D-->>R: Positions 5 and 6
+```
+
+Without the lock, position 6 could be committed and read before 5, and the reader would never see 5.
