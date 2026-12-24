@@ -3,7 +3,7 @@ title: "ADR-0009: Every error is Problem Details, and each module declares its s
 owner: JSisques
 sources:
   - src/http/**
-verified: ece3709
+verified: c285564
 status: current
 ---
 

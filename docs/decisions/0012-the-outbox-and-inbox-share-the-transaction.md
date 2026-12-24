@@ -1,3 +1,14 @@
+---
+title: "ADR-0012: The outbox and the inbox share the transaction of the data"
+owner: JSisques
+sources:
+  - src/mikro-orm/mikro-orm-write-repository.ts
+  - src/shared/sql-outbox.ts
+  - src/shared/sql-inbox.ts
+verified: c285564
+status: current
+---
+
 # ADR-0012: The outbox and the inbox share the transaction of the data
 
 - **Status:** Accepted

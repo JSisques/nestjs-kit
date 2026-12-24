@@ -3,8 +3,11 @@ title: GraphQL
 owner: JSisques
 sources:
   - src/graphql/**
-  - src/shared/**
-verified: 7e0de9b
+  - src/shared/describe-http-error.ts
+  - src/shared/find-provider.ts
+  - src/shared/permissions.ts
+  - src/http/error-statuses.ts
+verified: c285564
 status: current
 ---
 

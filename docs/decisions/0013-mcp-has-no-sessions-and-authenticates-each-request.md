@@ -3,7 +3,7 @@ title: "ADR-0013: MCP has no sessions, and authenticates each request"
 owner: JSisques
 sources:
   - src/mcp/**
-verified: 2f39ff0
+verified: c285564
 status: current
 ---
 

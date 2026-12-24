@@ -4,7 +4,7 @@ owner: JSisques
 sources:
   - src/http/problem-details.filter.ts
   - src/http/problem-details-validation.pipe.ts
-verified: ece3709
+verified: c285564
 status: current
 ---
 

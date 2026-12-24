@@ -3,8 +3,10 @@ title: Messaging
 owner: JSisques
 sources:
   - src/messaging/**
-  - src/shared/**
-verified: ede4b8b
+  - src/shared/assert-singleton.ts
+  - src/shared/find-provider.ts
+  - src/shared/messaging-tokens.ts
+verified: c285564
 status: current
 ---
 

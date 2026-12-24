@@ -7,7 +7,7 @@ sources:
   - src/shared/write-aggregate.ts
   - src/shared/sql-*.ts
   - src/shared/messaging-tokens.ts
-verified: fdd64a2
+verified: c285564
 status: current
 ---
 

@@ -13,16 +13,24 @@ sources:
   - src/metrics/**
   - src/messaging/**
   - src/auth/**
+  - src/shared/authenticate.ts
+  - src/shared/bearer-token.ts
+  - src/shared/describe-http-error.ts
+  - src/shared/permissions.ts
+  - src/shared/public.decorator.ts
+  - src/shared/scoped-unit-of-work.ts
+  - src/shared/sql-*.ts
+  - src/shared/write-aggregate.ts
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
-verified: 7e0de9b
+verified: c285564
 status: current
 ---
 
 # Threat model
 
-The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own. The other routes and the GraphQL resolvers are open unless the application imports `/auth`, which authenticates and authorizes with what the application provides.
+The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own. The other routes and the GraphQL resolvers are open unless the application imports `/auth`, which authenticates and authorizes with what the application provides. The probes of `/health` stay open either way: they are routes of the adapter, which no guard covers.
 
 ```mermaid
 flowchart LR
@@ -51,7 +59,7 @@ flowchart LR
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
-| Spoofing | A client sends a header to act as another user | The context takes no user or tenant from headers; both are `null` (`executionContextFromHeaders` of ddd-kit) | Only the application fills them, with `setPrincipal`, which trusts what it gets: call it only after authentication |
+| Spoofing | A client sends a header to act as another user | The context takes no user or tenant from headers; both are `null` (`executionContextFromHeaders` of ddd-kit) | `/auth` and `/mcp` fill them with what the `IAuthenticator` of the application returns. The application can also call `setPrincipal`, which trusts what it gets: call it only after authentication |
 | Tampering | A client puts line breaks in `x-correlation-id` to forge log entries | Only 1 to 128 safe ASCII characters are accepted | None |
 | Repudiation | A client reuses the correlation id of someone else to blur a trace | None: the client can choose the id | Never use it as proof of identity or as a unique key |
 | Information disclosure | An error reveals a query or a host | From 500 on the `detail` is generic and `errors` is left out (`toProblemDetails`) | Below 500 the message of the exception is sent as it is: write those messages for the client |
@@ -84,6 +92,8 @@ flowchart LR
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
 | Tampering | SQL in a filter value or a message id | MikroORM escapes every value. `/typeorm` puts in the SQL only names of the entity metadata: values and JSON keys are parameters | None |
+| Tampering | A write through an injected `Repository` or `EntityManager` of TypeORM is committed although its command fails | None: TypeORM does not know the transaction of the caller ([ADR-0021](../decisions/0021-typeorm-writes-through-the-manager-of-the-unit-of-work.md)) | Write through `unitOfWork.manager` or the repositories of the kit |
+| Tampering | A client sends the id of a child of another aggregate, to take it over | `/typeorm` rejects it before it writes anything (`AggregateTree.claimNewChildren`). `/mikro-orm` inserts it as a new row, and its primary key rejects it | In `/mikro-orm` the error is `UniqueConstraintViolationException`, which aborts the transaction |
 | Information disclosure | A client filters by a private column or relation | `parseCriteria` accepts only the fields of the `FilterFieldRegistry` | `MikroOrmReadRepository` and `TypeOrmReadRepository` accept any property of the entity: build a `Criteria` from client input only through the registry |
 | Information disclosure | Personal data read from the database, a backup or the statement log of PostgreSQL | None: events, of the outbox and of the event store, inbox values and the errors of dead letters, with their stack and causes, are stored in clear | Do not put secrets in payloads or error messages, and restrict who can read the tables |
 | Denial of service | The inbox grows with every message id | `prune` deletes the old rows, but the kit never calls it | Call `prune` periodically, with a date older than any message that can still arrive |

@@ -3,7 +3,7 @@ title: "ADR-0017: The application sets the principal of a request"
 owner: JSisques
 sources:
   - src/context/**
-verified: e5e4ac5
+verified: c285564
 status: current
 ---
 

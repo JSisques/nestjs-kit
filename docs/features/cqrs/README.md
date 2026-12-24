@@ -3,8 +3,9 @@ title: CQRS
 owner: JSisques
 sources:
   - src/cqrs/**
-  - src/shared/**
-verified: ece3709
+  - src/shared/assert-singleton.ts
+  - src/shared/find-provider.ts
+verified: c285564
 status: current
 ---
 
@@ -47,12 +48,12 @@ flowchart TB
 
 - **Handlers are singletons.** The buses receive an instance once, so they cannot create one per request ([ADR-0008](../../decisions/0008-bus-observability-is-on-by-default-and-handlers-are-singletons.md)).
 - **Registration is by instance.** An instance reached through an alias is registered once.
-- **The buses work inside one process.** Nothing is persisted or retried. Messages for other processes are on the [roadmap](../../../ROADMAP.md).
+- **The buses work inside one process.** Nothing is persisted or retried. For events that go to other processes, see [messaging](../messaging/README.md).
 
 ## Depends on / used by
 
 - Uses: ddd-kit (`application`, `domain`, `infrastructure`), `DiscoveryModule` of `@nestjs/core` and the `LOGGER` token of [logging](../logging/README.md). It does not load pino (`src/cqrs/imports.spec.ts`).
-- Used by: the application.
+- Used by: the application, [mcp](../mcp/README.md), which takes the bus tokens, and [metrics](../metrics/README.md), which provides `METRICS`.
 
 ## See also
 

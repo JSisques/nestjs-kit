@@ -2,13 +2,13 @@
 title: Architecture Decision Records
 owner: JSisques
 sources: []
-verified: ece3709
+verified: c285564
 status: current
 ---
 
 # Architecture Decision Records
 
-Each file records one decision: what was decided, why, and what it costs.
+Each file records one decision: what was decided, why, and what it costs. The number 0016 was skipped and holds no decision: the next ADR takes it.
 
 | ADR | Decision | Status |
 |-----|----------|--------|
@@ -16,7 +16,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0002](0002-cqrs-uses-the-buses-of-ddd-kit.md) | CQRS uses the buses of ddd-kit, not @nestjs/cqrs | Accepted |
 | [0003](0003-one-package-with-a-subpath-per-module.md) | One package with a subpath per module | Accepted |
 | [0004](0004-the-kit-supports-nestjs-12-only.md) | The kit supports NestJS 12 only | Accepted |
-| [0005](0005-release-0-1-0-ships-four-modules.md) | Release 0.1.0 ships five modules | Accepted |
+| [0005](0005-release-0-1-0-ships-five-modules.md) | Release 0.1.0 ships five modules | Accepted |
 | [0006](0006-the-execution-context-has-its-own-subpath.md) | The execution context has its own subpath | Accepted |
 | [0007](0007-logging-uses-pino-without-nestjs-pino.md) | Logging uses pino, without nestjs-pino | Accepted |
 | [0008](0008-bus-observability-is-on-by-default-and-handlers-are-singletons.md) | Bus observability is on by default, and handlers are singletons | Accepted |

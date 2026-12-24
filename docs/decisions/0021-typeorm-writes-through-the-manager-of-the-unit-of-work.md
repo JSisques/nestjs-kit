@@ -4,7 +4,7 @@ owner: JSisques
 sources:
   - src/typeorm/**
   - src/shared/scoped-unit-of-work.ts
-verified: fdd64a2
+verified: c285564
 status: current
 ---
 
@@ -29,4 +29,5 @@ PostgreSQL aborts a transaction when a statement fails, and answers its COMMIT w
 - A write that is not awaited before its run fails can still be stored, as with any transaction of TypeORM.
 - Each command and each nested run pays one more round trip to the database.
 - Both units of work share `ScopedUnitOfWork`, internal to the package: the nested runs and `afterCommit` behave the same.
+- `TypeOrmWriteRepository` locks the row of the aggregate and then compares its version, instead of checking it in the `WHERE` of an update as [ADR-0012](0012-the-outbox-and-inbox-share-the-transaction.md) says. A conflict surfaces at `save` all the same.
 - Its tests run against PostgreSQL 18 in a container, as in ADR-0011.

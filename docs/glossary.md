@@ -5,7 +5,7 @@ sources:
   - src/*/index.ts
   - src/*/tokens.ts
   - src/logging/logger.token.ts
-verified: ede4b8b
+verified: c285564
 status: current
 ---
 
@@ -40,6 +40,7 @@ status: current
 | Relay | What sends the pending entries of the outbox | The publisher, which sends one event | `OutboxRelay` |
 | Subscriber | An application that gets the events through a queue of its own | A handler of the `EventBus` | `relay.queues`, `consumer.queue` |
 | Event store | The events of each aggregate, kept as streams from which it is rebuilt | The outbox, whose entries are deleted once sent | `IEventStore`, `EVENT_STORE` |
+| Stream | The events of one aggregate, numbered by version | A stream of Node.js | `IEventStore.append`, `IEventStore.read` |
 | Position | The place of a stored event among those of every stream | The version, its place in its own stream | `readAll`, `IStoredEvent` |
 | Claim | Taking an outbox entry or a message id so that nobody else takes it | A claim of an authentication token | `claimPending`, `IInbox.claim` |
 | Lease | How long a claim lasts when nothing ends it | A database lock | `leaseMs`, `inboxLeaseMs` |
@@ -49,3 +50,4 @@ status: current
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
 | Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal`, `currentPrincipal` |
 | Credential | What proves the user of a request, such as a session or a token, by the name that the application gives it | The principal, which it proves | `IAuthOptions.credentials`, `ICurrentPrincipal.credential` |
+| Permission | A text that a route or a GraphQL resolver asks for and the `IAuthorizer` of the application grants or denies | A role, which only the application knows | `@RequirePermissions`, `AUTHORIZER` |

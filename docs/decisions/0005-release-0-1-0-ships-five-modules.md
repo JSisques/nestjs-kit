@@ -3,7 +3,7 @@ title: "ADR-0005: Release 0.1.0 ships five modules"
 owner: JSisques
 sources:
   - src/*/index.ts
-verified: ece3709
+verified: c285564
 status: current
 ---
 
@@ -20,7 +20,7 @@ While the version is `0.x`, any minor release may break the API, as long as the 
 
 ## Context
 
-Every HTTP application needs these four, and none of them needs a database or a broker. `/context` goes first because it opens the execution context, which `/logging`, `/cqrs` and `/http` read.
+Every HTTP application needs these five, and none of them needs a database or a broker. `/context` goes first because it opens the execution context, which `/logging`, `/cqrs` and `/http` read.
 
 ## Consequences
 

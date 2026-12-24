@@ -4,7 +4,7 @@ owner: JSisques
 sources:
   - src/cqrs/cqrs.module.ts
   - src/shared/assert-singleton.ts
-verified: ece3709
+verified: c285564
 status: current
 ---
 

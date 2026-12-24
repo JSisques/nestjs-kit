@@ -6,7 +6,7 @@ sources:
   - tsconfig.json
   - vitest.config.ts
   - .github/workflows/ci.yml
-verified: ede4b8b
+verified: c285564
 status: current
 ---
 

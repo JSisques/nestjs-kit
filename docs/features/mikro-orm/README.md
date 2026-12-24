@@ -3,10 +3,11 @@ title: MikroORM persistence
 owner: JSisques
 sources:
   - src/mikro-orm/**
+  - src/shared/scoped-unit-of-work.ts
   - src/shared/write-aggregate.ts
   - src/shared/sql-*.ts
   - src/shared/messaging-tokens.ts
-verified: e5e4ac5
+verified: c285564
 status: current
 ---
 

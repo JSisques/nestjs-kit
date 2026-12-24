@@ -1,3 +1,14 @@
+---
+title: "ADR-0011: MikroORM comes first, as an optional peer tested against PostgreSQL"
+owner: JSisques
+sources:
+  - package.json
+  - vitest.config.ts
+  - src/mikro-orm/mikro-orm.module.ts
+verified: c285564
+status: current
+---
+
 # ADR-0011: MikroORM comes first, as an optional peer tested against PostgreSQL
 
 - **Status:** Accepted
