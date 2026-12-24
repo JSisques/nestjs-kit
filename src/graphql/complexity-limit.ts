@@ -1,22 +1,30 @@
 import type { ApolloServerPlugin, BaseContext } from '@apollo/server';
 import { ApolloServerErrorCode } from '@apollo/server/errors';
-import { GraphQLError } from 'graphql';
-import { fieldExtensionsEstimator, getComplexity, simpleEstimator, type ComplexityEstimatorArgs } from 'graphql-query-complexity';
+import { GraphQLError, isInterfaceType, type GraphQLSchema } from 'graphql';
+import { fieldExtensionsEstimator, getComplexity, type ComplexityEstimatorArgs } from 'graphql-query-complexity';
 
 import { unwrap } from './format-errors.js';
 
 const declared = fieldExtensionsEstimator();
 
-const estimators = [
-  // Free: GraphiQL loads by introspection, and clients add __typename on their own.
-  ({ field }: ComplexityEstimatorArgs) => (field.name.startsWith('__') ? 0 : undefined),
-  // Never negative: a page size of the client can make it so, and it would pay for the rest of the query.
-  (args: ComplexityEstimatorArgs) => {
-    const cost = declared(args);
-    return typeof cost === 'number' ? Math.max(cost, 0) : undefined;
-  },
-  simpleEstimator({ defaultComplexity: 1 }),
-];
+/** The cost of a field, with that of its selection. */
+const costIn =
+  (schema: GraphQLSchema) =>
+  (args: ComplexityEstimatorArgs): number => {
+    const { type, field, childComplexity } = args;
+    // Free: GraphiQL loads by introspection, and clients add __typename on their own.
+    if (field.name.startsWith('__')) return 0;
+
+    // Through an interface, the resolver that runs is that of an object, which may declare its own cost.
+    const objects = isInterfaceType(type) ? schema.getPossibleTypes(type) : [];
+    const fields = [field, ...objects.flatMap((object) => object.getFields()[field.name] ?? [])];
+    const costs = fields.map((candidate) => {
+      const cost = declared({ ...args, field: candidate });
+      return typeof cost === 'number' && !Number.isNaN(cost) ? cost : childComplexity + 1;
+    });
+    // At least 1: the resolver runs, whatever a function makes of the arguments and of a selection that costs 0.
+    return Math.max(1, ...costs);
+  };
 
 const refused = (message: string, extensions: Record<string, unknown>, source?: GraphQLError): GraphQLError =>
   new GraphQLError(message, {
@@ -43,7 +51,7 @@ export function complexityLimit(maxComplexity: number): ApolloServerPlugin<BaseC
               query: document,
               variables: request.variables ?? {},
               ...(operationName === undefined ? {} : { operationName }),
-              estimators,
+              estimators: [costIn(schema)],
             });
           } catch (error) {
             if (!(error instanceof GraphQLError)) throw error;

@@ -2,6 +2,7 @@ import { currentExecutionContext, type ILogger } from '@jsisques/ddd-kit/applica
 import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
 import { ErrorStatusRegistry } from '@jsisques/ddd-kit/transport';
 import { toGraphQLError } from '@jsisques/ddd-kit/graphql';
+import { ApolloServerErrorCode } from '@apollo/server/errors';
 import { HttpException } from '@nestjs/common';
 import type { ModuleRef } from '@nestjs/core';
 import { GraphQLError, type GraphQLFormattedError } from 'graphql';
@@ -19,8 +20,10 @@ export const unwrap = (error: unknown): unknown =>
 export function formatErrors(moduleRef: ModuleRef) {
   return (formatted: GraphQLFormattedError, error: unknown): GraphQLFormattedError => {
     const cause = unwrap(error);
-    // It wraps nothing: a syntax or validation error, the limit, or one thrown on purpose.
-    if (cause instanceof GraphQLError) return formatted;
+    // It wraps nothing. With a code, it is a syntax or validation error, the limit, or one thrown on purpose. Without
+    // one, Apollo gives it this code: it can be a value that graphql-js could not serialize, with the value in its message.
+    const unexpected = formatted.extensions?.['code'] === ApolloServerErrorCode.INTERNAL_SERVER_ERROR;
+    if (cause instanceof GraphQLError && !unexpected) return formatted;
 
     let message: string;
     let extensions: Record<string, unknown>;
@@ -34,7 +37,7 @@ export function formatErrors(moduleRef: ModuleRef) {
     } else {
       // Looked up per error: when the driver is built, the providers may not be there yet.
       const registry = findProvider<ErrorStatuses>(moduleRef, ErrorStatuses)?.registry ?? new ErrorStatusRegistry();
-      ({ message, extensions } = toGraphQLError(error, registry));
+      ({ message, extensions } = toGraphQLError(cause instanceof GraphQLError ? new Error(cause.message) : error, registry));
     }
 
     const { code, status } = extensions as { code: string; status: number };

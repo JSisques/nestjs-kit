@@ -484,7 +484,7 @@ Use it instead of `GraphQLModule.forRoot`. Resolvers, types and guards are those
 | `includeStacktraceInErrorResponses` | `false` | Sends the stack of each error to the client |
 | Any other option of `ApolloDriverConfig` | that of `@nestjs/apollo` | Passed as it is, such as `autoSchemaFile`, `path`, `plugins` or `introspection` |
 
-`driver`, `formatError` and `autoTransformHttpErrors` belong to the kit, and `subscriptions` and `installSubscriptionHandlers` are not accepted.
+`driver`, `formatError` and `autoTransformHttpErrors` belong to the kit, and `subscriptions` and `installSubscriptionHandlers` are [not covered](#not-covered): with any of them, `forRoot` throws.
 
 ### Filters and pagination
 
@@ -559,7 +559,7 @@ Each error carries the `code` and `status` of the kit in its `extensions`:
 
 From 500 on, the message is generic, there are no `errors`, and the error is logged once as `GraphQL request failed`, through the `ILogger` under `LOGGER` (also exported by `/graphql`) or else the `ConsoleLogger` of ddd-kit. NestJS also writes its own `ExceptionsHandler` entry for what a resolver throws, except an `HttpException`, whatever its status.
 
-Syntax and validation errors, and a `GraphQLError` that you throw, go out with their own codes. As usual in GraphQL, the HTTP status of a response whose query ran is 200; a query that is refused before it runs answers 400.
+Syntax and validation errors, and a `GraphQLError` that you throw with a `code`, go out as they are. Without a `code`, it counts as anything else. As usual in GraphQL, the HTTP status of a response whose query ran is 200; a query that is refused before it runs answers 400, and an error of the `context` function 500, with its own `status` in the body.
 
 ### Complexity limit
 
@@ -578,7 +578,7 @@ The complexity of each operation is counted before any resolver runs. Above `max
 
 - Each field costs 1, and its selected fields add theirs. A field whose name starts with `__`, such as `__typename` or `__schema`, is free.
 - A list costs the same whatever its page size, unless you declare otherwise: `orders { id name }` costs 3 for one order or for fifty.
-- The `complexity` option of `@Query`, `@Field` and `@ResolveField` changes the cost of a field: a number, added to that of its selection, or a function, which gives the whole cost.
+- The `complexity` option of `@Query`, `@Field` and `@ResolveField` changes the cost of a field: a number, added to that of its selection, or a function, which gives the whole cost. Through an interface, a field costs the most that one of its objects declares.
 
 For a list that should cost as many times as its page is long:
 
@@ -589,7 +589,7 @@ For a list that should cost as many times as its page is long:
 orders(@CriteriaArg(orderCriteria) criteria: Criteria) {}
 ```
 
-Use your own default page size. The arguments are not checked yet when the function runs; a negative cost counts as 0.
+Use your own default page size. The arguments are not checked yet when the function runs, but a field never costs less than 1.
 
 ### Not covered
 

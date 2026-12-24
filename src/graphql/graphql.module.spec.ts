@@ -455,7 +455,7 @@ describe.each(adapters)('GraphqlModule on %s', (_name, adapter) => {
 
     const answer = await ask('{ pagedOrders(criteria: { pagination: { pageSize: -1000 } }) { id } costly }');
 
-    expect([answer.status, answer.body]).toStrictEqual([400, tooComplex(10, 5)]);
+    expect([answer.status, answer.body]).toStrictEqual([400, tooComplex(11, 5)]);
     expect(ran).toStrictEqual([]);
   });
 

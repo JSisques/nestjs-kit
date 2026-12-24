@@ -116,7 +116,7 @@ The connection, its credentials and TLS belong to the MikroORM configuration of 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
 | Spoofing | A client runs a query without a token | None: the module authenticates nobody | Add the guards of the application to the resolvers |
-| Denial of service | A huge or deep query, or many aliases | `maxComplexity`, required, refuses it before any resolver. Above 10000 nodes it is not counted and not run | A field costs 1 unless `complexity` says otherwise. No rate limit |
+| Denial of service | A huge or deep query, or many aliases | `maxComplexity`, required, refuses it before any resolver. Above 10000 nodes it is not counted and not run | A field costs 1 unless `complexity` says otherwise, and introspection is free. No rate limit |
 | Denial of service | A huge page | `maxPageSize` of `@CriteriaArg` | It is optional: always set it. The limit counts the page only if the `complexity` of the field does |
 | Denial of service | One request with many operations | `allowBatchedHttpRequests` of Apollo is off by default | If you turn it on, the limit is per operation, not per request |
 | Elevation of privilege | A client filters or sorts by a private field | `@CriteriaArg` rejects any field or operator outside the `FilterFieldRegistry` | It covers only the `criteria` argument |

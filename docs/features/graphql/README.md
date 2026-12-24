@@ -43,7 +43,10 @@ flowchart LR
 
 - **The limit is in `didResolveOperation`.** It is the first moment with the variables and the chosen operation, and no resolver has run.
 - **What cannot be counted does not run.** Wrong variables and too many nodes answer 400. Apollo would answer 500 to an error of a plugin, so the kit sets the status.
-- **A cost is never negative.** `complexity` functions read arguments that nobody has checked yet: a negative page size would pay for the rest of the query, so it counts as 0.
+- **A field costs at least 1.** `complexity` functions read arguments that nobody has checked yet, and multiply a selection that can cost 0: a negative page size would pay for the rest of the query, and a list of `__typename` would be free.
+- **An interface costs what its objects declare.** The resolver that runs is that of an object, so the highest cost counts.
+- **A `GraphQLError` without a code is hidden.** graphql-js throws one when it cannot serialize a value, with the value in its message.
+- **The global pipes do not see `Criteria`.** `@CriteriaArg` tells NestJS that the parameter is an `Object`: a `ValidationPipe` with `whitelist` would take the input for a `Criteria` and drop its filters.
 - **`autoTransformHttpErrors` is off.** The `formatError` of the kit maps the `HttpException`, and needs what was thrown as it was.
 - **The providers are looked up per error.** `ErrorStatuses` and `LOGGER` may not exist yet when the options of the driver are built.
 - **No stacktrace by default.** Apollo sends it whenever `NODE_ENV` is not `production`.
