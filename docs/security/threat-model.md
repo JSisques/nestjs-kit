@@ -24,7 +24,7 @@ sources:
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
-verified: c285564
+verified: c477b6d
 status: current
 ---
 
@@ -83,8 +83,8 @@ flowchart LR
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
 | Spoofing | A stolen npm token publishes a version | `publish.yml` uses OIDC and holds no npm token | None |
-| Tampering | A compromised action or tool changes the package | `pnpm install --frozen-lockfile` and `pnpm check` run before publishing | Actions are pinned by tag, not by commit, and `publish.yml` installs `npm@latest` |
-| Tampering | A malicious update of a dependency is merged | CI runs on each pull request | `renovate.json` merges updates on its own when the checks pass |
+| Tampering | A compromised action or tool changes the package | Actions are pinned to a commit, and `publish.yml` to an exact version of Node.js, which brings npm. A person merges [their updates](../operations/release-and-publish.md#dependency-updates) | The install, the tests and the build run in the job that can publish to npm. So does pnpm, whose minor and patch updates Renovate merges on its own |
+| Tampering | A malicious update of a dependency is merged | CI runs on each pull request. Renovate waits three days after each version, and a person merges the major ones | Renovate merges minor and patch updates on its own, and lock file maintenance without that wait. CI does not find malicious code that passes the tests |
 | Elevation of privilege | The release token is misused | The [setup](../operations/release-and-publish.md) asks for a fine-grained token for this repository only | Its real scope is in the settings of GitHub and was not checked |
 
 ## 4. Application → PostgreSQL
@@ -169,10 +169,3 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Denial of service | Redis deletes jobs when its memory is full | None in the kit: BullMQ only warns | Set `maxmemory-policy noeviction` |
 | Denial of service | A subscriber is down and its queue grows | None | Watch the length of the queues |
 | Denial of service | A job that can never be processed comes back every 5 seconds | A failing handler makes a dead letter instead. A broken envelope fails at once | Watch the log for `Integration event will be delivered again` |
-
-## Open questions
-
-For JSisques:
-
-- Should GitHub Actions be pinned by commit, and `npm` to a version, in `publish.yml`? That job can publish to npm.
-- Is automatic merging of major updates intended? `renovate.json` sets no limit on the type of update.

@@ -5,7 +5,8 @@ sources:
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - release-please-config.json
-verified: ece3709
+  - renovate.json
+verified: c477b6d
 status: current
 ---
 
@@ -28,6 +29,21 @@ Both steps need the owner's accounts:
 4. The release triggers `publish.yml`, which runs `pnpm check` and publishes with OIDC. To repeat it, run the workflow by hand with the tag.
 
 Pull requests are squashed, so their title is the commit that release-please reads. Mark a breaking change in the title with `!`, for example `feat(cqrs)!: ...`. While the version is `0.x` it bumps the minor version.
+
+## Dependency updates
+
+Renovate opens a pull request for each update, on Mondays, once its version is three days old. Who merges it depends on the update:
+
+| Update | Who merges it |
+|---|---|
+| Minor or patch version of a package | Renovate, when CI passes |
+| Lock file maintenance | Renovate, when CI passes. It does not wait three days: these updates have no release date |
+| Major version | A person |
+| Anything in `.github/workflows/`: actions and the version of Node.js | A person |
+
+`publish.yml` can publish to npm, so read the changes of an action before merging its update. Actions are pinned to a commit, with the full version in a comment that Renovate needs to update them. A new action needs both.
+
+`publish.yml` uses the npm that comes with its exact version of Node.js. Trusted publishing needs npm 11.5.1 or later.
 
 ## Verify
 
