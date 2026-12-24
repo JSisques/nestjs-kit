@@ -36,7 +36,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
-| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox and the inbox | `0.2.0` |
+| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox and the event store | `0.2.0`; the event store, next |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 
@@ -234,7 +234,7 @@ When the shutdown starts, readiness answers 503 `{"status":"unhealthy","indicato
 
 ## `/mikro-orm`
 
-It implements the unit of work, the repositories, the outbox and the inbox of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
+It implements the unit of work, the repositories, the outbox, the inbox and the event store of ddd-kit with [MikroORM](https://mikro-orm.io) 7 on PostgreSQL. The application installs `@mikro-orm/core`, `@mikro-orm/postgresql` and `@mikro-orm/nestjs`, and configures MikroORM itself; leave `allowGlobalContext` off.
 
 ```ts
 import { MikroOrmModule } from '@mikro-orm/nestjs';
@@ -379,10 +379,62 @@ MikroOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
 | `inboxLeaseMs` | `300000` (5 minutes) | How long a claim that nothing completes or releases keeps others out |
+| `events` | none | How the [event store](#event-store) builds each event again, by its `EVENT_NAME` |
 
 Events and inbox values are stored as JSON, so use only what JSON can hold. `occurredAt` comes back as a `Date`. A date inside a payload comes back as a string.
 
 The kit never deletes processed inbox rows, so the table grows with every message. Delete the old ones by `processed_at`, once their messages cannot arrive again.
+
+### Event store
+
+It is the `IEventStore` of ddd-kit, which keeps event-sourced aggregates as streams of events. Add its entity to MikroORM:
+
+```ts
+import { StoredEventEntity } from '@jsisques/nestjs-kit/mikro-orm';
+
+MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities: [...entities, StoredEventEntity] });
+```
+
+Then create the `stored_events` table with a migration of your application, with `@mikro-orm/migrations` and `@mikro-orm/cli` installed and configured:
+
+```sh
+npx mikro-orm migration:create
+npx mikro-orm migration:up
+```
+
+The table uses the same schema as the outbox and the inbox. An application without an event store does not register the entity.
+
+Events are stored as JSON, so declare how to build each one again, by its `EVENT_NAME`:
+
+```ts
+MikroOrmPersistenceModule.forRoot({
+  events: {
+    ORDER_PLACED: (stored) => new OrderPlaced(stored, stored.product as string, new Date(stored.dueAt as string)),
+  },
+});
+```
+
+`stored` has the envelope of the event, with `occurredAt` as a `Date`, and its own fields as JSON gives them back. An event that is not declared is rejected by `append`, and also when it is read: keep declaring every event that is stored. When the fields of an event change, read its `schemaVersion` there.
+
+Inject it with `EVENT_STORE`, and give it to the `EventSourcedRepository` of ddd-kit:
+
+```ts
+@Injectable()
+export class OrderRepository extends EventSourcedRepository<OrderId, Order> {
+  constructor(@Inject(EVENT_STORE) eventStore: IEventStore) {
+    super({ aggregateType: 'Order', eventStore, create: (id) => new Order(id) });
+  }
+}
+```
+
+- `append` joins the running command or `run`, and is committed or discarded with it. Inside your own `em.transactional`, it joins that transaction. Outside all of them, it commits on its own.
+- When two appends expect the same version of a stream, one is stored and the other rejects with `VersionConflictException`. The command can catch it and go on. This needs the default isolation level of PostgreSQL, `read committed`: with a stricter one, the other append rejects with an error of the database and aborts its transaction.
+- `readAll(position)` gives the events of every stream after that position. A reader that resumes from the last position it saw never skips an event. Positions can have gaps.
+- Appends run one at a time in the whole table: each one waits for the commands that have already appended. Keep those commands short, and append after their other writes. Two commands that append and change the same row in opposite orders can deadlock, and PostgreSQL rejects one.
+- Inside a `run`, `read` and `readAll` also give what that run has appended and not yet committed. Move the checkpoint of a projection in that same `run`, or read outside it.
+- Write to the table only through the event store.
+
+It has no snapshots, and it does not run projections.
 
 ## `/mcp`
 
