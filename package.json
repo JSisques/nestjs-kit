@@ -79,7 +79,7 @@
     "prepack": "pnpm build"
   },
   "peerDependencies": {
-    "@jsisques/ddd-kit": "^0.3.0",
+    "@jsisques/ddd-kit": "^0.5.0",
     "@mikro-orm/core": "^7.2.6",
     "@mikro-orm/postgresql": "^7.2.6",
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -114,7 +114,7 @@
     }
   },
   "devDependencies": {
-    "@jsisques/ddd-kit": "^0.3.0",
+    "@jsisques/ddd-kit": "^0.5.0",
     "@jsisques/eslint-config": "^0.4.0",
     "@mikro-orm/core": "^7.2.16",
     "@mikro-orm/nestjs": "^7.1.0",

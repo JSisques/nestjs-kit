@@ -382,7 +382,14 @@ MikroOrmPersistenceModule.forRoot({ inboxLeaseMs: 60_000 });
 
 Events and inbox values are stored as JSON, so use only what JSON can hold. `occurredAt` comes back as a `Date`. A date inside a payload comes back as a string.
 
-The kit never deletes processed inbox rows, so the table grows with every message. Delete the old ones by `processed_at`, once their messages cannot arrive again.
+The inbox grows with every message until you delete the old ones. `prune` deletes the messages processed before a date and returns how many; it never touches a claim in progress. The kit does not schedule it, so call it from your own job:
+
+```ts
+const days = 24 * 60 * 60 * 1000;
+await inbox.prune(new Date(Date.now() - 30 * days));
+```
+
+A deleted message runs again if it arrives, so keep them for longer than your broker can redeliver one, or than a client can repeat an idempotency key if you store those too.
 
 ## `/mcp`
 

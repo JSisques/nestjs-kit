@@ -75,3 +75,4 @@ flowchart TB
 - Inside one run, a parallel claim waits for that run to end. It then gets `processed`, or `claimed` when the run failed.
 - Outside a run, a parallel claim gets `in-progress`.
 - `complete` and `release` do nothing with a token that another claim replaced. A late `complete` works if nobody claimed again.
+- A processed message stays until the application calls `prune` with a later date. If it arrives after that, it is claimed and handled again.

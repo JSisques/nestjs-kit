@@ -56,7 +56,7 @@ flowchart TB
 | `MikroOrmWriteRepository` | Saves and deletes aggregates with a version check, and publishes their events after the commit | `src/mikro-orm/mikro-orm-write-repository.ts` |
 | `MikroOrmReadRepository` | Finds views by id or `Criteria` | `src/mikro-orm/mikro-orm-read-repository.ts`, `src/mikro-orm/criteria-to-query.ts` |
 | `MikroOrmOutbox` | Stores integration events and leases them to relays | `src/mikro-orm/mikro-orm-outbox.ts` |
-| `MikroOrmInbox` | Claims, completes and releases message ids | `src/mikro-orm/mikro-orm-inbox.ts` |
+| `MikroOrmInbox` | Claims, completes and releases message ids, and deletes the old processed ones | `src/mikro-orm/mikro-orm-inbox.ts` |
 | `OutboxMessageEntity`, `InboxMessageEntity` | The two tables, for the migrations of the application | `src/mikro-orm/outbox-message.entity.ts`, `src/mikro-orm/inbox-message.entity.ts` |
 
 ## Design notes

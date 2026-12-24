@@ -17,4 +17,4 @@ Ordering by commit would need every command to wait for the others. A claim outs
 
 - Entries of different aggregates can be delivered in another order than their commits. Within one aggregate the order holds when the command appends after it saves and one relay runs at a time.
 - Claim, handle and complete in one run handle a message once. A duplicate holds a connection while it waits.
-- The kit ships no migrations and no cleanup. Processed inbox rows stay.
+- The kit ships no migrations and schedules no cleanup. Processed inbox rows stay until the application calls `prune`.
