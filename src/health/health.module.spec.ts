@@ -220,6 +220,34 @@ describe.each(adapters)('HealthModule on %s', (_name, adapter) => {
     expect(Dependencies.calls).toHaveLength(4);
   });
 
+  it('should ask a dependency that hangs once per timeoutMs, and recover while the old check still hangs', async () => {
+    Dependencies.database = () => new Promise(() => {});
+    await start(appModule({ timeoutMs: 200 }));
+
+    const answers = await Promise.all([probe('/health/ready'), probe('/health/ready')]);
+    expect(answers.map(({ status }) => status)).toStrictEqual([503, 503]);
+    expect(Dependencies.calls.sort()).toStrictEqual(['database', 'queue']);
+
+    Dependencies.database = healthy;
+    expect((await probe('/health/ready')).status).toBe(200);
+    expect(Dependencies.calls).toHaveLength(4);
+  });
+
+  it('should run a new check after one that rejects', async () => {
+    Dependencies.database = () => Promise.resolve({ status: 'unhealthy' });
+    const log = vi.spyOn(fakeLogger, 'log').mockImplementation(() => {
+      throw new Error('logger down');
+    });
+    await start(appModule());
+
+    const { status } = await fetch(`${url}/health/ready`);
+    log.mockRestore();
+    expect(status).toBe(500);
+
+    Dependencies.database = healthy;
+    expect((await probe('/health/ready')).status).toBe(200);
+  });
+
   it('should write to the console without a logger of the application', async () => {
     Dependencies.database = () => Promise.resolve({ status: 'unhealthy' });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
