@@ -9,13 +9,7 @@ export const CriteriaArg = (options: IParseCriteriaOptions): ParameterDecorator 
   const argument = Args(
     'criteria',
     { type: () => CriteriaInput, nullable: true },
-    {
-      transform: (input: IGraphQLCriteriaInput | null | undefined) => {
-        const criteria = toCriteria(input ?? {}, options);
-        options.fields.assertAllowed(criteria);
-        return criteria;
-      },
-    },
+    { transform: (input: IGraphQLCriteriaInput | null | undefined) => toCriteria(input ?? {}, options) },
   );
   return (target, key, index) => {
     // The global pipes run first, on the input. A ValidationPipe would take it for a Criteria, and with `whitelist`

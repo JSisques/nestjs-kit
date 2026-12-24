@@ -12,7 +12,7 @@ status: current
 
 # Flows
 
-The behaviour inside the buses belongs to ddd-kit and was checked against its version 0.5.0.
+The behaviour inside the buses belongs to ddd-kit and was checked against its version 0.6.0.
 
 ## Startup
 

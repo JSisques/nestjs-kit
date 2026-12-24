@@ -260,35 +260,35 @@ describe.each(adapters)('GraphqlModule on %s', (_name, adapter) => {
       '{ pagination: { pageSize: 51 } }',
       'INVALID_REQUEST',
       'The request is not valid: 1 problem',
-      [{ parameter: 'pagination.pageSize', detail: 'must be at most 50' }],
+      [{ parameter: 'pagination.pageSize', detail: 'must be at most 50', code: 'PAGE_SIZE_ABOVE_LIMIT' }],
     ],
     [
       'an object as value',
       '{ filters: [{ field: "status", operator: eq, value: { not: "open" } }] }',
       'INVALID_REQUEST',
       'The request is not valid: 1 problem',
-      [{ parameter: 'filters[0].value', detail: 'must be a string, number, boolean, date or null' }],
+      [{ parameter: 'filters[0].value', detail: 'must be a string, number, boolean, date or null', code: 'INVALID_VALUE' }],
     ],
     [
       'a filter without a value',
       '{ filters: [{ field: "status", operator: eq }] }',
       'INVALID_REQUEST',
       'The request is not valid: 1 problem',
-      [{ parameter: 'filters[0].value', detail: 'required' }],
+      [{ parameter: 'filters[0].value', detail: 'required', code: 'VALUE_REQUIRED' }],
     ],
     [
       'a field outside the registry',
       '{ sorts: [{ field: "password", direction: asc }] }',
-      'INVALID_FILTER_FIELD',
-      'Invalid filter field: unknown field "password"',
-      undefined,
+      'INVALID_REQUEST',
+      'The request is not valid: 1 problem',
+      [{ parameter: 'sorts[0].field', detail: 'Invalid filter field: unknown field "password"', code: 'UNKNOWN_FIELD' }],
     ],
   ])('should answer %s with its code and status, and run nothing', async (_case, criteria, code, message, errors) => {
     await start();
 
     const answer = await ask(`{ orders(criteria: ${criteria}) { id } }`);
 
-    expect(errorsOf(answer)).toStrictEqual([{ message, extensions: { code, status: 400, ...(errors ? { errors } : {}) } }]);
+    expect(errorsOf(answer)).toStrictEqual([{ message, extensions: { code, status: 400, errors } }]);
     expect(answer.body.errors?.[0]?.path).toStrictEqual(['orders']);
     expect(ran).toStrictEqual([]);
     expect(logged).toStrictEqual([]);

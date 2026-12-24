@@ -147,8 +147,7 @@ These come from `/graphql`, with or without `HttpErrorsModule`. Each error has i
 | 400 `BAD_USER_INPUT` | Wrong variables, or a query with too many nodes to count | Fix the client |
 | 400 `GRAPHQL_PARSE_FAILED` or `GRAPHQL_VALIDATION_FAILED` | The query is not valid for the schema | Fix the client |
 | 400 `INVALID_REQUEST` | A scalar of the application rejected a value | Fix the client |
-| 200 with `INVALID_REQUEST` | `@CriteriaArg` rejected a value or the page; every issue in `errors` | Fix the client |
-| 200 with `INVALID_FILTER_FIELD` | A filter or sort outside the `FilterFieldRegistry` | Fix the client |
+| 200 with `INVALID_REQUEST` | `@CriteriaArg` rejected a value, the page, or a field or operator outside the `FilterFieldRegistry`; every issue in `errors`, with its own `code` | Fix the client |
 | 200 with `UNAUTHORIZED` or `FORBIDDEN` | The guard of `/auth` rejected that field, which did not run. The mutations after it did not either, if its type does not accept `null` | Sign in again or grant the permission |
 | 200 with the code of an exception, or the name of a status | A resolver or a guard failed | Below 500 the message says why; from 500 on, search the log for `GraphQL request failed` |
 

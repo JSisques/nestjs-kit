@@ -41,7 +41,7 @@ flowchart LR
 ## Design notes
 
 - **It is a middleware of the adapter, not of a NestJS module.** NestJS adds module middlewares after the body parser, so a request that the parser rejects would have no context.
-- **No header sets the user or tenant.** `executionContextFromHeaders` of ddd-kit 0.5.0 always returns `userId`, `tenantId` and `causationId` as `null`, so a client cannot choose them. Only `setPrincipal` fills them in the context of a request; `/mcp` runs each tool in a context of its own, with the principal of its token ([ADR-0017](../../decisions/0017-the-application-sets-the-principal-of-a-request.md)).
+- **No header sets the user or tenant.** `executionContextFromHeaders` of ddd-kit 0.6.0 always returns `userId`, `tenantId` and `causationId` as `null`, so a client cannot choose them. Only `setPrincipal` fills them in the context of a request; `/mcp` runs each tool in a context of its own, with the principal of its token ([ADR-0017](../../decisions/0017-the-application-sets-the-principal-of-a-request.md)).
 - **Without HTTP it does nothing.** `init$` also emits in an application made with `NestFactory.createApplicationContext`, such as a worker, where there is no adapter. The module can be imported there.
 - **It has no options.**
 
