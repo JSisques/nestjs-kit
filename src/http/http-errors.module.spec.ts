@@ -52,6 +52,7 @@ class Unregistered extends DomainException {
 interface ISchemaIssue {
   message: string;
   path?: (string | { key: string })[];
+  code?: unknown;
 }
 
 // A Standard Schema written by hand.
@@ -108,22 +109,22 @@ class PlantController {
   }
 
   @Post('body')
-  body(@Body({ schema: invalid({ message: 'required' }, { message: 'too short', path: ['a/b', { key: 'c~d' }] }) }) body: unknown) {
+  body(@Body({ schema: invalid({ message: 'required' }, { message: 'too short', path: ['a/b', { key: 'c~d' }], code: 'too_small' }) }) body: unknown) {
     return body;
   }
 
   @Post('property')
-  property(@Body('address', { schema: invalid({ message: 'required' }, { message: 'bad', path: ['city'] }) }) address: unknown) {
+  property(@Body('address', { schema: invalid({ message: 'required' }, { message: 'bad', path: ['city'], code: 'invalid_type' }) }) address: unknown) {
     return address;
   }
 
   @Get('query')
-  query(@Query({ schema: invalid({ message: 'bad page', path: ['page'] }, { message: 'bad size', path: [{ key: 'size' }] }, { message: 'bad query' }) }) query: unknown) {
+  query(@Query({ schema: invalid({ message: 'bad page', path: ['page'], code: 'invalid_type' }, { message: 'bad size', path: [{ key: 'size' }], code: 7 }, { message: 'bad query' }) }) query: unknown) {
     return query;
   }
 
   @Get('named-query')
-  namedQuery(@Query('page', { schema: invalid({ message: 'first' }, { message: 'second' }) }) page: unknown) {
+  namedQuery(@Query('page', { schema: invalid({ message: 'first', code: 'too_small' }, { message: 'second' }) }) page: unknown) {
     return page;
   }
 
@@ -133,7 +134,7 @@ class PlantController {
   }
 
   @Get('whole-params/:id')
-  wholeParams(@Param({ schema: invalid({ message: 'bad id', path: ['id'] }) }) params: unknown) {
+  wholeParams(@Param({ schema: invalid({ message: 'bad id', path: ['id'], code: 'invalid_format' }) }) params: unknown) {
     return params;
   }
 
@@ -327,7 +328,7 @@ describe.each(adapters)('HttpErrorsModule on %s', (_name, adapter) => {
     expect(response.body).toStrictEqual(
       invalidRequest('/body', 2, [
         { pointer: '#', detail: 'required' },
-        { pointer: '#/a~1b/c~0d', detail: 'too short' },
+        { pointer: '#/a~1b/c~0d', detail: 'too short', code: 'too_small' },
       ]),
     );
   });
@@ -338,7 +339,7 @@ describe.each(adapters)('HttpErrorsModule on %s', (_name, adapter) => {
     expect(response.body).toStrictEqual(
       invalidRequest('/property', 2, [
         { pointer: '#/address', detail: 'required' },
-        { pointer: '#/address/city', detail: 'bad' },
+        { pointer: '#/address/city', detail: 'bad', code: 'invalid_type' },
       ]),
     );
   });
@@ -349,11 +350,11 @@ describe.each(adapters)('HttpErrorsModule on %s', (_name, adapter) => {
 
     expect(whole.status).toBe(400);
     expect(whole.body).toStrictEqual(
-      invalidRequest('/query', 3, [{ parameter: 'page', detail: 'bad page' }, { parameter: 'size', detail: 'bad size' }, { detail: 'bad query' }]),
+      invalidRequest('/query', 3, [{ parameter: 'page', detail: 'bad page', code: 'invalid_type' }, { parameter: 'size', detail: 'bad size' }, { detail: 'bad query' }]),
     );
     expect(named.body).toStrictEqual(
       invalidRequest('/named-query', 2, [
-        { parameter: 'page', detail: 'first' },
+        { parameter: 'page', detail: 'first', code: 'too_small' },
         { parameter: 'page', detail: 'second' },
       ]),
     );
@@ -366,7 +367,7 @@ describe.each(adapters)('HttpErrorsModule on %s', (_name, adapter) => {
 
     expect(valid.body).toStrictEqual({ id: 7 });
     expect(named.body).toStrictEqual(invalidRequest('/params/x', 1, [{ parameter: 'id', detail: 'not a number' }]));
-    expect(whole.body).toStrictEqual(invalidRequest('/whole-params/x', 1, [{ parameter: 'id', detail: 'bad id' }]));
+    expect(whole.body).toStrictEqual(invalidRequest('/whole-params/x', 1, [{ parameter: 'id', detail: 'bad id', code: 'invalid_format' }]));
   });
 
   it('should leave the parameters without a schema untouched', async () => {

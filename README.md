@@ -200,7 +200,7 @@ Give the decorator a [Standard Schema](https://standardschema.dev), and the hand
 create(@Body({ schema: CreateOrderSchema }) body: CreateOrder) {}
 ```
 
-A rejected request answers 400 with `code` `INVALID_REQUEST` and every issue in `errors`: a JSON `pointer` for the body, the `parameter` name for the query and the path parameters. `forRoot` applies `ProblemDetailsValidationPipe` to the whole application.
+A rejected request answers 400 with `code` `INVALID_REQUEST` and every issue in `errors`: a JSON `pointer` for the body, the `parameter` name for the query and the path parameters. An issue also has the `code` of the schema library, if it gives one, as Zod and ArkType do. `forRoot` applies `ProblemDetailsValidationPipe` to the whole application.
 
 ### Filters and pagination
 

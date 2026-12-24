@@ -9,6 +9,12 @@ class SchemaIssues extends Error {
   }
 }
 
+// Not in Standard Schema, but Zod and ArkType add it. `validateInput` reads the same property of the issues of a body.
+const codeOf = (issue: Issues[number]): { code?: string } => {
+  const { code } = issue as { code?: unknown };
+  return typeof code === 'string' ? { code } : {};
+};
+
 /**
  * The `StandardSchemaValidationPipe` of NestJS, failing with every issue in an `InvalidRequestException`.
  * `HttpErrorsModule.forRoot` applies it to the whole application.
@@ -26,15 +32,15 @@ export class ProblemDetailsValidationPipe extends StandardSchemaValidationPipe {
       if (!(error instanceof SchemaIssues)) throw error;
       const { type, data } = metadata;
       if (type === 'body') {
-        const issues = data === undefined ? error.issues : error.issues.map(({ message, path = [] }) => ({ message, path: [data, ...path] }));
+        const issues = data === undefined ? error.issues : error.issues.map((issue) => ({ message: issue.message, path: [data, ...(issue.path ?? [])], ...codeOf(issue) }));
         // validateInput writes the JSON Pointers, so it gets a schema that reports the issues already found.
         await validateInput({ '~standard': { version: 1, vendor: 'nestjs-kit', validate: () => ({ issues }) } }, value);
       }
       throw new InvalidRequestException(
-        error.issues.map(({ message, path }) => {
-          const first = path?.[0];
+        error.issues.map((issue) => {
+          const first = issue.path?.[0];
           const parameter = data ?? (typeof first === 'object' ? first.key : first);
-          return { detail: message, ...(parameter === undefined ? {} : { parameter: String(parameter) }) };
+          return { detail: issue.message, ...(parameter === undefined ? {} : { parameter: String(parameter) }), ...codeOf(issue) };
         }),
       );
     }
