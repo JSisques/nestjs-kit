@@ -101,6 +101,9 @@ it('should take an event from the outbox in PostgreSQL to a handler in a run, an
     // The handler can be done before the relay has marked the entry.
     await vi.waitFor(async () => expect(await outbox.readPending()).toStrictEqual([]));
 
+    // The claim is released after the dead letter is recorded, and until then a replay is rejected.
+    await vi.waitFor(async () => expect(await unitOfWork.manager.count(InboxMessageEntity)).toBe(0));
+
     fails = false;
     const consumer = app.get<IMessageConsumer>(MESSAGE_CONSUMER);
     // Replayed from a run, and then again as a duplicate.
