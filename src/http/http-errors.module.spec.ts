@@ -71,10 +71,12 @@ const invalid = (...issues: ISchemaIssue[]) => schema(() => issues);
 
 const asNumber = schema((value) => (Number.isNaN(Number(value)) ? [{ message: 'not a number' }] : { value: Number(value) }));
 
-const criteriaOptions: IParseCriteriaOptions = { fields: new FilterFieldRegistry({ name: ['eq'] }), maxPageSize: 50 };
+const criteriaOptions: IParseCriteriaOptions = { fields: new FilterFieldRegistry({ name: ['eq'] }), defaultPageSize: 20, maxPageSize: 50 };
 
 const typedCriteriaOptions: IParseCriteriaOptions = {
   fields: new FilterFieldRegistry({ name: { type: 'string', operators: ['eq', 'in'] }, height: 'number', edible: 'boolean', plantedAt: 'date' }),
+  defaultPageSize: 20,
+  maxPageSize: 50,
 };
 
 const typedCriteria: Criteria[] = [];
@@ -399,7 +401,7 @@ describe.each(adapters)('HttpErrorsModule on %s', (_name, adapter) => {
       pagination: { page: 2, pageSize: 10 },
       isCriteria: true,
     });
-    expect((await call('/criteria')).body).toStrictEqual({ filters: [], sorts: [], pagination: null, isCriteria: true });
+    expect((await call('/criteria')).body).toStrictEqual({ filters: [], sorts: [], pagination: { page: 1, pageSize: 20 }, isCriteria: true });
   });
 
   it('should answer an invalid criteria with every issue', async () => {

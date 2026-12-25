@@ -605,7 +605,8 @@ describe('MikroOrmReadRepository', () => {
   it('should filter by a number and a date of the query string, declared only by their type', async () => {
     const { repository } = await seeded();
     const fields = new FilterFieldRegistry({ height: 'number', plantedAt: 'date' });
-    const criteria = parseCriteria('filter[height][gt]=10&filter[plantedAt][lte]=2026-01-02', { fields });
+    const query = 'filter[height][gt]=10&filter[plantedAt][lte]=2026-01-02';
+    const criteria = parseCriteria(query, { fields, defaultPageSize: 10, maxPageSize: 50 });
 
     expect(criteria.filters.map(({ value }) => value)).toStrictEqual([10, day(2)]);
     expect((await repository.findByCriteria(criteria)).items).toStrictEqual([plants[1]]);

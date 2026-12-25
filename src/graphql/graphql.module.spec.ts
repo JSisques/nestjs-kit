@@ -49,6 +49,8 @@ const options = {
 
 const typedOptions = {
   fields: new FilterFieldRegistry({ status: { type: 'string', operators: ['eq', 'in'] }, total: 'number', paid: 'boolean', createdAt: 'date' }),
+  defaultPageSize: 10,
+  maxPageSize: 50,
 };
 
 // A scalar of the application that rejects what it gets with a plain Error.

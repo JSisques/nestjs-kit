@@ -65,7 +65,7 @@ flowchart LR
 | Information disclosure | An error reveals a query or a host | From 500 on the `detail` is generic and `errors` is left out (`toProblemDetails`) | Below 500 the message of the exception is sent as it is: write those messages for the client |
 | Information disclosure | A probe reveals hosts | Readiness sends only the name and status of each indicator (`HealthModule.runCheck`) | The names are public: do not put hosts in `name` |
 | Denial of service | Repeated `GET /health/ready` calls the dependencies each time | Requests that overlap share one check (`HealthModule.checkReadiness`), and `timeoutMs` limits the wait | No cache or rate limit for requests one after another, a timed-out check that ignores its `AbortSignal` keeps running, and global guards do not apply. Keep the route off the public network |
-| Denial of service | A client asks for a huge page | `maxPageSize` of `@QueryCriteria` | It is optional, and without it there is no limit: always set it |
+| Denial of service | A client asks for a huge page | `maxPageSize` of `@QueryCriteria` | The type requires it, but accepts `Infinity`: use it only for a list that stays small |
 | Elevation of privilege | A client filters by a private field | `parseCriteria` rejects any field or operator outside the `FilterFieldRegistry` | None |
 
 ## 2. Application → log
@@ -135,7 +135,7 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 |---|---|---|---|
 | Spoofing | A client runs a query without a token | With `/auth`, 401 in every query and mutation that is not `@Public()`, which does not run. Without it, none: the module authenticates nobody | Import `/auth`, or add the guards of the application to the resolvers |
 | Denial of service | A huge or deep query, or many aliases | `maxComplexity`, required, refuses it before any resolver. Above 10000 nodes it is not counted and not run | A field costs 1 unless `complexity` says otherwise, and introspection is free. No rate limit |
-| Denial of service | A huge page | `maxPageSize` of `@CriteriaArg` | It is optional: always set it. The limit counts the page only if the `complexity` of the field does |
+| Denial of service | A huge page | `maxPageSize` of `@CriteriaArg` | The type requires it, but accepts `Infinity`: use it only for a list that stays small. The limit counts the page only if the `complexity` of the field does |
 | Denial of service | One request with many operations | `allowBatchedHttpRequests` of Apollo is off by default | If you turn it on, the limit is per operation, not per request |
 | Elevation of privilege | A user reads a field of an object that needs a permission | The application does not start if `@RequirePermissions` is on a `@ResolveField` whose guards are off | It covers only `@RequirePermissions` on `@ResolveField`, and only with `GraphqlModule` of the kit. A plain `@Field` has no guard, and `@UseGuards` on a `@ResolveField` is still ignored without `fieldResolverEnhancers: ['guards']` |
 | Elevation of privilege | A client filters or sorts by a private field | `@CriteriaArg` rejects any field or operator outside the `FilterFieldRegistry` | It covers only the `criteria` argument |
