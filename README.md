@@ -754,6 +754,8 @@ The endpoint is a controller: the global prefix, versioning, guards and body lim
 
 It speaks Streamable HTTP without sessions: each `POST` is answered with JSON on its own, so any instance can take it. The server cannot send notifications to the client, it ignores the ones that cancel a request, and `GET`, `DELETE`, `PUT` and `PATCH` answer 405.
 
+The body of a `POST` is a single message. A JSON-RPC batch, which the 2025-06-18 version of the specification removed, answers 400 and runs no tool, also when it has one message.
+
 A request with an `Origin` header, which browsers send, answers 403 unless `allowedOrigins` lists it. A web page also needs the CORS of NestJS.
 
 ### Authentication

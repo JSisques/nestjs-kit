@@ -37,22 +37,26 @@ sequenceDiagram
             E-->>C: 401
         else accepted
             A-->>E: userId and tenantId
-            E->>T: Handle, in the context of the user
-            opt the tool asks for permissions
-                T->>Z: can(userId, tenantId, permission), for each one
-                Z-->>T: Granted or denied
-            end
-            alt one is denied
-                T-->>C: 200 with isError, FORBIDDEN and 403
-            else it succeeds
-                T->>B: The command or query of the tool
-                B-->>T: Result
-                T-->>C: 200 with the result
-            else it fails
-                T->>B: The command or query of the tool
-                B-->>T: Exception
-                T->>L: One error entry, from status 500 on
-                T-->>C: 200 with isError
+            alt the body is a batch
+                E-->>C: 400
+            else a single message
+                E->>T: Handle, in the context of the user
+                opt the tool asks for permissions
+                    T->>Z: can(userId, tenantId, permission), for each one
+                    Z-->>T: Granted or denied
+                end
+                alt one is denied
+                    T-->>C: 200 with isError, FORBIDDEN and 403
+                else it succeeds
+                    T->>B: The command or query of the tool
+                    B-->>T: Result
+                    T-->>C: 200 with the result
+                else it fails
+                    T->>B: The command or query of the tool
+                    B-->>T: Exception
+                    T->>L: One error entry, from status 500 on
+                    T-->>C: 200 with isError
+                end
             end
         end
     end

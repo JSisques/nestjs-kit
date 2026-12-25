@@ -201,10 +201,13 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
     expect(await response.json()).toStrictEqual({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: '"order-pot"' }] } });
   });
 
-  it('should answer 202 without a body to a notification', async () => {
+  it.each([
+    { method: 'notifications/initialized' },
+    { method: 'notifications/cancelled', params: { requestId: 1 } },
+  ])('should answer 202 without a body to the notification $method', async (notification) => {
     await start();
 
-    const response = await post({ jsonrpc: '2.0', method: 'notifications/initialized' }, { authorization: 'Bearer user-1' });
+    const response = await post({ jsonrpc: '2.0', ...notification }, { authorization: 'Bearer user-1' });
 
     expect([response.status, await response.text()]).toStrictEqual([202, '']);
   });
@@ -387,16 +390,29 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
   });
 
   it.each([
-    ['after', (request: object, cancel: object) => [request, cancel]],
-    ['before', (request: object, cancel: object) => [cancel, request]],
-  ])('should answer a batch that cancels its own request %s sending it', async (_case, batch) => {
+    ['one message', [placeOrder]],
+    ['many messages', [placeOrder, { ...placeOrder, id: 2 }]],
+  ])('should answer 400 with Problem Details to a batch of %s, and run nothing', async (_case, batch) => {
+    await start(appModule({ imports: [IdentityModule, HttpErrorsModule.forRoot()] }));
+
+    const response = await post(batch, { authorization: 'Bearer user-1' });
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get('content-type')).toContain('application/problem+json');
+    expect(await response.json()).toMatchObject({
+      status: 400,
+      code: 'BAD_REQUEST',
+      detail: 'JSON-RPC batches are not supported: send one message per request',
+      instance: '/mcp',
+    });
+    expect(placed).toStrictEqual([]);
+  });
+
+  it('should answer 401 to a batch without a token', async () => {
     await start();
-    const cancel = { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } };
 
-    const response = await post(batch(placeOrder, cancel), { authorization: 'Bearer user-1' });
-
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain('order-pot');
+    expect((await post([placeOrder])).status).toBe(401);
+    expect(placed).toStrictEqual([]);
   });
 
   it.each([null, undefined, {}])('should answer 401 and run nothing when the authenticator resolves to %o', async (principal) => {

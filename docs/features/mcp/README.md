@@ -48,7 +48,7 @@ flowchart LR
 |---|---|---|
 | `McpModule` | Builds the controller for the configured path | `src/mcp/mcp.module.ts` |
 | `BaseMcpController` | Translates between NestJS and the answer of the SDK | `src/mcp/mcp.controller.ts` |
-| `McpEndpoint` | Checks the origin and the token, and opens the execution context | `src/mcp/mcp-endpoint.ts` |
+| `McpEndpoint` | Checks the origin and the token, rejects batches, and opens the execution context | `src/mcp/mcp-endpoint.ts` |
 | `ToolServer` | Finds the tools, checks their permissions, answers with the SDK and logs unexpected failures | `src/mcp/tool-server.ts` |
 | `McpTool` | Marks a tool, and rejects at compile time a class that is not one | `src/mcp/mcp-tool.decorator.ts` |
 
@@ -56,10 +56,11 @@ flowchart LR
 
 - **A new `Server` and transport per request.** Without sessions, the SDK does not let requests share them. The registry of tools is built once.
 - **The transport of the SDK for web standards.** It takes a `Request` and returns a `Response`, so Express and Fastify share the code, and the answer goes through the adapter as any other.
-- **Cancellations are ignored.** The SDK never answers a cancelled request, but its JSON mode waits for every answer of the batch, so one that cancels its own request would hang.
+- **Batches are rejected here, not in the SDK.** The SDK still runs up to 100 messages per request, although the specification removed batches in its 2025-06-18 version.
+- **Cancellations have no effect.** Each request has its own `Server`, which knows no other request to cancel.
 - **The user is in the execution context, not in an argument.** `runWithMessage` wraps the whole call, so `createMessage` of the tool reads it as well as the handler.
 - **The guard of `/auth` leaves the controller alone.** It is `@Public()`, so only the credential of `AUTHENTICATOR` is valid here, and `currentPrincipal()` tells the tools that it is `mcp` ([ADR-0019](../../decisions/0019-auth-is-a-global-guard-over-named-credentials.md)).
-- **The permissions are checked in the registry, not in a guard.** The tool is only known once the SDK has read the message, and a batch may call several. A denied call is a failure of its tool, so the others in the batch still run.
+- **The permissions are checked in the registry, not in a guard.** The tool is only known once the SDK has read the message, so a guard would have to parse it too. A denied call is a failure of its tool, as any other.
 - **`tools/list` shows every tool.** It asks the `IAuthorizer` nothing, and a model that calls a tool it may not run reads why.
 - **The 401 of the endpoint is an `UnauthorizedException` of NestJS.** The application gets the right status also without `HttpErrorsModule`.
 
