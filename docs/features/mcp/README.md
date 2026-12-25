@@ -7,6 +7,7 @@ sources:
   - src/shared/authenticate.ts
   - src/shared/bearer-token.ts
   - src/shared/find-provider.ts
+  - src/shared/permissions.ts
   - src/shared/public.decorator.ts
   - src/context/request-message.ts
   - src/http/error-statuses.ts
@@ -30,6 +31,7 @@ flowchart LR
         registry["McpToolRegistry<br/>of ddd-kit"]
     end
     authenticator["AUTHENTICATOR<br/>of the application"]
+    authorizer["AUTHORIZER<br/>of the application"]
     classes["Classes with @McpTool"]
     buses["COMMAND_BUS and QUERY_BUS"]
     client -->|"POST /mcp"| controller
@@ -37,6 +39,7 @@ flowchart LR
     endpoint -->|"Resolves the token with"| authenticator
     endpoint -->|"Runs, in the context of the user"| tools
     tools -->|"Calls a tool through"| registry
+    tools -->|"Asks for the permissions of the tool to"| authorizer
     registry -->|"Builds the message with"| classes
     registry -->|"Sends the message to"| buses
 ```
@@ -46,7 +49,7 @@ flowchart LR
 | `McpModule` | Builds the controller for the configured path | `src/mcp/mcp.module.ts` |
 | `BaseMcpController` | Translates between NestJS and the answer of the SDK | `src/mcp/mcp.controller.ts` |
 | `McpEndpoint` | Checks the origin and the token, rejects batches, and opens the execution context | `src/mcp/mcp-endpoint.ts` |
-| `ToolServer` | Finds the tools, answers with the SDK and logs unexpected failures | `src/mcp/tool-server.ts` |
+| `ToolServer` | Finds the tools, checks their permissions, answers with the SDK and logs unexpected failures | `src/mcp/tool-server.ts` |
 | `McpTool` | Marks a tool, and rejects at compile time a class that is not one | `src/mcp/mcp-tool.decorator.ts` |
 
 ## Design notes
@@ -57,7 +60,9 @@ flowchart LR
 - **Cancellations have no effect.** Each request has its own `Server`, which knows no other request to cancel.
 - **The user is in the execution context, not in an argument.** `runWithMessage` wraps the whole call, so `createMessage` of the tool reads it as well as the handler.
 - **The guard of `/auth` leaves the controller alone.** It is `@Public()`, so only the credential of `AUTHENTICATOR` is valid here, and `currentPrincipal()` tells the tools that it is `mcp` ([ADR-0019](../../decisions/0019-auth-is-a-global-guard-over-named-credentials.md)).
-- **The 401 is an `UnauthorizedException` of NestJS.** The application gets the right status also without `HttpErrorsModule`.
+- **The permissions are checked in the registry, not in a guard.** The tool is only known once the SDK has read the message, so a guard would have to parse it too. A denied call is a failure of its tool, as any other.
+- **`tools/list` shows every tool.** It asks the `IAuthorizer` nothing, and a model that calls a tool it may not run reads why.
+- **The 401 of the endpoint is an `UnauthorizedException` of NestJS.** The application gets the right status also without `HttpErrorsModule`.
 
 ## Depends on / used by
 

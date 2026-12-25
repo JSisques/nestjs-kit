@@ -3,7 +3,7 @@ import 'reflect-metadata';
 import { Command, currentExecutionContext, Query, type ICommandHandler, type ILogger, type IQueryHandler } from '@jsisques/ddd-kit/application';
 import { DomainException } from '@jsisques/ddd-kit/domain';
 import type { IMcpTool } from '@jsisques/ddd-kit/mcp';
-import { UnauthenticatedException, type IAuthenticator } from '@jsisques/ddd-kit/transport';
+import { UnauthenticatedException, type IAuthenticator, type IAuthorizer } from '@jsisques/ddd-kit/transport';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -13,6 +13,7 @@ import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AUTHORIZER, RequirePermissions } from '../auth/index.js';
 import { ContextModule, setPrincipal } from '../context/index.js';
 import { CommandHandler, CqrsModule, QueryHandler } from '../cqrs/index.js';
 import { HttpErrorsModule } from '../http/index.js';
@@ -165,6 +166,7 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
     placed.length = 0;
     usersSeenByTool.length = 0;
     logged.length = 0;
+    authorizer.can.mockClear();
   });
 
   afterEach(async () => {
@@ -447,6 +449,108 @@ describe.each(adapters)('McpModule on %s', (_name, adapter) => {
     expect((await post(placeOrder, { authorization: 'Bearer user-1' }, '/api/v1/mcp')).status).toBe(403);
     expect((await post(placeOrder, { authorization: 'Bearer user-1' })).status).toBe(404);
     expect(placed).toStrictEqual([]);
+  });
+
+  @RequirePermissions('orders.read')
+  @McpTool()
+  class RefundTool implements IMcpTool<string> {
+    readonly name = 'refund';
+    readonly description = 'Refunds an order';
+    @RequirePermissions('orders.refund')
+    createMessage(): PlaceOrder {
+      usersSeenByTool.push(currentExecutionContext()?.userId);
+      return new PlaceOrder('refund');
+    }
+  }
+
+  // Of user-1 in acme, both permissions. Of user-2, only the one of the class, and of user-3, only the one of the method.
+  const granted = ['user-1/acme/orders.read', 'user-1/acme/orders.refund', 'user-2/acme/orders.read', 'user-3/acme/orders.refund'];
+  const authorizer = {
+    can: vi.fn<IAuthorizer['can']>((userId, tenantId, permission) =>
+      userId === 'user-down' ? Promise.reject(new Error('s3cret policy server')) : Promise.resolve(granted.includes(`${userId}/${tenantId}/${permission}`)),
+    ),
+  };
+  const withPermissions = [RefundTool, { provide: AUTHORIZER, useValue: authorizer }];
+  const failure = async (response: Response) => {
+    const { result } = (await response.json()) as { result: { isError?: boolean; content: unknown } };
+    return { isError: result.isError, ...(JSON.parse(text(result.content)) as object) };
+  };
+  const forbidden = { isError: true, code: 'FORBIDDEN', status: 403, message: 'You do not have permission to do this' };
+
+  it('should run a tool for a user with every permission of its class and its createMessage', async () => {
+    await start(appModule({ providers: withPermissions }));
+
+    expect(await (await post(call('refund'), { authorization: 'Bearer user-1.acme' })).text()).toContain('order-refund');
+    expect(placed).toStrictEqual(['refund']);
+  });
+
+  it.each(['user-2.acme', 'user-3.acme', 'user-1.other', 'user-1'])('should answer 403 to %s, without every permission, and run nothing', async (token) => {
+    await start(appModule({ providers: withPermissions }));
+
+    const response = await post(call('refund'), { authorization: `Bearer ${token}` });
+
+    expect(response.status).toBe(200);
+    expect(await failure(response)).toStrictEqual(forbidden);
+    expect([placed, usersSeenByTool, logged]).toStrictEqual([[], [], []]);
+  });
+
+  it('should list every tool, and run one that asks for no permission, whatever the user holds', async () => {
+    await start(appModule({ providers: withPermissions }));
+    const client = await connect('user-9');
+
+    expect((await client.listTools()).tools.map(({ name }) => name).sort()).toStrictEqual(['place-order', 'refund', 'who-am-i']);
+    expect(await (await post(placeOrder, { authorization: 'Bearer user-9' })).text()).toContain('order-pot');
+    expect(authorizer.can).not.toHaveBeenCalled();
+    await client.close();
+  });
+
+  it('should refuse an anonymous call to a tool that asks for permissions, without asking the authorizer', async () => {
+    await start(appModule({ options: { allowAnonymous: true }, providers: withPermissions }));
+
+    expect(await failure(await post(call('refund'), { 'x-user-id': 'user-1', 'x-tenant-id': 'acme' }))).toStrictEqual({
+      isError: true,
+      code: 'UNAUTHENTICATED',
+      status: 401,
+      message: 'A valid token is required',
+    });
+    expect([placed, usersSeenByTool]).toStrictEqual([[], []]);
+    expect(authorizer.can).not.toHaveBeenCalled();
+    expect(await (await post(placeOrder)).text()).toContain('order-pot');
+  });
+
+  it('should check the permissions of the user that a global guard set', async () => {
+    const canActivate = () => {
+      setPrincipal({ userId: 'user-2', tenantId: 'acme' });
+      return true;
+    };
+    await start(
+      appModule({
+        options: { allowAnonymous: true },
+        imports: [ContextModule, IdentityModule],
+        providers: [...withPermissions, { provide: APP_GUARD, useValue: { canActivate } }],
+      }),
+    );
+
+    expect(await failure(await post(call('refund')))).toStrictEqual(forbidden);
+    expect(await (await post(call('refund'), { authorization: 'Bearer user-1.acme' })).text()).toContain('order-refund');
+    expect(placed).toStrictEqual(['refund']);
+  });
+
+  it('should run nothing when the authorizer fails, and log it without telling the client', async () => {
+    await start(appModule({ providers: withPermissions }));
+
+    const body = await (await post(call('refund'), { authorization: 'Bearer user-down' })).text();
+
+    expect(body).toContain('INTERNAL_ERROR');
+    expect(body).not.toContain('s3cret');
+    expect(placed).toStrictEqual([]);
+    expect(logged).toMatchObject([{ message: 'MCP tool failed', fields: { tool: 'refund', error: new Error('s3cret policy server') } }]);
+  });
+
+  it('should not start when a tool asks for permissions and there is no authorizer', async () => {
+    await expect(start(appModule({ providers: [RefundTool] }))).rejects.toThrow(
+      'McpModule: RefundTool has @RequirePermissions. Provide an IAuthorizer under AUTHORIZER.',
+    );
   });
 
   @McpTool()

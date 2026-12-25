@@ -23,11 +23,10 @@ import { RequestMessage, setPrincipal } from '../context/request-message.js';
 import { authenticate } from '../shared/authenticate.js';
 import { bearerChallenge, bearerToken } from '../shared/bearer-token.js';
 import { findProvider } from '../shared/find-provider.js';
-import { PERMISSIONS } from '../shared/permissions.js';
+import { AUTHORIZER, PERMISSIONS } from '../shared/permissions.js';
 import { PUBLIC } from '../shared/public.decorator.js';
 import { cookieValue } from './cookie-value.js';
 import { OPTIONS, type IAuthOptions } from './options.js';
-import { AUTHORIZER } from './tokens.js';
 
 interface ICredential {
   readonly name: string;

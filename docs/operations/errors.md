@@ -43,6 +43,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class> cannot be an MCP tool: …` | The same two causes, in a tool | `src/shared/assert-singleton.ts` |
 | `McpToolRegistry: a tool named "<name>" is already registered` | Two tools share a `name` | ddd-kit, `McpToolRegistry` |
 | `McpModule: provide an IAuthenticator under AUTHENTICATOR, or set allowAnonymous to serve the tools to anyone.` | No module provides `AUTHENTICATOR` | `src/mcp/mcp-endpoint.ts` |
+| `McpModule: <class> has @RequirePermissions. Provide an IAuthorizer under AUTHORIZER.` | A tool asks for permissions, and no module provides `AUTHORIZER` | `src/mcp/tool-server.ts` |
 | `AuthModule: set at least one credential.` | `credentials` is empty, so nobody could sign in | `src/auth/auth.module.ts` |
 | `AuthModule: no module provides the authenticator of "<credential>".` | No module provides the token in `authenticator` | `src/auth/auth.guard.ts` |
 | `AuthModule: import ContextModule in the root module.` | The guard has no request to fill | `src/auth/auth.guard.ts` |
@@ -136,6 +137,8 @@ These come from `/mcp`, with or without `HttpErrorsModule`.
 | 415 | The body is not `application/json` | Send JSON |
 | 405 | `GET`, `DELETE`, `PUT` or `PATCH`: only `POST` is supported | None: clients handle it |
 | 200 with a JSON-RPC `error` | An unknown tool or method | Fix the client |
+| 200 with `isError`, `FORBIDDEN` and 403 | The `IAuthorizer` denied a permission of the tool | Grant it to the user, if they should have it |
+| 200 with `isError`, `UNAUTHENTICATED` and 401 | An anonymous call to a tool that asks for permissions | Give the client a token |
 | 200 with `isError` | The tool failed; its `code` and `status` are those of the exception | From 500 on, search the log for `MCP tool failed` |
 
 ## A GraphQL request fails

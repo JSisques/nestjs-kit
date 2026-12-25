@@ -111,10 +111,11 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Spoofing | A token issued for another service is used here | None in the kit: it does not read tokens | Check the audience, issuer and expiry in the `IAuthenticator` |
 | Spoofing | A web page reaches an internal server through DNS rebinding | Any `Origin` outside `allowedOrigins` answers 403 | None |
 | Tampering | The arguments do not follow `inputSchema` | None: the schema only informs the client | Validate in `createMessage`, with `validateInput` |
-| Tampering | A text that the model reads makes it call a tool | None: the server cannot tell | Offer only tools that the user may run, and check permissions in the handlers |
+| Tampering | A text that the model reads makes it call a tool | None: the server cannot tell | Offer only tools that the user may run, and declare their permissions with `@RequirePermissions` |
 | Information disclosure | The error of a tool reveals a host | From 500 on the message is generic (`toMcpErrorResult`), and the cause goes to the log | Below 500 the message is sent as it is |
 | Denial of service | Many calls | The body limit of NestJS, and one call per request: a batch answers 400 | No rate limit: add a guard |
-| Elevation of privilege | A user calls a tool that they may not run | None: every tool is listed and callable by any authenticated user, and `@RequirePermissions` does not work on tools | Check permissions in the handlers |
+| Elevation of privilege | A user calls a tool that they may not run | `@RequirePermissions` on the tool: the `IAuthorizer` is asked before it runs, an anonymous call is refused, and the application does not start without an `IAuthorizer` | A tool without it is callable by any authenticated user |
+| Information disclosure | A user sees the tools that they may not run | None: `tools/list` shows the name, description and schema of every tool | Put nothing private in them |
 
 ## 6. Prometheus → application
 

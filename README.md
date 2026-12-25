@@ -767,9 +767,33 @@ Each request carries `Authorization: Bearer <token>`. The module gives the token
 | Without a token, or with one that the authenticator rejects with `UnauthenticatedException` or resolves without a `userId` | 401 with `WWW-Authenticate`; no tool runs |
 | The authenticator fails for another reason | 500, or the status that `HttpErrorsModule` declares for its code |
 
-The credential is called `mcp` in [`currentPrincipal()`](#who-runs-the-request). With [`/auth`](#auth), its guard leaves this endpoint alone, so the credentials of the web are not valid here. The kit does not check the permissions of a tool: do it in the handlers. It does not publish OAuth metadata either, so give the token to the client in its configuration.
+The credential is called `mcp` in [`currentPrincipal()`](#who-runs-the-request). With [`/auth`](#auth), its guard leaves this endpoint alone, so the credentials of the web are not valid here. The kit does not publish OAuth metadata, so give the token to the client in its configuration.
 
 Without an authenticator the application does not start, unless `allowAnonymous` says that anyone may call the tools. With both, a request without `Authorization` is anonymous and one that has it is authenticated. If a global guard of the application calls [`setPrincipal`](#user-and-tenant), the anonymous request runs as that user.
+
+### Permissions
+
+`@RequirePermissions` of [`/auth`](#auth) works on a tool, on its class or on `createMessage`. Prefer the class: a subclass that overrides `createMessage` loses the permissions of that method, and on any other method the decorator does nothing. The kit asks the `IAuthorizer` of ddd-kit, which the application provides under `AUTHORIZER` in any module, about each one. `AuthModule` is not needed.
+
+```ts
+import { AUTHORIZER, RequirePermissions } from '@jsisques/nestjs-kit/auth';
+
+@Module({ providers: [{ provide: AUTHORIZER, useClass: RolesAuthorizer }] })
+export class PermissionsModule {}
+
+@RequirePermissions('orders.write')
+@McpTool()
+export class PlaceOrderTool implements IMcpTool<string> {}
+```
+
+| Call to a tool that asks for permissions | Answer |
+|---|---|
+| The user has all of them | The tool runs |
+| The `IAuthorizer` denies one | A failure with `FORBIDDEN` and 403; the tool does not run |
+| Anonymous, with `allowAnonymous` | A failure with `UNAUTHENTICATED` and 401; the tool does not run |
+| The `IAuthorizer` fails | A failure with 500, or the status that `HttpErrorsModule` declares for its code; the tool does not run |
+
+These are [failures](#failures) of the tool, so the HTTP status is 200. Without an `IAuthorizer` the application does not start if a tool asks for permissions. A tool that asks for none is open to whoever can use the endpoint, and `tools/list` shows every tool, also those that the user cannot call.
 
 ### Failures
 

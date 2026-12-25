@@ -3,41 +3,67 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { currentExecutionContext, type ICommandBus, type IExecutionContext, type ILogger, type IQueryBus } from '@jsisques/ddd-kit/application';
 import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
 import { McpToolRegistry, registerMcpTools, type IMcpTool } from '@jsisques/ddd-kit/mcp';
-import { ErrorStatusRegistry, toProblemDetails } from '@jsisques/ddd-kit/transport';
+import { ErrorStatusRegistry, ForbiddenException, toProblemDetails, UnauthenticatedException, type IAuthorizer } from '@jsisques/ddd-kit/transport';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { Inject, type OnModuleInit } from '@nestjs/common';
-import { DiscoveryService, ModuleRef } from '@nestjs/core';
+import { DiscoveryService, ModuleRef, Reflector } from '@nestjs/core';
 
 import { COMMAND_BUS, QUERY_BUS } from '../cqrs/tokens.js';
 import { ErrorStatuses } from '../http/error-statuses.js';
 import { LOGGER } from '../logging/logger.token.js';
 import { assertSingleton } from '../shared/assert-singleton.js';
 import { findProvider } from '../shared/find-provider.js';
+import { AUTHORIZER, PERMISSIONS } from '../shared/permissions.js';
 import { MCP_TOOL } from './mcp-tool.decorator.js';
 import { OPTIONS, type IMcpOptions } from './options.js';
 
-// The client gets a generic message from 500 on, so without this the cause would be lost.
-class LoggedToolRegistry extends McpToolRegistry {
+/** Checks the permissions of each tool before it runs, and logs its unexpected failures. */
+class ToolRegistry extends McpToolRegistry {
+  private readonly permissions = new Map<string, readonly string[]>();
+
   constructor(
     commands: ICommandBus,
     queries: IQueryBus,
     private readonly statuses: ErrorStatusRegistry,
     private readonly logger: ILogger,
+    private readonly authorizer: IAuthorizer | undefined,
   ) {
     super(commands, queries);
   }
 
+  override register<TResult>(tool: IMcpTool<TResult>): void {
+    super.register(tool);
+    // `createMessage` too: @RequirePermissions compiles on it, and nothing would say that it is ignored.
+    const permissions = new Reflector().getAllAndMerge<string[]>(PERMISSIONS, [tool.constructor, tool.createMessage]);
+    if (permissions.length > 0 && !this.authorizer) {
+      throw new Error(`McpModule: ${tool.constructor.name} has @RequirePermissions. Provide an IAuthorizer under AUTHORIZER.`);
+    }
+    this.permissions.set(tool.name, permissions);
+  }
+
   override async dispatch(name: string, input: unknown, context?: IExecutionContext): Promise<string> {
     try {
+      await this.authorize(this.permissions.get(name) ?? []);
       return await super.dispatch(name, input, context);
     } catch (error) {
+      // The client gets a generic message from 500 on, so without this the cause would be lost.
       if (toProblemDetails(error, { registry: this.statuses }).status >= 500) {
         const correlationId = currentExecutionContext()?.correlationId;
         this.logger.log('error', 'MCP tool failed', { tool: name, error, correlationId });
       }
       throw error;
+    }
+  }
+
+  private async authorize(permissions: readonly string[]): Promise<void> {
+    if (permissions.length === 0) return;
+    // Of the context and not of the token: a global guard may have set the user of an anonymous request.
+    const { userId, tenantId = null } = currentExecutionContext() ?? {};
+    if (!userId) throw new UnauthenticatedException();
+    for (const permission of permissions) {
+      if (!(await this.authorizer?.can(userId, tenantId, permission))) throw new ForbiddenException();
     }
   }
 }
@@ -58,7 +84,8 @@ export class ToolServer implements OnModuleInit {
   onModuleInit(): void {
     this.statuses = findProvider<ErrorStatuses>(this.moduleRef, ErrorStatuses)?.registry ?? this.statuses;
     const logger = findProvider<ILogger>(this.moduleRef, LOGGER) ?? new ConsoleLogger();
-    this.registry = new LoggedToolRegistry(this.commands, this.queries, this.statuses, logger);
+    const authorizer = findProvider<IAuthorizer>(this.moduleRef, AUTHORIZER);
+    this.registry = new ToolRegistry(this.commands, this.queries, this.statuses, logger, authorizer);
 
     const registered = new Set<object>();
     for (const wrapper of this.discovery.getProviders()) {
