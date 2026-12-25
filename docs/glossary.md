@@ -50,4 +50,4 @@ status: current
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
 | Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal`, `currentPrincipal` |
 | Credential | What proves the user of a request, such as a session or a token, by the name that the application gives it | The principal, which it proves | `IAuthOptions.credentials`, `ICurrentPrincipal.credential` |
-| Permission | A text that a route or a GraphQL resolver asks for and the `IAuthorizer` of the application grants or denies | A role, which only the application knows | `@RequirePermissions`, `AUTHORIZER` |
+| Permission | A text that a route, a GraphQL resolver or an MCP tool asks for and the `IAuthorizer` of the application grants or denies | A role, which only the application knows | `@RequirePermissions`, `AUTHORIZER` |

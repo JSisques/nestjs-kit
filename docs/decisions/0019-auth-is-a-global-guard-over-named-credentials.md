@@ -26,7 +26,7 @@ status: current
 | GraphQL: what fails | Only the field without a valid credential or a permission |
 | GraphQL: what the client sees | 200, with `UNAUTHORIZED` and 401 or `FORBIDDEN` and 403 in `extensions`, and no `WWW-Authenticate` |
 | GraphQL: fields of an object | `GraphqlModule` does not start if one has `@RequirePermissions` and NestJS would not run its guards |
-| `/mcp` | Keeps its own `AUTHENTICATOR` (ADR-0013). Its principal has the credential `mcp` |
+| `/mcp` | Keeps its own `AUTHENTICATOR` (ADR-0013). Its principal has the credential `mcp`. It checks `@RequirePermissions` itself, with the same `AUTHORIZER` |
 
 ## Context
 

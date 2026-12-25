@@ -3,7 +3,7 @@ import { createParamDecorator, SetMetadata } from '@nestjs/common';
 import { currentPrincipal } from '../context/request-message.js';
 import { PERMISSIONS } from '../shared/permissions.js';
 
-/** Requires every one of these permissions, besides those of other uses on the same route or resolver, or its class. */
+/** Requires every one of these permissions, besides those of other uses on the same route or resolver, or its class. On an MCP tool, it goes on the class or on `createMessage`. */
 export const RequirePermissions =
   (...permissions: [string, ...string[]]): ClassDecorator & MethodDecorator =>
   (target: object, _key?: string | symbol, descriptor?: PropertyDescriptor) => {
