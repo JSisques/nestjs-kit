@@ -198,8 +198,8 @@ importers:
         specifier: ^0.7.0
         version: 0.7.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(graphql@16.15.0)
       '@jsisques/eslint-config':
-        specifier: ^0.4.0
-        version: 0.4.0(eslint@10.17.0)(typescript@6.0.3)
+        specifier: ^3.0.0
+        version: 3.0.0(eslint@10.17.0)(typescript@6.0.3)
       '@mikro-orm/core':
         specifier: ^7.2.16
         version: 7.2.16
@@ -583,8 +583,8 @@ packages:
       graphql:
         optional: true
 
-  '@jsisques/eslint-config@0.4.0':
-    resolution: {integrity: sha512-zWkjTFnz8ixXrul8V2n8pqLcHqd+BuBcgZ/tGDsidQqV+g65l2pj4TzvcGBoDA3c/lmSe+I8EbdGVZV8ara7eQ==}
+  '@jsisques/eslint-config@3.0.0':
+    resolution: {integrity: sha512-sRH7YXLYPGwP1REDRnsB3FgKeiuGG6lwPB7xKO6LNm9TgzoN6CwBTL7HQXOZGnNhiJJW2eZhGPaHTzYB9o373Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
     peerDependencies:
       '@next/eslint-plugin-next': ^16.4.6
@@ -3214,7 +3214,7 @@ snapshots:
       '@modelcontextprotocol/sdk': 1.32.3(zod@4.6.7)
       graphql: 16.15.0
 
-  '@jsisques/eslint-config@0.4.0(eslint@10.17.0)(typescript@6.0.3)':
+  '@jsisques/eslint-config@3.0.0(eslint@10.17.0)(typescript@6.0.3)':
     dependencies:
       '@eslint/compat': 2.1.1(eslint@10.17.0)
       '@typescript-eslint/utils': 8.77.0(eslint@10.17.0)(typescript@6.0.3)
