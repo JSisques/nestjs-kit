@@ -130,7 +130,8 @@ These come from `/mcp`, with or without `HttpErrorsModule`.
 | 401 with `WWW-Authenticate: Bearer` | No token | Give the client a token |
 | 401 with `error="invalid_token"` | The authenticator rejected the token, or the header is not a bearer token | Get a new token |
 | 403 `Origin not allowed` | A web page calls from an origin that is not in `allowedOrigins` | Add the origin, if you trust it |
-| 400 | Malformed JSON or message, an unsupported `MCP-Protocol-Version`, or a batch above the limit of the SDK | Fix the client |
+| 400 | Malformed JSON or message, or an unsupported `MCP-Protocol-Version` | Fix the client |
+| 400 `JSON-RPC batches are not supported: send one message per request` | The body is an array, even with one message | Send each message in its own request |
 | 406 | `Accept` does not list both `application/json` and `text/event-stream` | Send both |
 | 415 | The body is not `application/json` | Send JSON |
 | 405 | `GET`, `DELETE`, `PUT` or `PATCH`: only `POST` is supported | None: clients handle it |
