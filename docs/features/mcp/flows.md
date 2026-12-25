@@ -35,15 +35,19 @@ sequenceDiagram
             E-->>C: 401
         else accepted
             A-->>E: userId and tenantId
-            E->>T: Handle, in the context of the user
-            T->>B: The command or query of the tool
-            alt it succeeds
-                B-->>T: Result
-                T-->>C: 200 with the result
-            else it fails
-                B-->>T: Exception
-                T->>L: One error entry, from status 500 on
-                T-->>C: 200 with isError
+            alt the body is a batch
+                E-->>C: 400
+            else a single message
+                E->>T: Handle, in the context of the user
+                T->>B: The command or query of the tool
+                alt it succeeds
+                    B-->>T: Result
+                    T-->>C: 200 with the result
+                else it fails
+                    B-->>T: Exception
+                    T->>L: One error entry, from status 500 on
+                    T-->>C: 200 with isError
+                end
             end
         end
     end

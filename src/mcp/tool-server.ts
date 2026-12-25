@@ -7,7 +7,6 @@ import { ErrorStatusRegistry, toProblemDetails } from '@jsisques/ddd-kit/transpo
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CancelledNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Inject, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService, ModuleRef } from '@nestjs/core';
 
@@ -78,8 +77,6 @@ export class ToolServer implements OnModuleInit {
     // One of each per request: without sessions, the SDK does not let requests share them.
     const { name, version } = this.options.server;
     const server = new Server({ name, version }, { capabilities: { tools: {} } });
-    // The SDK never answers a cancelled request, and its JSON mode waits for every answer of a batch: the POST would hang.
-    server.setNotificationHandler(CancelledNotificationSchema, () => {});
     registerMcpTools(this.registry, server, this.statuses);
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport as Transport);

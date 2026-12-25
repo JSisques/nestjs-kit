@@ -8,7 +8,7 @@ import {
   type IAuthenticator,
   type IPrincipal,
 } from '@jsisques/ddd-kit/transport';
-import { ForbiddenException, Inject, UnauthorizedException, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, UnauthorizedException, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 
 import { runWithPrincipal } from '../context/request-message.js';
@@ -43,6 +43,9 @@ export class McpEndpoint implements OnModuleInit {
     }
 
     const principal = await this.authenticate(headers.authorization, challenge);
+    // The specification removed batches in 2025-06-18, but the SDK still runs every call of one.
+    if (Array.isArray(body)) throw new BadRequestException('JSON-RPC batches are not supported: send one message per request');
+
     const { correlationId, causationId, userId, tenantId } = currentExecutionContext() ?? executionContextFromHeaders(headers);
     const context: IExecutionContext = { correlationId, causationId, userId, tenantId, ...(principal && toAuthContext(principal)) };
     const run = () => runWithMessage({ context, messageId: null }, () => this.tools.handle(headers, body));

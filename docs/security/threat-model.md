@@ -113,7 +113,7 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Tampering | The arguments do not follow `inputSchema` | None: the schema only informs the client | Validate in `createMessage`, with `validateInput` |
 | Tampering | A text that the model reads makes it call a tool | None: the server cannot tell | Offer only tools that the user may run, and check permissions in the handlers |
 | Information disclosure | The error of a tool reveals a host | From 500 on the message is generic (`toMcpErrorResult`), and the cause goes to the log | Below 500 the message is sent as it is |
-| Denial of service | Many calls, or one batch with up to the limit of the SDK | The body limit of NestJS | No rate limit: add a guard |
+| Denial of service | Many calls | The body limit of NestJS, and one call per request: a batch answers 400 | No rate limit: add a guard |
 | Elevation of privilege | A user calls a tool that they may not run | None: every tool is listed and callable by any authenticated user, and `@RequirePermissions` does not work on tools | Check permissions in the handlers |
 
 ## 6. Prometheus → application
