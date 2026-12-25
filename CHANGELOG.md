@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/JSisques/nestjs-kit/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* support ddd-kit 0.7 ([#72](https://github.com/JSisques/nestjs-kit/issues/72)) ([f4a9333](https://github.com/JSisques/nestjs-kit/commit/f4a93333400ab6d4f9df071b872c403c1f7bc8cd))
+
+
+### Bug Fixes
+
+* answer 405 to put and patch on the mcp endpoint ([#70](https://github.com/JSisques/nestjs-kit/issues/70)) ([15ca163](https://github.com/JSisques/nestjs-kit/commit/15ca163b2807493513fe299e6eb6fee72bacbbbd))
+
 ## [0.2.0](https://github.com/JSisques/nestjs-kit/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
