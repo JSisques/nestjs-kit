@@ -69,7 +69,7 @@ class CartResolver {
   }
 
   @Query(() => Int)
-  found(@CriteriaArg({ fields: new FilterFieldRegistry({ status: ['eq'] }) }) criteria: Criteria) {
+  found(@CriteriaArg({ fields: new FilterFieldRegistry({ status: ['eq'] }), defaultPageSize: 10, maxPageSize: 50 }) criteria: Criteria) {
     return criteria.filters.length;
   }
 }

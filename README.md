@@ -207,9 +207,19 @@ A rejected request answers 400 with `code` `INVALID_REQUEST` and every issue in 
 `@QueryCriteria` gives the handler the `Criteria` that `parseCriteria` of ddd-kit reads from the query string (`filter[name][eq]=fern&sort=-name&page=2&pageSize=10`):
 
 ```ts
+const plantCriteria: IParseCriteriaOptions = {
+  fields: new FilterFieldRegistry({ name: 'string', height: 'number', plantedAt: { type: 'date', operators: ['gte', 'lte'] } }),
+  defaultPageSize: 20,
+  maxPageSize: 100,
+};
+
 @Get()
-list(@QueryCriteria({ fields: new FilterFieldRegistry({ name: ['eq'] }), maxPageSize: 100 }) criteria: Criteria) {}
+list(@QueryCriteria(plantCriteria) criteria: Criteria) {}
 ```
+
+Declare each field by its type: `string`, `number`, `boolean` or `date`. The type gives the operators that the field accepts and converts the text of its values, so `filter[plantedAt][gte]=yesterday` answers 400 with an issue in `errors` whose code is `NOT_A_DATE`. Use `{ type, operators }` to accept fewer operators. A field declared only with a list of operators still works, and takes its type from `fieldTypes`.
+
+`defaultPageSize` and `maxPageSize` are required, so every request is paginated: one that names no page gets the first, with `defaultPageSize` items. For a list without a limit, set `maxPageSize: Infinity`.
 
 ## `/health`
 
@@ -337,7 +347,7 @@ export class OrderViews extends MikroOrmReadRepository<string, OrderRow, OrderVi
 
 `findByCriteria` takes the `Criteria` of `@QueryCriteria`. Its fields are the properties of the entity, dotted for the ones inside a relation, embeddable or JSON property (`origin.country`). A `neq` also finds nulls, `contains` is case-sensitive, nulls sort last, and the primary key breaks ties, so pages do not overlap. Strings sort by the collation of the database, and so does everything inside a JSON property, numbers included: give a number that you sort by its own column.
 
-Each value must have the type of its column, or PostgreSQL may reject the query: set the `fieldTypes` of `@QueryCriteria` for numbers, dates and booleans. A `uuid` column rejects a text that is not one, and `contains` is for text columns.
+Each value must have the type of its column, or PostgreSQL may reject the query: declare each field [by its type](#filters-and-pagination). `contains` is for text columns, so declare a `uuid` column as `{ type: 'string', operators: ['eq', 'in'] }`. That does not check the text: PostgreSQL rejects one that is not a `uuid`.
 
 ### Outbox and inbox
 
@@ -800,8 +810,7 @@ Use it instead of `GraphQLModule.forRoot`. Resolvers, types and guards are those
 import { CriteriaArg } from '@jsisques/nestjs-kit/graphql';
 
 const orderCriteria: IParseCriteriaOptions = {
-  fields: new FilterFieldRegistry({ status: ['eq', 'in'], createdAt: ['gte'] }),
-  fieldTypes: { createdAt: 'date' },
+  fields: new FilterFieldRegistry({ status: { type: 'string', operators: ['eq', 'in'] }, createdAt: 'date' }),
   defaultPageSize: 10,
   maxPageSize: 50,
 };
@@ -833,7 +842,7 @@ query {
 }
 ```
 
-The options are those of `parseCriteria`. The operators are those of ddd-kit, and `value` takes a string, number, boolean, `null` or, for `in`, a list. A `fieldTypes` entry converts the text of a value, as in the query string. `CriteriaInput`, `FilterInput`, `SortInput` and `PaginationInput` are exported for your own inputs. Always set `maxPageSize`: without it a page has no limit.
+The options are those of `parseCriteria`. The operators are those of ddd-kit, and `value` takes a string, number, boolean, `null` or, for `in`, a list. The type of a field converts the text of its values, as in the query string, and `fieldTypes` still works. `CriteriaInput`, `FilterInput`, `SortInput` and `PaginationInput` are exported for your own inputs. `defaultPageSize` and `maxPageSize` are required here too.
 
 ### Errors
 

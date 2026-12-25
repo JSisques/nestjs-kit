@@ -12,6 +12,7 @@ import {
   AggregateRoot,
   Criteria,
   DomainEvent,
+  FilterFieldRegistry,
   generateEventMetadata,
   StringValueObject,
   VersionConflictException,
@@ -19,6 +20,7 @@ import {
   type ISort,
 } from '@jsisques/ddd-kit/domain';
 import { InMemoryReadRepository, type IPersistenceMapper } from '@jsisques/ddd-kit/infrastructure';
+import { parseCriteria } from '@jsisques/ddd-kit/transport';
 import { defineEntity, EntityManager, MikroORM, p, UniqueConstraintViolationException } from '@mikro-orm/core';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { PostgreSqlDriver } from '@mikro-orm/postgresql';
@@ -598,6 +600,16 @@ describe('MikroOrmReadRepository', () => {
     const criteria = new Criteria({ filters: [filter], sorts: [byId] });
 
     expect(await repository.findByCriteria(criteria)).toStrictEqual(await reference.findByCriteria(criteria));
+  });
+
+  it('should filter by a number and a date of the query string, declared only by their type', async () => {
+    const { repository } = await seeded();
+    const fields = new FilterFieldRegistry({ height: 'number', plantedAt: 'date' });
+    const query = 'filter[height][gt]=10&filter[plantedAt][lte]=2026-01-02';
+    const criteria = parseCriteria(query, { fields, defaultPageSize: 10, maxPageSize: 50 });
+
+    expect(criteria.filters.map(({ value }) => value)).toStrictEqual([10, day(2)]);
+    expect((await repository.findByCriteria(criteria)).items).toStrictEqual([plants[1]]);
   });
 
   it.each<{ name: string; criteria: Criteria }>([
