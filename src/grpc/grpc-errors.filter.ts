@@ -1,7 +1,5 @@
 import { Metadata, status as GrpcStatus } from '@grpc/grpc-js';
-import { currentExecutionContext, type ILogger } from '@jsisques/ddd-kit/application';
 import { GRPC_STATUS_DETAILS_KEY, toGrpcError } from '@jsisques/ddd-kit/grpc';
-import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
 import { ErrorStatusRegistry, toProblemDetails } from '@jsisques/ddd-kit/transport';
 import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { ModuleRef } from '@nestjs/core';
@@ -10,18 +8,15 @@ import { RpcException } from '@nestjs/microservices';
 import { throwError, type Observable } from 'rxjs';
 
 import { ErrorStatuses } from '../http/error-statuses.js';
-import { LOGGER } from '../logging/logger.token.js';
 import { describeHttpError, HttpStatusError } from '../shared/describe-http-error.js';
 import { findProvider } from '../shared/find-provider.js';
+import { logFailure, UNEXPECTED } from './log-failure.js';
 
 interface IGrpcStatus {
   readonly code: number;
   readonly details: string;
   readonly metadata?: Metadata;
 }
-
-// An unexpected failure, also when it is an RpcException, which often carries the text of another error.
-const UNEXPECTED: ReadonlySet<number> = new Set([GrpcStatus.UNKNOWN, GrpcStatus.INTERNAL, GrpcStatus.DATA_LOSS]);
 
 /** Ends a failed call with the status of ddd-kit, and logs the unexpected failures. */
 @Catch()
@@ -46,20 +41,10 @@ export class GrpcErrorsFilter implements ExceptionFilter {
     }
 
     const { code, details, statusDetails } = toGrpcError(error, registry);
-    if (toProblemDetails(error, { registry }).status >= 500) this.log(exception, code, host);
+    if (toProblemDetails(error, { registry }).status >= 500) logFailure(this.moduleRef, exception, code, methodOf(host));
     const metadata = new Metadata();
     metadata.set(GRPC_STATUS_DETAILS_KEY, statusDetails);
     return { code, details, metadata };
-  }
-
-  private log(error: unknown, code: number, host: ArgumentsHost): void {
-    const logger = findProvider<ILogger>(this.moduleRef, LOGGER) ?? new ConsoleLogger();
-    logger.log('error', 'gRPC call failed', {
-      error,
-      code: GrpcStatus[code],
-      method: methodOf(host),
-      correlationId: currentExecutionContext()?.correlationId,
-    });
   }
 }
 
@@ -67,11 +52,12 @@ export class GrpcErrorsFilter implements ExceptionFilter {
 function chosenStatus(exception: unknown): IGrpcStatus | undefined {
   if (!(exception instanceof RpcException)) return undefined;
   const error = exception.getError();
-  if (typeof error === 'string') return undefined;
+  // The error of another service has a code too, and its text is not for this client.
+  if (typeof error !== 'object' || error === null || error instanceof Error) return undefined;
   const { code, details, message, metadata } = error as { code?: unknown; details?: unknown; message?: unknown; metadata?: unknown };
   if (typeof code !== 'number' || code === GrpcStatus.OK || GrpcStatus[code] === undefined || UNEXPECTED.has(code)) return undefined;
-  const text = [details, message].find((value) => typeof value === 'string') ?? '';
-  return { code, details: text, ...(metadata instanceof Metadata ? { metadata } : {}) };
+  const text = details ?? message ?? '';
+  return { code, details: Array.isArray(text) ? text.join('; ') : String(text), ...(metadata instanceof Metadata ? { metadata } : {}) };
 }
 
 /** An error of NestJS as one that ddd-kit maps, with a registry for its status, as in the other transports. */

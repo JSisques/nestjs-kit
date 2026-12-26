@@ -65,6 +65,11 @@ export class GrpcHealth {
   }
 
   private watch(call: Watcher): void {
+    if (this.closing) {
+      call.write({ status: 'NOT_SERVING' });
+      call.end();
+      return;
+    }
     this.watchers.set(call, undefined);
     call.on('cancelled', () => {
       this.watchers.delete(call);

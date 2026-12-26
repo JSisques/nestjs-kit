@@ -2,7 +2,7 @@ import 'reflect-metadata';
 
 import { createRequire } from 'node:module';
 
-import { Metadata, status as GrpcStatus, type ClientDuplexStream, type ClientReadableStream, type ServiceError } from '@grpc/grpc-js';
+import { credentials, makeGenericClientConstructor, Metadata, status as GrpcStatus, type ClientDuplexStream, type ClientReadableStream, type ServiceError } from '@grpc/grpc-js';
 import type { IHealthIndicator } from '@jsisques/ddd-kit/application';
 import type { IAuthenticator } from '@jsisques/ddd-kit/transport';
 import { Controller, Get, Module, type OnApplicationBootstrap, type OnModuleDestroy, type OnModuleInit, type Provider } from '@nestjs/common';
@@ -14,14 +14,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthModule } from '../auth/index.js';
 import { ContextModule } from '../context/index.js';
 import { HealthIndicator, HealthModule } from '../health/index.js';
+import { connectGrpc } from './index.js';
 import {
   adapters,
   clientOf,
   create,
   deferred,
+  freePort,
   isOpen,
   LoggerModule,
   notesClient,
+  protoPath,
   seen,
   watch,
   type INote,
@@ -221,6 +224,30 @@ describe.each(adapters)('connectGrpc on %s', (_name, adapter) => {
       expect([outcome.status.code, statuses(outcome)]).toStrictEqual([GrpcStatus.OK, ['SERVING', 'NOT_SERVING']]);
     });
 
+    it('should end a call that starts to watch while the application closes', async () => {
+      const { app } = await start(appModule(), { options: { gracePeriod: 3_000 } });
+      const client = clientOf(healthProto, 'grpc.health.v1.Health', started!.port);
+      others.push(client);
+      const unary = api.unary({ kind: 'wait' });
+      await vi.waitFor(() => expect(ran).toContain('unary'));
+      // The headers of the call arrive before the close, and its request after.
+      const late = new (makeGenericClientConstructor({}, 'raw'))(`127.0.0.1:${started!.port}`, credentials.createInsecure());
+      others.push(late as never);
+      const watched = watch(late.makeBidiStreamRequest('/grpc.health.v1.Health/Watch', (value: Buffer) => value, (value: Buffer) => value, new Metadata()));
+      await new Promise((resolve) => late.waitForReady(Date.now() + 1_000, resolve));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const closed = app.close();
+      await vi.waitFor(async () => expect(await isOpen(started!.port)).toBe(false));
+      watched.call.write(Buffer.alloc(0));
+      watched.call.end();
+      const { status } = await watched.done;
+      gate.resolve();
+      await Promise.all([closed, unary.done]);
+
+      expect(status.code).toBe(GrpcStatus.OK);
+    });
+
     it('should not ask for credentials', async () => {
       const AUTH = Symbol('AUTH');
       const authenticator: IAuthenticator = { authenticate: () => Promise.resolve({ userId: 'user-1', tenantId: null }) };
@@ -382,6 +409,42 @@ describe.each(adapters)('connectGrpc on %s', (_name, adapter) => {
       await app.listen(0, '127.0.0.1');
 
       expect(ran).toStrictEqual(['init', 'bootstrap', 'unary']);
+    });
+
+    it('should start the modules once with two ports', async () => {
+      class Hook implements OnModuleInit {
+        onModuleInit() {
+          ran.push('init');
+        }
+      }
+      const second = await freePort();
+      await start(appModule({ providers: [Hook] }), {
+        configure: (app) => void connectGrpc(app, { url: `127.0.0.1:${second}`, package: 'notes.v1', protoPath }),
+      });
+
+      expect(ran).toStrictEqual(['init']);
+      expect([await isOpen(started!.port), await isOpen(second)]).toStrictEqual([true, true]);
+    });
+
+    it('should not open the port of an application that was closed while it started', async () => {
+      const entered = deferred();
+      const init = deferred();
+      class Slow implements OnModuleInit {
+        async onModuleInit() {
+          entered.resolve();
+          await init.promise;
+        }
+      }
+      started = await create(appModule({ providers: [Slow] }), { adapter, abortOnError: false });
+      const { app, port } = started;
+
+      const starting = app.startAllMicroservices().catch((error: unknown) => error);
+      await entered.promise;
+      await app.close();
+      init.resolve();
+
+      expect(await starting).toBeInstanceOf(Error);
+      expect(await isOpen(port)).toBe(false);
     });
 
     it('should not end the process for a module of the kit that is not imported', async () => {

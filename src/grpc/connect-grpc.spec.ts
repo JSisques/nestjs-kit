@@ -122,6 +122,10 @@ const thrown: Record<string, () => unknown> = {
   chosen: () => new RpcException({ code: GrpcStatus.ALREADY_EXISTS, message: 'Taken' }),
   internal: () => new RpcException({ code: GrpcStatus.INTERNAL, message: 's3cret host' }),
   textOnly: () => new RpcException('s3cret host'),
+  // What a client of grpc-js throws when another service fails.
+  downstream: () => new RpcException(Object.assign(new Error('14 UNAVAILABLE: s3cret host'), { code: GrpcStatus.UNAVAILABLE, details: 's3cret host' })),
+  empty: () => new RpcException(null as never),
+  messages: () => new RpcException({ code: GrpcStatus.INVALID_ARGUMENT, message: ['text is empty', 'size is negative'] }),
 };
 
 const fail = (kind: string | undefined) => {
@@ -149,6 +153,7 @@ class NotesController {
   @GrpcMethod('Notes', 'Unary')
   async unary(note: INote, _metadata: Metadata, call: ServerUnaryCall<INote, ISeen>): Promise<ISeen> {
     ran.push(`unary ${correlationId()}`);
+    if (note.kind === 'nothing') return null as never;
     fail(note.kind);
     await meet?.(0);
     if (note.kind === 'metadata') {
@@ -172,6 +177,7 @@ class NotesController {
 
   @GrpcMethod('Notes', 'ServerStream')
   serverStream(note: INote): Observable<ISeen> {
+    if (note.kind === 'nothing') return of(null as unknown as ISeen);
     if (note.kind) return concat(of(seen(note)), throwError(() => thrown[note.kind!]!()));
     return from(
       (async function* () {
@@ -213,6 +219,10 @@ class NotesController {
   @GrpcStreamCall('Notes', 'Raw')
   raw(call: ServerDuplexStream<INote, ISeen>): Observable<never> | void {
     const [kind] = call.metadata.get('x-kind') as string[];
+    if (kind === 'nothing') {
+      call.emit('error', new Error('s3cret host'));
+      return;
+    }
     if (kind && kind !== 'held') return throwError(() => thrown[kind]!());
     call.on('data', (note: INote) => {
       call.write(seen(note));
@@ -579,6 +589,8 @@ describe.each(adapters)('connectGrpc on %s', (_name, adapter) => {
       ['crash', 'INTERNAL_ERROR'],
       ['internal', 'INTERNAL_ERROR'],
       ['textOnly', 'INTERNAL_ERROR'],
+      ['downstream', 'INTERNAL_ERROR'],
+      ['empty', 'INTERNAL_ERROR'],
     ];
 
     /** How each kind of handler fails with the error of `kind`, and the answers before. */
@@ -609,6 +621,31 @@ describe.each(adapters)('connectGrpc on %s', (_name, adapter) => {
         },
       },
     };
+
+    // Those that never reach the filter: NestJS or the handler answers them.
+    it.each(['Unary', 'ServerStream', 'Raw'] as const)('should hide and log a failure of %s outside the filters', async (method) => {
+      await start();
+
+      const { status, messages } = await failures[method].call('nothing', withCorrelationId('error-3')).done;
+
+      expect([status.code, status.details, messages.length]).toStrictEqual([GrpcStatus.INTERNAL, HIDDEN, 0]);
+      expect(logged).toStrictEqual([
+        {
+          level: 'error',
+          message: 'gRPC call failed',
+          fields: { error: expect.any(Error), code: 'INTERNAL', method: `/notes.v1.Notes/${method}`, correlationId: 'error-3' },
+        },
+      ]);
+    });
+
+    it('should join the messages of an RpcException', async () => {
+      await start();
+
+      const { status } = await api.unary({ kind: 'messages' }).done;
+
+      expect([status.code, status.details]).toStrictEqual([GrpcStatus.INVALID_ARGUMENT, 'text is empty; size is negative']);
+      expect(logged).toStrictEqual([]);
+    });
 
     describe.each(Object.entries(failures))('in %s', (method, { answers, call }) => {
       it.each(expected)('should end with the status of %s, without a log', async (kind, code, details, reason, violations) => {

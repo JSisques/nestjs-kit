@@ -16,9 +16,13 @@ interface ICall {
   emit(event: string, ...args: unknown[]): boolean;
 }
 
+// An application with two ports starts both at once, and NestJS would run the hooks of its modules twice.
+const starting = new WeakMap<INestApplication, Promise<unknown>>();
+
 /** The gRPC transport of NestJS with the context, the health and the shutdown of the kit. */
 export class KitGrpcServer extends ServerGrpc {
   private readonly reflection: boolean;
+  private drained = false;
   private health: GrpcHealth | undefined;
   private reflect: ((definition: PackageDefinition, server: Server) => void) | undefined;
 
@@ -28,7 +32,7 @@ export class KitGrpcServer extends ServerGrpc {
   ) {
     const channelOptions = options.channelOptions as ServerOptions | undefined;
     // NestJS types the channel options only, but hands all of them to the server of grpc-js.
-    const withContext: ServerOptions = { ...channelOptions, interceptors: [openContext, ...(channelOptions?.interceptors ?? [])] };
+    const withContext: ServerOptions = { ...channelOptions, interceptors: [openContext(app.get(ModuleRef)), ...(channelOptions?.interceptors ?? [])] };
     super({
       ...options,
       channelOptions: withContext as NonNullable<IGrpcOptions['channelOptions']>,
@@ -45,7 +49,9 @@ export class KitGrpcServer extends ServerGrpc {
   override async listen(callback: (err?: unknown, ...optionalParams: unknown[]) => void): Promise<void> {
     try {
       // startAllMicroservices() goes before listen(), and the port must not open before the modules have started.
-      await this.app.init();
+      if (!starting.has(this.app)) starting.set(this.app, this.app.init());
+      await starting.get(this.app);
+      if (this.drained) throw new Error('The application was closed while it started.');
       await this.loadOptionalServices();
     } catch (error) {
       callback(error);
@@ -66,6 +72,7 @@ export class KitGrpcServer extends ServerGrpc {
 
   /** Waits for the calls in progress, up to `gracePeriod`. */
   async drain(): Promise<void> {
+    this.drained = true;
     this.health?.close();
     await this.close();
   }

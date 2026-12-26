@@ -21,7 +21,7 @@ status: current
 | Transport | `KitGrpcServer` extends `ServerGrpc` of NestJS. `connectGrpc` adds it to the HTTP application, on a port of its own |
 | Context | A server interceptor of grpc-js opens it and runs every event of the call inside, so it is there before the guards. It adds `x-correlation-id` to the answer, or to the trailers of a call that fails before one |
 | Global enhancers | The guards and pipes of the application apply, read from its `ApplicationConfig` on each use. Its filters and interceptors do not |
-| Errors | One global filter on the microservice, with the codes of ddd-kit |
+| Errors | One global filter on the microservice, with the codes of ddd-kit. The interceptor hides and logs the failures that never reach it, such as a `null` answer |
 | Health | Handlers of the kit over the service definition of `grpc-health-check`. `Check` runs the readiness of `HealthModule`, and `Watch` polls while someone watches. No `HealthModule`, no health service |
 | Startup | The transport calls `app.init()` before it opens the port |
 | Shutdown | The calls drain in `beforeClose` of the HTTP adapter, for up to `gracePeriod` |
@@ -46,6 +46,7 @@ The kit serves the gRPC methods of an application that also serves HTTP ([#84](h
 - To share only the guards and pipes, `connectGrpc` reads the private `applicationConfig` of the microservice and replaces four of its methods. An update of NestJS can break it. The tests of the guards and pipes would show it.
 - The HTTP server closes only after the calls have drained, so a shutdown can take up to `gracePeriod` more. A stream that never ends always uses all of it.
 - A shutdown needs `connectGrpc` to have an HTTP adapter: it serves hybrid applications only.
+- `startAllMicroservices()` starts the modules, which plain NestJS leaves for `listen()`. What configures HTTP between both, a global guard too, has no effect on the routes. The README warns about it. The other way round, the calls would reach modules that have not started.
 - `Watch` tells a change up to 5 seconds late.
 - A guard of the application must handle `context.getType() === 'rpc'`.
 - Until [#85](https://github.com/JSisques/nestjs-kit/issues/85), `AuthGuard` rejects every method that is not `@Public()`, with `INTERNAL`, because it only knows HTTP and GraphQL.

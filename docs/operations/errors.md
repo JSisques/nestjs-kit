@@ -209,7 +209,7 @@ These come from `/grpc`, with or without `HttpErrorsModule`. The trailers carry 
 | `RESOURCE_EXHAUSTED` | 429, a message over the size limit, or more than `maxPendingResponses` waiting for a slow client | Read the message |
 | `UNIMPLEMENTED` | 501, a method without a handler, health without `HealthModule`, or reflection that is off | Fix the client or the application |
 | `UNAVAILABLE`, `DEADLINE_EXCEEDED` | 503 or 504, a server that is closing, or the deadline of the client | Try again |
-| `INTERNAL` | Anything else. With `AuthModule`, also a method that is not `@Public()` | Search the log for `gRPC call failed` |
+| `INTERNAL` | Anything else, also a handler that answers `null`. With `AuthModule`, also a method that is not `@Public()` | Search the log for `gRPC call failed` |
 
 ## A scrape fails
 
@@ -226,7 +226,7 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
 | `GraphQL request failed` | `error` | An error of GraphQL with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/graphql/format-errors.ts`) |
 | `tRPC call failed` | `error` | A call of tRPC with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/trpc/trpc-endpoint.ts`) |
-| `gRPC call failed` | `error` | A call failed with a status of 500 or more; `error`, `code`, `method` and `correlationId` say which and why (`src/grpc/grpc-errors.filter.ts`) |
+| `gRPC call failed` | `error` | A call failed with a status of 500 or more; `error`, `code`, `method` and `correlationId` say which and why (`src/grpc/log-failure.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
 | `Redis error` | `warn` | The rate limit lost Redis or a command failed, once per outage. It counts in memory meanwhile; `error` says why (`src/rate-limit/redis-counter.ts`) |

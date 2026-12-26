@@ -1608,6 +1608,8 @@ await app.listen(3000);
 
 Call `connectGrpc` before `startAllMicroservices()`. The port opens once the modules have started.
 
+> **Configure HTTP before `startAllMicroservices()`.** It starts the modules, and with them the routes: a `useGlobalGuards`, a `setGlobalPrefix` or an `enableCors` between it and `listen()` has no effect on them, and NestJS does not warn. Await it before you call `listen()`.
+
 The methods are those of any NestJS controller, listed in the `controllers` of a module:
 
 ```ts
@@ -1696,7 +1698,8 @@ A failed call ends with the gRPC code of its status, by the rules of ddd-kit. Th
 - An `HttpException` of NestJS keeps its status. A list of messages, such as that of a `ValidationPipe`, is joined into one.
 - Below 500 the message of the exception is sent. From 500 on the message is generic, and the error is logged once as `gRPC call failed`, through the `ILogger` under `LOGGER` (also exported by `/grpc`) or else the `ConsoleLogger` of ddd-kit.
 - A stream that fails in the middle ends with the same codes.
-- An `RpcException` with a numeric `code` keeps it, with its message, and is not logged: `new RpcException({ code: status.ALREADY_EXISTS, message: 'Taken' })`. One with only a text, or with `UNKNOWN`, `INTERNAL` or `DATA_LOSS`, counts as anything else, because it often carries the text of another error.
+- An `RpcException` with a numeric `code` keeps it, with its message, and is not logged: `new RpcException({ code: status.ALREADY_EXISTS, message: 'Taken' })`. One with only a text, with `UNKNOWN`, `INTERNAL` or `DATA_LOSS`, or that wraps the error of another service, counts as anything else, because its text is not for this client.
+- A handler that answers `null` or something that the message cannot hold ends in `INTERNAL`, also logged. So does an error that a `@GrpcStreamCall` emits.
 
 ### Health
 

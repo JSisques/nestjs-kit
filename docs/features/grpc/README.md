@@ -44,7 +44,7 @@ flowchart LR
 |---|---|---|
 | `connectGrpc` | Connects the microservice, shares the guards and pipes, adds the filter and drains at shutdown | `src/grpc/connect-grpc.ts` |
 | `KitGrpcServer` | Starts the application before the port, adds the context interceptor, the health and the reflection | `src/grpc/kit-grpc-server.ts` |
-| `openContext` | A server interceptor of grpc-js that runs each call in its context | `src/grpc/open-context.interceptor.ts` |
+| `openContext` | A server interceptor of grpc-js that runs each call in its context, and hides and logs the failures that never reach the filter | `src/grpc/open-context.interceptor.ts` |
 | `GrpcErrorsFilter` | Gives each error its status, and logs the unexpected ones | `src/grpc/grpc-errors.filter.ts` |
 | `GrpcHealth` | `grpc.health.v1.Health` over the readiness of `HealthModule` | `src/grpc/grpc-health.ts` |
 
@@ -97,7 +97,8 @@ A signal starts it only with `app.enableShutdownHooks()`.
 
 ## Design notes
 
-- **The interceptor is of grpc-js, not of NestJS.** NestJS runs its interceptors after the guards. It is added first, before those of `channelOptions`.
+- **The interceptor is of grpc-js, not of NestJS.** NestJS runs its interceptors after the guards. It is added first, before those of `channelOptions`. It replaces `sendStatus` of the call, because grpc-js answers with it on its own when a response cannot be serialized.
+- **The start of the application is shared.** With two `connectGrpc`, NestJS starts both ports at once, and each one would run the hooks of the modules.
 - **It enters the context at each event of the call.** grpc-js starts a call of one request when the message arrives, not the metadata.
 - **`emit` of each call is bound to its context.** A paused call emits what it holds where it is resumed, which can be outside of it.
 - **A call that fails before an answer gets the correlation id in its trailers.** Sending metadata first would tell the client that the call was answered, and gRPC clients only retry those that were not.
