@@ -22,7 +22,7 @@ status: current
 | What | Decision |
 |---|---|
 | Library | `@opentelemetry/api`, as an optional peer that only `/tracing` loads. The application starts the SDK and chooses the exporter |
-| Spans | One for each command, query, domain event handler and integration event handler. HTTP and the database belong to the public instrumentations |
+| Spans | One for each command, query, domain event handler and integration event handler. HTTP, gRPC and the database belong to the public instrumentations |
 | Activation | `TracingModule`, imported once. It installs the tracing of the whole process in `src/shared/tracing.ts`, which the other modules call |
 | Outbox | The context of the trace goes in the JSON of the event, in an optional field `traceContext`, without the baggage |
 | Failures | Status `ERROR` and the name of the error. Never its message or stack |

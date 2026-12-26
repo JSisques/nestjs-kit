@@ -31,8 +31,8 @@ Quoted from issue #85:
 - [x] T1 (S1-S3, S8, S10) Authentication. Inline. Risk: item 2.
 - [x] T2 (S4, S5, S8, S10) Rate limit and streams per connection. Inline. Risk: item 2.
 - [x] T3 (S6, S8) Metrics. Inline.
-- [ ] T4 (S7) Check and test the traces. Inline.
-- [ ] T5 (S9) README, ADRs, features, errors, threat model. Inline.
+- [x] T4 (S7) Check and test the traces. Inline.
+- [x] T5 (S9) README, ADRs, features, errors, threat model. Inline.
 
 ## Log
 
@@ -42,3 +42,4 @@ Quoted from issue #85:
 - L4 (T2 evidence): RED 20 of 20 on Express and Fastify, then green. One count with HTTP in memory and, against a real Redis, with another application. The wait goes in `retry-after`, in seconds, as in HTTP. `/grpc` finds the limiter and the recorder by token: importing the module made `/grpc` reach `ioredis`, and `src/cqrs/imports.spec.ts` caught it.
 - L5 (T3 evidence): RED 8 of 10, then green. grpc-js answers `UNIMPLEMENTED` to an unknown method before its interceptors, so it is neither measured nor counted.
 - L6 (decision): 100 streams per connection, the least that HTTP/2 recommends. grpc-js has no limit, and the rate limit counts a stream only when it opens. `channelOptions` changes it.
+- L7 (T4 evidence): the public instrumentation gives the span, and the buses hang from it. In a real ES module process it does so only with the loader hook of OpenTelemetry: without it there is no span and no error. So S7 is documentation and a test, `src/tracing/tracing.grpc.spec.ts`, which fails without the instrumentation or without `TracingModule`. Two gaps of the instrumentation are in the README: no span for a call whose deadline passes, and status 0 for a cancelled stream.

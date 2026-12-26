@@ -5,14 +5,15 @@ sources:
   - src/rate-limit/**
   - src/shared/client-address.ts
   - src/shared/rate-limit.ts
+  - src/shared/grpc-calls.ts
   - src/shared/find-provider.ts
-verified: b1f50fe
+verified: c101ad0
 status: current
 ---
 
 # Rate limit
 
-`RateLimitModule` limits how many requests a client can send, over REST, GraphQL, tRPC and MCP, before the application authenticates or runs anything ([ADR-0022](../../decisions/0022-the-rate-limit-runs-before-authentication.md)). For usage and options, see [`/rate-limit` in the README](../../../README.md#rate-limit).
+`RateLimitModule` limits how many requests a client can send, over REST, GraphQL, tRPC, MCP and gRPC, before the application authenticates or runs anything ([ADR-0022](../../decisions/0022-the-rate-limit-runs-before-authentication.md)). For usage and options, see [`/rate-limit` in the README](../../../README.md#rate-limit).
 
 ## Components (C4 level 3)
 
@@ -27,7 +28,10 @@ flowchart LR
         memory["MemoryCounter"]
         redisCounter["openRedisCounter"]
     end
+    grpc["openContext of /grpc"]
     client -->|"Sends requests to"| adapter
+    client -->|"Calls"| grpc
+    grpc -->|"Asks before it reads the message"| module
     adapter -->|"Asks first"| module
     adapter -->|"Under the limit, runs"| app
     module -->|"Counts in"| redisCounter
@@ -79,6 +83,7 @@ sequenceDiagram
 - **The check is added at the start of `adapter.init`**, which is wrapped from `HttpAdapterHost.init$`. CORS is then in place, so a browser can read the 429 and preflights are not counted. The body parser, the middlewares of the modules, the guards, Apollo and `/mcp` come later. Only what `app.use()` added before runs first, as `ContextModule`, so a 429 has its `x-correlation-id`. An application context without HTTP has no adapter, and opens no connection.
 - **Express: the route is found in the router.** It is the first route that serves the method, matches the path and has a rule or the metadata of NestJS. Several share a path when NestJS chooses by version or host, which it does inside the handler: every rule of them applies, so none hides the limit of another. A middleware of a module is a route too, and has neither.
 - **Fastify: the rule travels in the route config.** NestJS wraps the handler of a path with parameters and loses its metadata. Before the routes are registered, the rule of each controller method is merged into its route config, so `@RouteConfig` can be in any order. A middleware gets the request of Node.js, without the route, so the `onRequest` hook of the adapter keeps the request of Fastify for it. A hook of Fastify would come too late: NestJS adds that of the middlewares before it creates the modules.
+- **gRPC: `/grpc` finds the module by the token `GRPC_LIMITER`** and calls `checkCall`, which shares everything after the route with HTTP. The rule comes from the `microservices:pattern` metadata of the controllers, and is kept by path. A controller can name its service with or without the package: when several handlers match, every rule applies.
 - **The key is a SHA-256** of the rule, the kind of client and the client: its size is bounded, and Redis holds no personal data.
 - **Invalid credentials have a count of their own**, by address, that is read before `key` runs. An address over it is refused without verifying anything. The requests that are in flight at once are all verified.
 - **An error of `key` is thrown after the count**, so a client cannot repeat it without limit.
@@ -90,7 +95,7 @@ sequenceDiagram
 ## Depends on / used by
 
 - Uses: ddd-kit (`application`, `infrastructure`, `transport`), `ioredis` (optional), `HttpAdapterHost`, `DiscoveryService`, `MetadataScanner` and `ModuleRef` of `@nestjs/core`, and `LOGGER` of [logging](../logging/README.md).
-- Used by: the application. [health](../health/README.md) and [metrics](../metrics/README.md) skip their routes with `src/shared/rate-limit.ts`, without importing this module.
+- Used by: the application, and [grpc](../grpc/README.md), by token. [health](../health/README.md) and [metrics](../metrics/README.md) skip their routes with `src/shared/rate-limit.ts`, without importing this module.
 
 ## See also
 

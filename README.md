@@ -42,11 +42,11 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 | `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, over BullMQ on Redis | Next |
-| `/auth` | Asks each route and GraphQL resolver for a credential and its permissions, and tells which credential was used | Next |
-| `/rate-limit` | Limits the requests of each client over REST, GraphQL, tRPC and MCP, in memory or Redis | Next |
+| `/auth` | Asks each route, GraphQL resolver and gRPC method for a credential and its permissions, and tells which credential was used | Next |
+| `/rate-limit` | Limits the requests of each client over REST, GraphQL, tRPC, MCP and gRPC, in memory or Redis | Next |
 | `/tracing` | Adds the handlers of commands, queries and events to the OpenTelemetry traces, across the outbox, and their ids to the logs | Next |
 | `/trpc` | Serves tRPC routers that are providers, with the errors, the authentication and the limits of the kit | Next |
-| `/grpc` | Serves the gRPC methods of controllers with the context, the errors and the health of the kit | Next |
+| `/grpc` | Serves the gRPC methods of controllers with the context, the errors, the health, the authentication and the limits of the kit | Next |
 
 ## `/context`
 
@@ -1025,6 +1025,17 @@ Every HTTP request, unless `http` is `false`, with the names of the OpenTelemetr
 sum(rate(http_server_request_duration_count{http_route!~".*/(health|metrics)(/.*)?"}[5m]))
 ```
 
+Every call of [`/grpc`](#grpc), with the names of the OpenTelemetry conventions. Its count is the number of calls:
+
+| Metric | Type | Labels |
+|---|---|---|
+| `rpc_server_call_duration` | Histogram, in seconds | `rpc_system_name` (`grpc`), `rpc_method`, `rpc_status_code` |
+
+- `rpc_method` has the service and the method, such as `notes.v1.Notes/Get`, and `rpc_status_code` the name of the code, such as `OK`. No label has an id, a token or a message.
+- A method that no `.proto` file has is not recorded. One without a handler is, as `UNIMPLEMENTED`.
+- A call that the client cancels is `CANCELLED`, and one over the rate limit `RESOURCE_EXHAUSTED`.
+- A stream is recorded when it ends, with its whole duration. The health checks are recorded too.
+
 The process, unless `process` is `false`, with the names of the OpenTelemetry conventions, read from Node.js on each scrape or export:
 
 | Metric | Type | Labels |
@@ -1161,16 +1172,26 @@ export class OrdersResolver {
 - **A `@Public()` field may see a principal** when it shares the request with one that is not public: do not rely on it being `undefined`.
 - **Fields of an object (`@ResolveField`).** NestJS runs no guard for them unless `GraphqlModule.forRoot` has `fieldResolverEnhancers: ['guards']`. Without it, the application does not start if one of them, or its class, has `@RequirePermissions`. The `GraphQLModule` of NestJS, used directly, ignores that permission without saying so. With it, every `@ResolveField` needs a credential unless it is `@Public()`, and the permissions are checked for each item of a list.
 
+### In gRPC methods
+
+The guard also runs for the methods of [`/grpc`](#grpc), with the same `credentials` and decorators. There is nothing to configure: the client sends `authorization: Bearer <token>` in the metadata.
+
+- **Cookies are ignored.** They are for browsers, so only the credential without `cookie` works. If all of yours have one, only the `@Public()` methods answer.
+- Without a valid credential the call ends in `UNAUTHENTICATED`, and without a permission in `PERMISSION_DENIED`. The handler does not run.
+- **The credential of a stream is checked once, when it opens.** One that expires or is revoked later does not end it: close long streams in the application.
+- The health service and the reflection need no credentials.
+- The certificate of a client (mutual TLS) is not a credential of the kit. Pass `credentials` to `connectGrpc` to require one, next to the token.
+
 ### What it does not cover
 
 - **CSRF.** Browsers send the cookie on their own: set `SameSite`, `HttpOnly` and `Secure` on it.
 - **Routes that are not controllers.** `/health` and `/metrics` do not go through guards.
 - **WebSockets.** The guard rejects every message of a gateway that is not `@Public()`; authenticate those in the application.
-- **Microservices.** NestJS runs no global guard for one that `connectMicroservice` adds, so its handlers are open. With `inheritAppConfig: true`, the guard rejects those that are not `@Public()`. [`/grpc`](#grpc) runs the global guards without it.
+- **Microservices.** NestJS runs no global guard for one that `connectMicroservice` adds, so its handlers are open. With `inheritAppConfig: true`, the guard rejects those that are not `@Public()`. The guard authenticates only the microservice of [`/grpc`](#in-grpc-methods), which needs no `inheritAppConfig`.
 
 ## `/rate-limit`
 
-It limits how many requests a client can send, over REST, GraphQL and MCP. The request over the limit answers 429 with `Retry-After`, and runs no handler, resolver or tool. It works on Express and Fastify.
+It limits how many requests a client can send, over REST, GraphQL, MCP and [gRPC](#in-grpc-calls). The request over the limit answers 429 with `Retry-After`, and runs no handler, resolver or tool. It works on Express and Fastify.
 
 ```ts
 import { RateLimitModule } from '@jsisques/nestjs-kit/rate-limit';
@@ -1232,6 +1253,17 @@ const app = await NestFactory.create(AppModule, new FastifyAdapter({ trustProxy:
 ```
 
 Trust only the addresses of your proxy: with `true`, a client writes its own address. Fastify trusts nobody with a number of proxies, such as `1`. An IPv6 address counts by its /64, and an IPv4-mapped one as its IPv4.
+
+### In gRPC calls
+
+The calls of [`/grpc`](#grpc) add to the same counts, in memory and in Redis: a client that uses HTTP and gRPC has one limit for both. There is nothing to configure.
+
+- Over the limit the call ends in `RESOURCE_EXHAUSTED`, before its message is read. The trailer `retry-after` has the seconds to wait, as the header of HTTP.
+- A stream counts once, when it opens. How many are open at once is limited by [`connectGrpc`](#streams).
+- `@RateLimit` and `@SkipRateLimit` work on the methods.
+- `key` receives the metadata in `headers`, without the cookies.
+- **The address is that of the connection.** `x-forwarded-for` is not read, also when the HTTP side trusts its proxy. Behind a proxy or a mesh every client shares one count, unless you set a `key`.
+- The health service and the reflection are never limited, and a method that does not exist is not counted.
 
 ### A key per user
 
@@ -1375,8 +1407,40 @@ POST
 
 - This example was run as ES modules on Node.js 22, 24 and 26, with Express and Fastify.
 - An instrumentation of a package that is itself an ES module, unlike `pg`, also needs the [loader hook](https://github.com/open-telemetry/opentelemetry-js/blob/main/doc/esm-support.md) of OpenTelemetry.
+- The span of a gRPC call comes from [another instrumentation](#grpc-calls), which needs that hook.
 - **BullMQ needs no instrumentation.** The event carries the trace, not the job. `@appsignal/opentelemetry-instrumentation-bullmq` 0.9 does not declare support for BullMQ 6.
 - The other instrumentations decide what they record. That of `pg` records the text of each statement, without its values.
+
+### gRPC calls
+
+The span of a call of [`/grpc`](#grpc) comes from `@opentelemetry/instrumentation-grpc`, and the commands and queries of the call hang from it. It goes on with the trace of the `traceparent` in the metadata.
+
+NestJS loads grpc-js as an ES module import, so the instrumentation needs the loader hook. Without it there is no error: the call has no span, and each command starts a trace of its own.
+
+```sh
+npm install @opentelemetry/instrumentation @opentelemetry/instrumentation-grpc
+```
+
+```ts
+// src/tracing.ts, before the SDK
+import { register } from 'node:module';
+import { GrpcInstrumentation } from '@opentelemetry/instrumentation-grpc';
+
+register('@opentelemetry/instrumentation/hook.mjs', import.meta.url);
+
+// and in the NodeSDK
+instrumentations: [new HttpInstrumentation(), new GrpcInstrumentation()],
+```
+
+```text
+grpc.notes.v1.Notes/Save
+  SaveNoteHandler
+    CountNotesHandler
+```
+
+- Node.js 26 warns that `module.register()` is deprecated. It works.
+- The instrumentation, tried in its version 0.303, does not export the span of a call whose deadline passes, and gives the status 0 to a cancelled stream. Read both in [`rpc_server_call_duration`](#what-it-records).
+- A call over the rate limit, or of a method that does not exist, has no span. The health checks have one.
 
 ### Correlation id and trace id
 
@@ -1644,7 +1708,8 @@ The `schema` of `@Payload` is checked by the pipe of [`HttpErrorsModule.forRoot`
 | `reflection` | `false` | Lets any client list the services and their messages ([reflection](#reflection)) |
 | `gracePeriod` | `10000` | Milliseconds that the calls in progress have to finish at shutdown. `0` cuts them at once |
 | `credentials` | none, so no TLS | `ServerCredentials` of grpc-js |
-| Any other option of the gRPC transport of NestJS | that of NestJS | Passed as it is, such as `loader`, `packageDefinition`, `maxReceiveMessageLength`, `keepalive`, `channelOptions` or `maxPendingResponses` |
+| `channelOptions` | up to 100 streams per connection | The options of grpc-js ([streams](#streams)) |
+| Any other option of the gRPC transport of NestJS | that of NestJS | Passed as it is, such as `loader`, `packageDefinition`, `maxReceiveMessageLength`, `keepalive` or `maxPendingResponses` |
 
 `gracefulShutdown` belongs to the kit and cannot be set.
 
@@ -1675,7 +1740,7 @@ canActivate(context: ExecutionContext): boolean {
 
 The **global filters and interceptors** of the application do not apply: they are written for HTTP. To add those that know gRPC, use the microservice that `connectGrpc` returns, before it starts. Do not use `inheritAppConfig`.
 
-With [`/auth`](#auth), only the `@Public()` methods answer, until [#85](https://github.com/JSisques/nestjs-kit/issues/85). Any other one does not run: the call ends in `INTERNAL` and is logged. So does one with `@RequirePermissions`.
+With [`/auth`](#in-grpc-methods), every method that is not `@Public()` asks for a bearer token.
 
 ### Errors
 
@@ -1707,7 +1772,7 @@ With [`HealthModule`](#health), the port serves `grpc.health.v1.Health`, from th
 
 - Ask for the empty name, or for a service such as `notes.v1.Notes`: all have the health of the application. `Check` of an unknown name ends in `NOT_FOUND`.
 - `Watch` tells a change up to 5 seconds late, because it polls the indicators while someone watches.
-- It needs no credentials and has no rate limit, and `Check` runs your indicators. Keep the port off the public network.
+- It needs no credentials and has no rate limit, also with `/auth` and `/rate-limit`, and `Check` runs your indicators. Keep the port off the public network.
 
 ### Reflection
 
@@ -1715,6 +1780,7 @@ With [`HealthModule`](#health), the port serves `grpc.health.v1.Health`, from th
 
 ### Streams
 
+- A connection can have 100 calls open at once, streams or not; the client holds the next ones until one ends. Change it with `channelOptions: { 'grpc.max_concurrent_streams': 500 }`. A client can open more connections.
 - When the client cancels a call or its deadline passes, the `Observable` that the handler returned is unsubscribed. Release what it holds in its teardown.
 - A handler that returns a `Promise` runs to its end. In a long one, check `cancelled` of the call, the third argument of a `@GrpcMethod`.
 - **The requests of a cancelled stream complete, they do not fail.** A handler that acts on completion, such as with `toArray()`, gets only part of them: check `cancelled` before you change anything.
@@ -1771,13 +1837,18 @@ it('reads a note', async () => {
 });
 ```
 
+### Authentication, limits, metrics and traces
+
+Each one works when the application imports its module. **Without `/auth` or a guard of your own, anyone who reaches the port can call every method.**
+
+| Module | What it does with a call |
+|---|---|
+| [`/auth`](#in-grpc-methods) | Asks for the bearer token of the metadata, and checks the permissions |
+| [`/rate-limit`](#in-grpc-calls) | Counts it together with the HTTP requests of the client |
+| [`/metrics`](#what-it-records) | Records its duration, by method and code |
+| [`/tracing`](#grpc-calls) | Puts its commands and queries under the span of the public instrumentation |
+
 ### Not covered
-
-Until [#85](https://github.com/JSisques/nestjs-kit/issues/85), a gRPC call has:
-
-- No authentication. Without a guard of your own, anyone who reaches the port can call every method.
-- No rate limit: [`/rate-limit`](#rate-limit) does not count it.
-- No metric and no span of its own. The commands, queries and events that it sends are recorded as always.
 
 There is no gRPC client module.
 

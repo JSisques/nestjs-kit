@@ -8,7 +8,8 @@ sources:
   - src/http/error-statuses.ts
   - src/shared/describe-http-error.ts
   - src/shared/find-provider.ts
-verified: 88e4191
+  - src/shared/grpc-calls.ts
+verified: c101ad0
 status: current
 ---
 
@@ -30,6 +31,8 @@ flowchart LR
     end
     handlers["Controllers of the application"]
     readiness["HealthModule"]
+    modules["/rate-limit and /metrics"]
+    context -->|"Counts and measures each call with"| modules
     client -->|"Calls"| server
     server -->|"Runs each call inside"| context
     server -->|"Runs the methods of"| handlers
@@ -44,7 +47,7 @@ flowchart LR
 |---|---|---|
 | `connectGrpc` | Connects the microservice, shares the guards and pipes, adds the filter and drains at shutdown | `src/grpc/connect-grpc.ts` |
 | `KitGrpcServer` | Starts the application before the port, adds the context interceptor, the health and the reflection | `src/grpc/kit-grpc-server.ts` |
-| `openContext` | A server interceptor of grpc-js that runs each call in its context, and hides and logs the failures that never reach the filter | `src/grpc/open-context.interceptor.ts` |
+| `openContext` | A server interceptor of grpc-js that runs each call in its context, asks the rate limit, records the duration, and hides and logs the failures that never reach the filter | `src/grpc/open-context.interceptor.ts` |
 | `GrpcErrorsFilter` | Gives each error its status, and logs the unexpected ones | `src/grpc/grpc-errors.filter.ts` |
 | `GrpcHealth` | `grpc.health.v1.Health` over the readiness of `HealthModule` | `src/grpc/grpc-health.ts` |
 
@@ -61,6 +64,9 @@ sequenceDiagram
     participant F as GrpcErrorsFilter
     C->>I: call with metadata
     I->>I: context from x-correlation-id or traceparent
+    alt over the rate limit
+        I-->>C: RESOURCE_EXHAUSTED and retry-after
+    end
     I->>N: every event of the call, inside the context
     N->>G: run
     G->>H: run
@@ -98,6 +104,8 @@ A signal starts it only with `app.enableShutdownHooks()`.
 ## Design notes
 
 - **The interceptor is of grpc-js, not of NestJS.** NestJS runs its interceptors after the guards. It is added first, before those of `channelOptions`. It replaces `sendStatus` of the call, because grpc-js answers with it on its own when a response cannot be serialized.
+- **The limit and the metrics are in that interceptor too.** It runs before the message is read, and `sendStatus` sees every final status. It finds the other modules by token when the application has started (`src/shared/grpc-calls.ts`), so `/grpc` loads neither ioredis nor OpenTelemetry.
+- **Cookies are left out** of the request that it opens, so `/auth` and the `key` of `/rate-limit` cannot take one.
 - **The start of the application is shared.** With two `connectGrpc`, NestJS starts both ports at once, and each one would run the hooks of the modules.
 - **It enters the context at each event of the call.** grpc-js starts a call of one request when the message arrives, not the metadata.
 - **`emit` of each call is bound to its context.** A paused call emits what it holds where it is resumed, which can be outside of it.
