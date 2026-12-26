@@ -195,8 +195,8 @@ importers:
         specifier: ^3.1.0
         version: 3.1.0(@apollo/server@5.5.5(graphql@16.15.0))(fastify@5.12.10)
       '@jsisques/ddd-kit':
-        specifier: ^0.7.0
-        version: 0.7.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(graphql@16.15.0)
+        specifier: ^0.8.0
+        version: 0.8.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(@trpc/server@11.37.2(fastify@5.12.10)(typescript@6.0.3))(graphql@16.15.0)
       '@jsisques/eslint-config':
         specifier: ^3.0.0
         version: 3.0.0(eslint@10.17.0)(typescript@6.0.3)
@@ -260,6 +260,12 @@ importers:
       '@testcontainers/redis':
         specifier: ^12.2.3
         version: 12.2.3(bare-buffer@3.7.4)
+      '@trpc/client':
+        specifier: ^11.37.2
+        version: 11.37.2(@trpc/server@11.37.2(fastify@5.12.10)(typescript@6.0.3))(typescript@6.0.3)
+      '@trpc/server':
+        specifier: ^11.37.2
+        version: 11.37.2(fastify@5.12.10)(typescript@6.0.3)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.12
@@ -580,14 +586,17 @@ packages:
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
-  '@jsisques/ddd-kit@0.7.0':
-    resolution: {integrity: sha512-nBw8oLxitnPL7qPXZnJbhtMEciVoXvNLRDLy4X0G55le/SJWMI9x7yW6+MsYfhfztS5p/JDWVE9bqRF9J2UTaw==}
+  '@jsisques/ddd-kit@0.8.0':
+    resolution: {integrity: sha512-9E243NYNd1ElUiBWxXPkUUkOkG0EhkEsI7+YvCHrTNXwpolFMaoqU9CTH7rhqQmQnVs+Dg8x5sDC+c0LWPW65w==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
     peerDependencies:
       '@modelcontextprotocol/sdk': ^1.32.3
+      '@trpc/server': ^11.4.0
       graphql: ^16.9.0 || ^17.0.0
     peerDependenciesMeta:
       '@modelcontextprotocol/sdk':
+        optional: true
+      '@trpc/server':
         optional: true
       graphql:
         optional: true
@@ -1041,6 +1050,33 @@ packages:
 
   '@tokenizer/token@1.0.0':
     resolution: {integrity: sha512-Tjk9lFJpKHumVDx+AnOG4JZcdIiD2gbuJxDxaaS+5RJc3uM7vlxrH8UxTMehO1wg6JARkcohRqaECQ3vyw39gw==}
+
+  '@trpc/client@11.37.2':
+    resolution: {integrity: sha512-OjypqhC9UFWAKAkZ0uLHNlnNti7bsClL0rJJb6YAz6igwLY1hWFhCxA81Cf/YIpLjy7L1MlpuwtW164UDxhrnA==}
+    peerDependencies:
+      '@trpc/server': 11.37.2
+      typescript: '>=5.7.2'
+
+  '@trpc/server@11.37.2':
+    resolution: {integrity: sha512-JiDQhI5lFWBf2x0uBEVFrKCLaaBGMSCBgM92SCOWH11SHcfw57Uh8GUpV9veYQ7r7y17lrIxOachtxE3kPZt5A==}
+    peerDependencies:
+      '@types/aws-lambda': '*'
+      '@types/express': '*'
+      '@types/ws': '*'
+      fastify: '*'
+      next: '*'
+      typescript: '>=5.7.2'
+    peerDependenciesMeta:
+      '@types/aws-lambda':
+        optional: true
+      '@types/express':
+        optional: true
+      '@types/ws':
+        optional: true
+      fastify:
+        optional: true
+      next:
+        optional: true
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -3228,11 +3264,12 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
-  '@jsisques/ddd-kit@0.7.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(graphql@16.15.0)':
+  '@jsisques/ddd-kit@0.8.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(@trpc/server@11.37.2(fastify@5.12.10)(typescript@6.0.3))(graphql@16.15.0)':
     dependencies:
       uuid: 14.0.3
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.3(zod@4.6.7)
+      '@trpc/server': 11.37.2(fastify@5.12.10)(typescript@6.0.3)
       graphql: 16.15.0
 
   '@jsisques/eslint-config@3.0.0(eslint@10.17.0)(typescript@6.0.3)':
@@ -3596,6 +3633,17 @@ snapshots:
       - supports-color
 
   '@tokenizer/token@1.0.0': {}
+
+  '@trpc/client@11.37.2(@trpc/server@11.37.2(fastify@5.12.10)(typescript@6.0.3))(typescript@6.0.3)':
+    dependencies:
+      '@trpc/server': 11.37.2(fastify@5.12.10)(typescript@6.0.3)
+      typescript: 6.0.3
+
+  '@trpc/server@11.37.2(fastify@5.12.10)(typescript@6.0.3)':
+    dependencies:
+      typescript: 6.0.3
+    optionalDependencies:
+      fastify: 5.12.10
 
   '@types/chai@5.2.3':
     dependencies:
