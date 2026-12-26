@@ -20,6 +20,12 @@ const t = initTRPC.context<ITrpcContext>().create({
   // Never a stack, whatever NODE_ENV is.
   isDev: false,
   errorFormatter: (options) => formatError(options, options.ctx?.kit.errors),
+  sse: {
+    // Below the idle timeout of the usual proxies, which is often 60 seconds.
+    ping: { enabled: true, intervalMs: 15_000 },
+    // Three pings missed: the connection is dead, though nobody closed it.
+    client: { reconnectAfterInactivityMs: 45_000 },
+  },
 });
 
 /** What every procedure of `trpc` runs first. A procedure without it is not of the kit. */

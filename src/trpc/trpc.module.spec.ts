@@ -139,6 +139,23 @@ async function* ticks({ label, count = 3, size = 0 }: ITicks, signal: AbortSigna
   }
 }
 
+let wake = () => {};
+
+/** Yields once, and again after `wake`, with nothing in between. */
+async function* idle(signal: AbortSignal | undefined) {
+  try {
+    while (!signal?.aborted) {
+      yield who();
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+        signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+    }
+  } finally {
+    finished.push(`idle ${currentExecutionContext()?.userId ?? 'anonymous'}`);
+  }
+}
+
 @Injectable()
 class NotesRouter {
   constructor(
@@ -192,6 +209,7 @@ class EventsRouter {
       .use(requirePermissions('notes.write'))
       .input(ticksInput)
       .subscription(({ input, signal }) => ticks(input, signal)),
+    idle: trpc.procedure.subscription(({ signal }) => idle(signal)),
     refused: trpc.publicProcedure.subscription((): AsyncIterable<number> => {
       throw new Error('s3cret broker');
     }),
@@ -416,7 +434,7 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
       for (let event = await next(); event; event = await next()) all.push(event.event);
       return all;
     };
-    return { response, data, rest, close: () => controller.abort() };
+    return { response, next, data, rest, close: () => controller.abort() };
   };
 
   const endless = (label: string): ITicks => ({ label, count: 100_000 });
@@ -437,6 +455,7 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     for (const controller of open.splice(0)) controller.abort();
     await app?.close();
     app = undefined;
+    vi.useRealTimers();
     vi.unstubAllEnvs();
   });
 
@@ -861,6 +880,81 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     subscription.close();
 
     await vi.waitFor(() => expect(finished).toStrictEqual(['left user-1']));
+  });
+
+  it('should write a ping every 15 seconds to an idle subscription, and keep the context of its generator', async () => {
+    await start();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const subscription = await subscribe('events.idle', undefined, { ...bearer('user-1.acme'), 'x-correlation-id': 'call-idle' });
+    const context = { correlationId: 'call-idle', userId: 'user-1', tenantId: 'acme' };
+
+    // The client of tRPC reconnects on its own when nothing arrives for that long.
+    expect(await subscription.next()).toMatchObject({ event: 'connected', data: '{"reconnectAfterInactivityMs":45000}' });
+    expect(await subscription.data()).toStrictEqual({ event: 'message', value: context });
+    for (let index = 0; index < 2; index++) {
+      const event = subscription.next();
+      let arrived = false;
+      void event.then(() => (arrived = true));
+      await vi.advanceTimersByTimeAsync(14_999);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(arrived).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await event).toMatchObject({ event: 'ping', data: '' });
+    }
+    wake();
+    expect(await subscription.data()).toStrictEqual({ event: 'message', value: context });
+  });
+
+  it('should not give the pings to the client as events', async () => {
+    await start();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pings = vi.fn<() => void>();
+    class PingedEventSource extends FetchEventSource {
+      constructor(...args: ConstructorParameters<typeof FetchEventSource>) {
+        super(...args);
+        this.addEventListener('ping', pings);
+      }
+    }
+    const api = createTRPCClient<AppRouter>({
+      links: [httpSubscriptionLink({ url: `${url}/trpc`, EventSource: PingedEventSource as never, eventSourceOptions: { headers: bearer('user-1') } as never })],
+    });
+    const onData = vi.fn<(value: unknown) => void>();
+    const subscription = api.events.idle.subscribe(undefined, { onData });
+    await vi.waitFor(() => expect(onData).toHaveBeenCalledOnce());
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.waitFor(() => expect(pings).toHaveBeenCalledOnce());
+    wake();
+    await vi.waitFor(() => expect(onData).toHaveBeenCalledTimes(2));
+    subscription.unsubscribe();
+
+    expect(onData.mock.calls).toStrictEqual([[expect.objectContaining({ userId: 'user-1' })], [expect.objectContaining({ userId: 'user-1' })]]);
+  });
+
+  it.each([
+    ['the client leaves', (subscription: { close: () => void }) => subscription.close()],
+    ['maxSubscriptionMs', () => vi.advanceTimersByTimeAsync(5000)],
+    [
+      'the shutdown',
+      async () => {
+        await app!.close();
+        app = undefined;
+      },
+    ],
+  ])('should stop the ping after %s', async (_end, end) => {
+    await start(appModule({ options: { maxSubscriptionMs: 20_000 } }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const subscription = await subscribe('events.idle', undefined, bearer('user-1'));
+    await subscription.data();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await subscription.data()).toStrictEqual({ event: 'ping', value: null });
+    // That of the next ping, and that of maxSubscriptionMs.
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(2));
+
+    await end(subscription);
+
+    await vi.waitFor(() => expect(finished).toStrictEqual(['idle user-1']));
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
   });
 
   it('should not let an open subscription block the shutdown, and end it without the return event', async () => {
