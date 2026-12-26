@@ -28,7 +28,8 @@
     "authentication",
     "rate-limit",
     "tracing",
-    "trpc"
+    "trpc",
+    "grpc"
   ],
   "packageManager": "pnpm@12.30.1",
   "engines": {
@@ -103,6 +104,10 @@
       "types": "./dist/trpc/index.d.ts",
       "default": "./dist/trpc/index.js"
     },
+    "./grpc": {
+      "types": "./dist/grpc/index.d.ts",
+      "default": "./dist/grpc/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -115,6 +120,9 @@
   },
   "peerDependencies": {
     "@apollo/server": "^5.5.5",
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "@grpc/reflection": "^1.0.4",
     "@jsisques/ddd-kit": "^0.8.0",
     "@mikro-orm/core": "^7.2.6",
     "@mikro-orm/postgresql": "^7.2.6",
@@ -123,6 +131,7 @@
     "@nestjs/common": "^12.7.0",
     "@nestjs/core": "^12.7.0",
     "@nestjs/graphql": "^14.3.0",
+    "@nestjs/microservices": "^12.7.0",
     "@opentelemetry/api": "~1.10.0",
     "@opentelemetry/exporter-prometheus": "^0.303.0",
     "@opentelemetry/sdk-metrics": "~3.2.0",
@@ -130,12 +139,22 @@
     "bullmq": "^6.9.0",
     "graphql": "^16.11.0",
     "graphql-query-complexity": "^2.0.0",
+    "grpc-health-check": "^2.1.0",
     "ioredis": "^6.2.0",
     "pino": "^10.0.0",
     "typeorm": "^1.0.0"
   },
   "peerDependenciesMeta": {
     "@apollo/server": {
+      "optional": true
+    },
+    "@grpc/grpc-js": {
+      "optional": true
+    },
+    "@grpc/proto-loader": {
+      "optional": true
+    },
+    "@grpc/reflection": {
       "optional": true
     },
     "@mikro-orm/core": {
@@ -151,6 +170,9 @@
       "optional": true
     },
     "@nestjs/graphql": {
+      "optional": true
+    },
+    "@nestjs/microservices": {
       "optional": true
     },
     "@opentelemetry/api": {
@@ -174,6 +196,9 @@
     "graphql-query-complexity": {
       "optional": true
     },
+    "grpc-health-check": {
+      "optional": true
+    },
     "ioredis": {
       "optional": true
     },
@@ -188,6 +213,9 @@
     "@apollo/server": "^5.5.5",
     "@as-integrations/express5": "^1.1.2",
     "@as-integrations/fastify": "^3.1.0",
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "@grpc/reflection": "^1.0.4",
     "@jsisques/ddd-kit": "^0.8.0",
     "@jsisques/eslint-config": "^3.0.0",
     "@mikro-orm/core": "^7.2.16",
@@ -198,6 +226,7 @@
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/graphql": "^14.3.0",
+    "@nestjs/microservices": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
     "@nestjs/platform-fastify": "^12.7.6",
     "@nestjs/testing": "^12.7.6",
@@ -217,6 +246,7 @@
     "eslint": "^10.16.0",
     "graphql": "^16.15.0",
     "graphql-query-complexity": "^2.0.0",
+    "grpc-health-check": "^2.1.0",
     "ioredis": "^6.2.0",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
