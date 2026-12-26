@@ -1,6 +1,6 @@
 # gRPC in the auth, rate limit, metrics and tracing modules
 
-The protection and the measures of the kit also cover gRPC. Issue #85, branch `feat/grpc-protection`, on top of `feat/grpc` (#93).
+The protection and the measures of the kit also cover gRPC. Issue #85, branch `feat/grpc-protection`, on top of #93, merged on 2026-12-26.
 One pull request. Checks: test-first with `pnpm vitest run src/grpc`, then `pnpm check`.
 
 ## Specs
