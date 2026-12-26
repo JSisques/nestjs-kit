@@ -11,6 +11,7 @@ import { DiscoveryModule, DiscoveryService, HttpAdapterHost, MetadataScanner, Mo
 import { LOGGER } from '../logging/logger.token.js';
 import { clientAddress } from '../shared/client-address.js';
 import { findProvider } from '../shared/find-provider.js';
+import { GRPC_LIMITER, type IGrpcLimiter } from '../shared/grpc-calls.js';
 import { addRateLimitToRouteConfig, RATE_LIMIT, type RateLimitRule } from '../shared/rate-limit.js';
 import { MemoryCounter, type ICount } from './memory-counter.js';
 import { assertLimit, OPTIONS, type IRateLimitOptions, type IRateLimitRequest } from './options.js';
@@ -57,6 +58,14 @@ interface ICounter {
   /** Reads the count without adding to it. */
   read(key: string): ICount | Promise<ICount>;
   close?(): void;
+}
+
+// Of @nestjs/microservices, which is not imported.
+const PATTERN_METADATA = 'microservices:pattern';
+
+interface IGrpcPattern {
+  readonly service?: string;
+  readonly rpc?: string;
 }
 
 /** Of a bounded size, and no personal data in Redis. */
@@ -106,13 +115,15 @@ function fastifyRoutes(adapter: IFastifyAdapter): (request: object) => IMatchedR
 }
 
 /**
- * Limits how many requests a client can send, over REST, GraphQL and MCP, before anything else runs.
+ * Limits how many requests a client can send, over REST, GraphQL, MCP and gRPC, before anything else runs.
  * Import `forRoot` once, in the root module.
  */
 @Module({})
-export class RateLimitModule implements OnApplicationShutdown {
+export class RateLimitModule implements IGrpcLimiter, OnApplicationShutdown {
   private static readonly limited = new WeakSet<HttpAdapterHost>();
   private counter: ICounter | undefined;
+  /** By path. Only the methods of the proto files get here, so it does not grow with what clients write. */
+  private readonly grpcMethods = new Map<string, IMatchedRoute>();
 
   constructor(
     @Inject(OPTIONS) private readonly options: IRateLimitOptions,
@@ -144,7 +155,14 @@ export class RateLimitModule implements OnApplicationShutdown {
     if (options.redis && 'duplicate' in options.redis) {
       throw new TypeError('RateLimitModule: redis must be the options of a Redis connection, not a client');
     }
-    return { module: RateLimitModule, imports: [DiscoveryModule], providers: [{ provide: OPTIONS, useValue: options }] };
+    return {
+      module: RateLimitModule,
+      imports: [DiscoveryModule],
+      providers: [
+        { provide: OPTIONS, useValue: options },
+        { provide: GRPC_LIMITER, useExisting: RateLimitModule },
+      ],
+    };
   }
 
   onApplicationShutdown(): void {
@@ -166,46 +184,74 @@ export class RateLimitModule implements OnApplicationShutdown {
     }
     // A middleware on both. Fastify gives it the request of Node.js, with the `ip` of its own.
     adapter.use((request: IExpressRequest, response: ServerResponse, next: (error?: unknown) => void) => {
-      this.check(request, response, routeOf(request)).then(() => next(), next);
+      this.check(request, routeOf(request), (seconds) => response.setHeader('Retry-After', seconds)).then(() => next(), next);
     });
+  }
+
+  async checkCall(path: string, request: IRateLimitRequest, setRetryAfter: (seconds: string) => void): Promise<void> {
+    let method = this.grpcMethods.get(path);
+    if (!method) this.grpcMethods.set(path, (method = this.grpcMethod(path)));
+    await this.check(request, method, setRetryAfter);
+  }
+
+  private grpcMethod(path: string): IMatchedRoute {
+    const [, service = '', rpc] = path.split('/');
+    const rules: (RateLimitRule | undefined)[] = [];
+    for (const handler of this.handlers()) {
+      const patterns = Reflect.getMetadata(PATTERN_METADATA, handler) as (IGrpcPattern | string)[] | undefined;
+      // A controller can name its service without the package, or with a part of it.
+      const serves = patterns?.some(
+        (pattern) => typeof pattern === 'object' && pattern.rpc === rpc && `.${service}`.endsWith(`.${pattern.service}`),
+      );
+      if (serves) rules.push(Reflect.getMetadata(RATE_LIMIT, handler) as RateLimitRule | undefined);
+    }
+    if (rules.length === 0) return { path, rules: [undefined] };
+    return { path, rules: [...new Set(rules)].filter((rule) => rule !== false) };
   }
 
   // Not in the decorator, which `@RouteConfig` would overwrite when it is above it.
   private configureRoutes(): void {
+    for (const handler of this.handlers()) addRateLimitToRouteConfig(handler);
+  }
+
+  /** The methods of every controller. */
+  private *handlers(): Iterable<object> {
     for (const { instance } of this.discovery.getControllers()) {
       if (!instance) continue;
       const controller = instance as Record<string, object>;
-      for (const name of this.scanner.getAllMethodNames(Object.getPrototypeOf(controller) as object)) {
-        addRateLimitToRouteConfig(controller[name]!);
-      }
+      for (const name of this.scanner.getAllMethodNames(Object.getPrototypeOf(controller) as object)) yield controller[name]!;
     }
   }
 
-  private async check(request: IRateLimitRequest, response: ServerResponse, { path, rules }: IMatchedRoute): Promise<void> {
+  private async check(request: IRateLimitRequest, { path, rules }: IMatchedRoute, setRetryAfter: (seconds: string) => void): Promise<void> {
     if (rules.length === 0) return;
 
     const address = ['ip', clientAddress(request.ip ?? '')];
-    const { key, error } = await this.keyOf(request, response, hash(['invalid', address]));
+    const { key, error } = await this.keyOf(request, setRetryAfter, hash(['invalid', address]));
     for (const rule of rules) {
       const { limit, windowMs } = rule ?? this.options;
       const { count, ttlMs } = await this.counter!.increment(hash([rule ? [path, rule.id] : null, key ? ['key', key] : address]), windowMs);
-      if (count > limit) this.refuse(response, ttlMs);
+      if (count > limit) this.refuse(setRetryAfter, ttlMs);
     }
     if (error) throw error;
   }
 
-  private refuse(response: ServerResponse, ttlMs: number): never {
-    response.setHeader('Retry-After', String(Math.max(1, Math.ceil(ttlMs / 1000))));
+  private refuse(setRetryAfter: (seconds: string) => void, ttlMs: number): never {
+    setRetryAfter(String(Math.max(1, Math.ceil(ttlMs / 1000))));
     // Left to the exception filters of the application, so `HttpErrorsModule` writes Problem Details.
     throw new HttpException('Too many requests', 429);
   }
 
   /** The key of the application. Without one, or with an `error`, the request counts by IP address. */
-  private async keyOf(request: IRateLimitRequest, response: ServerResponse, invalid: string): Promise<{ key?: string | undefined; error?: Error }> {
+  private async keyOf(
+    request: IRateLimitRequest,
+    setRetryAfter: (seconds: string) => void,
+    invalid: string,
+  ): Promise<{ key?: string | undefined; error?: Error }> {
     if (!this.options.key) return {};
     // Before the credential is verified: otherwise an address over the limit could try others until one is valid.
     const { count, ttlMs } = await this.counter!.read(invalid);
-    if (count >= this.options.limit) this.refuse(response, ttlMs);
+    if (count >= this.options.limit) this.refuse(setRetryAfter, ttlMs);
 
     try {
       return { key: await this.options.key(request, this.moduleRef) };

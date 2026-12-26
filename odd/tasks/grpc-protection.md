@@ -29,8 +29,8 @@ Quoted from issue #85:
 ## Tasks
 
 - [x] T1 (S1-S3, S8, S10) Authentication. Inline. Risk: item 2.
-- [ ] T2 (S4, S5, S8, S10) Rate limit and streams per connection. Inline. Risk: item 2.
-- [ ] T3 (S6, S8) Metrics. Inline.
+- [x] T2 (S4, S5, S8, S10) Rate limit and streams per connection. Inline. Risk: item 2.
+- [x] T3 (S6, S8) Metrics. Inline.
 - [ ] T4 (S7) Check and test the traces. Inline.
 - [ ] T5 (S9) README, ADRs, features, errors, threat model. Inline.
 
@@ -39,3 +39,6 @@ Quoted from issue #85:
 - L1 (user, verbatim): "En su propio worktree tenemos que hacer la 85"
 - L2 (user): #84 is in another session; wait for it. Its pull request, #93, opened on 2026-12-26.
 - L3 (T1 evidence): RED 16 of 18 before the change of `AuthGuard`, on Express and Fastify, then green. The cookie header is dropped in `openContext`, so neither `AuthGuard` nor the `key` of the limit reads one. The test of #84 that pinned the closed methods is removed: this replaces it.
+- L4 (T2 evidence): RED 20 of 20 on Express and Fastify, then green. One count with HTTP in memory and, against a real Redis, with another application. The wait goes in `retry-after`, in seconds, as in HTTP. `/grpc` finds the limiter and the recorder by token: importing the module made `/grpc` reach `ioredis`, and `src/cqrs/imports.spec.ts` caught it.
+- L5 (T3 evidence): RED 8 of 10, then green. grpc-js answers `UNIMPLEMENTED` to an unknown method before its interceptors, so it is neither measured nor counted.
+- L6 (decision): 100 streams per connection, the least that HTTP/2 recommends. grpc-js has no limit, and the rate limit counts a stream only when it opens. `channelOptions` changes it.

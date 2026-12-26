@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 
+import { status as GrpcStatus } from '@grpc/grpc-js';
 import type { ILogger, LogLevel } from '@jsisques/ddd-kit/application';
 import { UnauthenticatedException } from '@jsisques/ddd-kit/transport';
 import { Global, Module, type INestApplication } from '@nestjs/common';
@@ -13,6 +14,8 @@ import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redi
 import { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ContextModule } from '../context/index.js';
+import { create, LoggerModule as GrpcLoggerModule, notesClient } from '../grpc/testing.fixture.js';
 import { LOGGER, RateLimitModule, type IRateLimitOptions, type IRateLimitRequest } from './index.js';
 
 let container: StartedRedisContainer;
@@ -183,6 +186,29 @@ describe.each([
     expect(keys).toStrictEqual([expect.stringMatching(/^shop:[0-9a-f]{64}$/)]);
     expect(await redis.pttl(keys[0]!)).toBeGreaterThan(55_000);
     expect(await redis.pttl(keys[0]!)).toBeLessThanOrEqual(60_000);
+  });
+
+  it('should share the count of gRPC with the HTTP of another application', async () => {
+    const connection = { host: container.getHost(), port: container.getMappedPort(6379) };
+    @Module({ imports: [ContextModule, GrpcLoggerModule, RateLimitModule.forRoot({ limit: 2, windowMs: 60_000, redis: connection })] })
+    class GrpcAppModule {}
+    const http = await start(adapter);
+    await connected(http);
+    const { app, port } = await create(GrpcAppModule, { adapter });
+    apps.push(app);
+    await app.startAllMicroservices();
+    const api = notesClient(port);
+    // No handler: UNIMPLEMENTED while the client is under the limit.
+    const call = async () => (await api.unary().done).status.code;
+    await connected({ send: call });
+
+    expect([await call(), await http.send(), await call(), await http.send()]).toStrictEqual([
+      GrpcStatus.UNIMPLEMENTED,
+      404,
+      GrpcStatus.RESOURCE_EXHAUSTED,
+      429,
+    ]);
+    api.close();
   });
 
   it('should share the count of invalid credentials between two applications', async () => {

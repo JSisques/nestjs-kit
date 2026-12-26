@@ -8,8 +8,9 @@ import { ServerGrpc } from '@nestjs/microservices';
 
 import { HealthModule } from '../health/health.module.js';
 import { findProvider } from '../shared/find-provider.js';
+import { GRPC_LIMITER, GRPC_RECORDER, type IGrpcLimiter, type RecordGrpcCall } from '../shared/grpc-calls.js';
 import type { GrpcHealth } from './grpc-health.js';
-import { openContext } from './open-context.interceptor.js';
+import { openContext, type ICallModules } from './open-context.interceptor.js';
 import type { IGrpcOptions } from './options.js';
 
 interface ICall {
@@ -19,9 +20,13 @@ interface ICall {
 // An application with two ports starts both at once, and NestJS would run the hooks of its modules twice.
 const starting = new WeakMap<INestApplication, Promise<unknown>>();
 
+// grpc-js has none. The rate limit counts a stream when it opens, not while it stays open.
+const MAX_CONCURRENT_STREAMS = 100;
+
 /** The gRPC transport of NestJS with the context, the health and the shutdown of the kit. */
 export class KitGrpcServer extends ServerGrpc {
   private readonly reflection: boolean;
+  private readonly modules: ICallModules;
   private drained = false;
   private health: GrpcHealth | undefined;
   private reflect: ((definition: PackageDefinition, server: Server) => void) | undefined;
@@ -31,8 +36,13 @@ export class KitGrpcServer extends ServerGrpc {
     { reflection = false, onLoadPackageDefinition, ...options }: IGrpcOptions,
   ) {
     const channelOptions = options.channelOptions as ServerOptions | undefined;
+    const modules: ICallModules = {};
     // NestJS types the channel options only, but hands all of them to the server of grpc-js.
-    const withContext: ServerOptions = { ...channelOptions, interceptors: [openContext(app.get(ModuleRef)), ...(channelOptions?.interceptors ?? [])] };
+    const withContext: ServerOptions = {
+      'grpc.max_concurrent_streams': MAX_CONCURRENT_STREAMS,
+      ...channelOptions,
+      interceptors: [openContext(app.get(ModuleRef), modules), ...(channelOptions?.interceptors ?? [])],
+    };
     super({
       ...options,
       channelOptions: withContext as NonNullable<IGrpcOptions['channelOptions']>,
@@ -44,6 +54,7 @@ export class KitGrpcServer extends ServerGrpc {
       },
     });
     this.reflection = reflection;
+    this.modules = modules;
   }
 
   override async listen(callback: (err?: unknown, ...optionalParams: unknown[]) => void): Promise<void> {
@@ -52,6 +63,9 @@ export class KitGrpcServer extends ServerGrpc {
       if (!starting.has(this.app)) starting.set(this.app, this.app.init());
       await starting.get(this.app);
       if (this.drained) throw new Error('The application was closed while it started.');
+      const moduleRef = this.app.get(ModuleRef);
+      this.modules.limiter = findProvider<IGrpcLimiter>(moduleRef, GRPC_LIMITER);
+      this.modules.record = findProvider<RecordGrpcCall>(moduleRef, GRPC_RECORDER);
       await this.loadOptionalServices();
     } catch (error) {
       callback(error);
