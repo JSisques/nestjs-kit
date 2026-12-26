@@ -26,7 +26,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
-import { Queue, UnrecoverableError, Worker, type IRedisClient as RedisClient, type Job } from 'bullmq';
+import { ConnectionClosedError, Queue, UnrecoverableError, Worker, type IRedisClient as RedisClient, type Job } from 'bullmq';
 
 import { LOGGER } from '../logging/logger.token.js';
 import { DEAD_LETTER_QUEUE, INBOX, OUTBOX } from '../shared/messaging-tokens.js';
@@ -77,13 +77,13 @@ interface IOpenWorker {
 export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
   private readonly queues: IOpenQueue[] = [];
   private readonly jobs = new Set<Promise<void>>();
-  /** As `jobs`, but each settles once BullMQ has also recorded the result. */
-  private readonly recordings = new Set<Promise<unknown>>();
   private readonly stop = new AbortController();
   private worker: IOpenWorker | undefined;
   private relaying: Promise<void> | undefined;
   /** Rejects the publication in progress. */
   private abandon: ((reason: Error) => void) | undefined;
+  /** Rejects the wait of the worker for new jobs. */
+  private stopWaiting: ((reason: Error) => void) | undefined;
 
   constructor(
     @Inject(OPTIONS) private readonly options: IMessagingOptions,
@@ -185,13 +185,13 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       },
       { connection: this.options.connection, concurrency },
     );
-    const processJob = worker.processJob.bind(worker);
-    worker.processJob = (...args) => {
-      const recording = processJob(...args);
-      this.recordings.add(recording);
-      return recording.finally(() => this.recordings.delete(recording));
-    };
     const backend = worker.getBackend();
+    const waitForJob = backend.waitForJob.bind(backend);
+    backend.waitForJob = (timeout) =>
+      new Promise((resolve, reject) => {
+        this.stopWaiting = reject;
+        waitForJob(timeout).then(resolve, reject);
+      });
     let blocking: RedisClient | undefined;
     void (backend.blockingClient as Promise<RedisClient> | undefined)?.then(
       (client) => (blocking = client),
@@ -261,15 +261,14 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       return;
     }
 
-    const deaf = blocking.status !== 'ready';
     const closed = worker.close();
-    // BullMQ gives up that wait after some seconds, and would then take a job with the main connection.
-    if (deaf) worker.getBackend().moveToActive = () => Promise.resolve([]);
-    // With the blocking one already lost, `close` waits for a wait for jobs that ioredis never settles.
-    const finished = deaf ? Promise.allSettled(this.recordings) : closed;
-    await Promise.race([finished, lost(connected).then(() => Promise.allSettled(this.jobs))]);
+    // ioredis may never settle it once the blocking connection was lost, and `close` waits for it.
+    this.stopWaiting?.(new ConnectionClosedError());
+    // BullMQ would open it again on its own, and `close` would wait for it.
+    blocking.connect = () => Promise.reject(new ConnectionClosedError());
+    await Promise.race([closed, lost(connected).then(() => Promise.allSettled(this.jobs))]);
     // Stops the attempts to reconnect.
-    if (deaf || connected.status !== 'ready') {
+    if (connected.status !== 'ready') {
       connected.disconnect();
       blocking.disconnect();
     }

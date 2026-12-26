@@ -126,6 +126,7 @@ class Proxy {
 
   /** Loses the blocking connections for good, and leaves the others open. */
   cutBlocking(): void {
+    expect(this.blocking.size).toBeGreaterThan(0);
     this.up = false;
     for (const socket of this.blocking) {
       socket.destroy();
@@ -656,21 +657,22 @@ describe('MessagingModule without Redis', () => {
     expect(await elapsed(() => closing)).toBeLessThan(2_000);
   });
 
-  it('should close in bounded time when only the blocking connection is lost', async () => {
+  // The first one is after an attempt to reconnect, when ioredis no longer rejects the wait for jobs.
+  // The second one, after BullMQ gives up that wait and reconnects on its own.
+  it.each([350, 7_000])('should close in bounded time when only the blocking connection is lost, %s ms before', async (ms) => {
     const proxy = (await Proxy.start()).restore();
     const { close } = await start({ connection: proxy.connection, consumer: { queue: queueName() } });
     await sleep(500);
 
     proxy.cutBlocking();
-    // Long enough for an attempt to reconnect, after which ioredis no longer rejects the wait for jobs.
-    await sleep(350);
+    await sleep(ms);
 
     expect(await elapsed(close)).toBeLessThan(2_000);
 
     const { attempts } = proxy;
     await sleep(300);
     expect(proxy.attempts).toBe(attempts);
-  });
+  }, 20_000);
 
   // After 6 s, BullMQ gives up its wait for jobs on its own.
   it.each([300, 7_000])('should finish the running job, and take no other, when only the blocking connection is lost, %s ms before it ends', async (ms) => {
@@ -701,6 +703,32 @@ describe('MessagingModule without Redis', () => {
     expect(await jobsOf(open(name))).toStrictEqual({ ...none, wait: 1, completed: 1 });
     expect(handled.events).toHaveLength(1);
   }, 20_000);
+
+  it('should finish a job that the worker had already asked for when only the blocking connection is lost', async () => {
+    const proxy = (await Proxy.start()).restore();
+    const name = queueName();
+    const handled = new Handled();
+    const running = gate();
+    handled.work = () => running.closed;
+    const { close } = await start(
+      { connection: proxy.connection, consumer: { queue: name, concurrency: 2 } },
+      { handlers: [handlerOf(handled)] },
+    );
+    await open(name).add('order.placed', event(1));
+    await until(() => expect(handled.events).toHaveLength(1));
+    await sleep(100);
+    proxy.cutBlocking();
+    await sleep(350);
+    await open(name).add('order.placed', event(2));
+
+    // BullMQ asks for the second job as it records the first, and the close starts before Redis answers.
+    running.release();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(await elapsed(close)).toBeLessThan(2_000);
+    expect(handled.numbers).toStrictEqual([1, 2]);
+    expect(await jobsOf(open(name))).toStrictEqual({ ...none, completed: 2 });
+  });
 });
 
 describe('MessagingModule wiring', () => {
