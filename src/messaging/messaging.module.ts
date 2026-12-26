@@ -26,7 +26,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
-import { Queue, UnrecoverableError, Worker, type IRedisClient as RedisClient, type Job } from 'bullmq';
+import { ConnectionClosedError, Queue, UnrecoverableError, Worker, type IRedisClient as RedisClient, type Job } from 'bullmq';
 
 import { LOGGER } from '../logging/logger.token.js';
 import { DEAD_LETTER_QUEUE, INBOX, OUTBOX } from '../shared/messaging-tokens.js';
@@ -82,6 +82,8 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
   private relaying: Promise<void> | undefined;
   /** Rejects the publication in progress. */
   private abandon: ((reason: Error) => void) | undefined;
+  /** Rejects the wait of the worker for new jobs. */
+  private stopWaiting: ((reason: Error) => void) | undefined;
 
   constructor(
     @Inject(OPTIONS) private readonly options: IMessagingOptions,
@@ -185,6 +187,12 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       { connection: this.options.connection, concurrency, autorun: false },
     );
     const backend = worker.getBackend();
+    const waitForJob = backend.waitForJob.bind(backend);
+    backend.waitForJob = (timeout) =>
+      new Promise((resolve, reject) => {
+        this.stopWaiting = reject;
+        waitForJob(timeout).then(resolve, reject);
+      });
     let blocking: RedisClient | undefined;
     void (backend.blockingClient as Promise<RedisClient> | undefined)?.then(
       (client) => (blocking = client),
@@ -259,7 +267,15 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       return;
     }
 
-    await Promise.race([worker.close(), lost(connected).then(() => Promise.allSettled(this.jobs))]);
+    const closed = worker.close();
+    // ioredis may never settle it once the blocking connection was lost, and `close` waits for it.
+    // Not before the connection ends: Redis may be giving the notice of a job, which would be lost.
+    const stop = () => this.stopWaiting?.(new ConnectionClosedError());
+    if (blocking.status === 'end') stop();
+    else blocking.once('end', stop);
+    // BullMQ would open it again on its own, and `close` would wait for it.
+    blocking.connect = () => Promise.reject(new ConnectionClosedError());
+    await Promise.race([closed, lost(connected).then(() => Promise.allSettled(this.jobs))]);
     // Stops the attempts to reconnect.
     if (connected.status !== 'ready') {
       connected.disconnect();
