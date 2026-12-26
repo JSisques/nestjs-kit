@@ -77,6 +77,8 @@ interface IOpenWorker {
 export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
   private readonly queues: IOpenQueue[] = [];
   private readonly jobs = new Set<Promise<void>>();
+  /** As `jobs`, but each settles once BullMQ has also recorded the result. */
+  private readonly recordings = new Set<Promise<unknown>>();
   private readonly stop = new AbortController();
   private worker: IOpenWorker | undefined;
   private relaying: Promise<void> | undefined;
@@ -183,6 +185,12 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       },
       { connection: this.options.connection, concurrency },
     );
+    const processJob = worker.processJob.bind(worker);
+    worker.processJob = (...args) => {
+      const recording = processJob(...args);
+      this.recordings.add(recording);
+      return recording.finally(() => this.recordings.delete(recording));
+    };
     const backend = worker.getBackend();
     let blocking: RedisClient | undefined;
     void (backend.blockingClient as Promise<RedisClient> | undefined)?.then(
@@ -253,9 +261,15 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       return;
     }
 
-    await Promise.race([worker.close(), lost(connected).then(() => Promise.allSettled(this.jobs))]);
+    const deaf = blocking.status !== 'ready';
+    const closed = worker.close();
+    // BullMQ gives up that wait after some seconds, and would then take a job with the main connection.
+    if (deaf) worker.getBackend().moveToActive = () => Promise.resolve([]);
+    // With the blocking one already lost, `close` waits for a wait for jobs that ioredis never settles.
+    const finished = deaf ? Promise.allSettled(this.recordings) : closed;
+    await Promise.race([finished, lost(connected).then(() => Promise.allSettled(this.jobs))]);
     // Stops the attempts to reconnect.
-    if (connected.status !== 'ready') {
+    if (deaf || connected.status !== 'ready') {
       connected.disconnect();
       blocking.disconnect();
     }

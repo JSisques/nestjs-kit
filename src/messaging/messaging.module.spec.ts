@@ -68,21 +68,29 @@ afterEach(async () => {
 /** Between the application and Redis, to cut the connection and bring it back. */
 class Proxy {
   private readonly sockets = new Set<Socket>();
+  /** Those that wait for jobs: the blocking connections of the workers. */
+  private readonly blocking = new Set<Socket>();
   private readonly server: Server;
   private up = false;
+  /** The connections that the application opened or tried to open. */
+  attempts = 0;
   private frozen = false;
   /** The connections that it accepts at once. */
   limit = Number.POSITIVE_INFINITY;
 
   private constructor() {
     this.server = createServer((socket) => {
+      this.attempts += 1;
       socket.on('error', () => {});
       if (!this.up || this.sockets.size >= this.limit) return void socket.destroy();
       const redis = connect(container.getMappedPort(6379), container.getHost());
       redis.on('error', () => socket.destroy());
       socket.on('close', () => redis.destroy());
       redis.on('close', () => socket.destroy());
-      socket.on('data', (data) => this.frozen || redis.write(data));
+      socket.on('data', (data) => {
+        if (data.includes('bzpopmin')) this.blocking.add(socket);
+        if (!this.frozen) redis.write(data);
+      });
       redis.pipe(socket);
       this.sockets.add(socket);
     });
@@ -114,6 +122,16 @@ class Proxy {
     this.frozen = false;
     for (const socket of this.sockets) socket.destroy();
     this.sockets.clear();
+  }
+
+  /** Loses the blocking connections for good, and leaves the others open. */
+  cutBlocking(): void {
+    this.up = false;
+    for (const socket of this.blocking) {
+      socket.destroy();
+      this.sockets.delete(socket);
+    }
+    this.blocking.clear();
   }
 
   async close(): Promise<void> {
@@ -637,6 +655,52 @@ describe('MessagingModule without Redis', () => {
 
     expect(await elapsed(() => closing)).toBeLessThan(2_000);
   });
+
+  it('should close in bounded time when only the blocking connection is lost', async () => {
+    const proxy = (await Proxy.start()).restore();
+    const { close } = await start({ connection: proxy.connection, consumer: { queue: queueName() } });
+    await sleep(500);
+
+    proxy.cutBlocking();
+    // Long enough for an attempt to reconnect, after which ioredis no longer rejects the wait for jobs.
+    await sleep(350);
+
+    expect(await elapsed(close)).toBeLessThan(2_000);
+
+    const { attempts } = proxy;
+    await sleep(300);
+    expect(proxy.attempts).toBe(attempts);
+  });
+
+  // After 6 s, BullMQ gives up its wait for jobs on its own.
+  it.each([300, 7_000])('should finish the running job, and take no other, when only the blocking connection is lost, %s ms before it ends', async (ms) => {
+    const proxy = (await Proxy.start()).restore();
+    const name = queueName();
+    const handled = new Handled();
+    const running = gate();
+    handled.work = () => running.closed;
+    // With room for another job, the worker waits for one while the handler runs.
+    const { close } = await start(
+      { connection: proxy.connection, consumer: { queue: name, concurrency: 2 } },
+      { handlers: [handlerOf(handled)] },
+    );
+    await open(name).add('order.placed', event(1));
+    await until(() => expect(handled.events).toHaveLength(1));
+    await sleep(100);
+    let closed = false;
+
+    proxy.cutBlocking();
+    await sleep(350);
+    const closing = close().then(() => (closed = true));
+    await open(name).add('order.placed', event(2));
+    await sleep(ms);
+    expect(closed).toBe(false);
+    running.release();
+
+    expect(await elapsed(() => closing)).toBeLessThan(2_000);
+    expect(await jobsOf(open(name))).toStrictEqual({ ...none, wait: 1, completed: 1 });
+    expect(handled.events).toHaveLength(1);
+  }, 20_000);
 });
 
 describe('MessagingModule wiring', () => {
