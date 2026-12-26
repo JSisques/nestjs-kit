@@ -269,7 +269,10 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
 
     const closed = worker.close();
     // ioredis may never settle it once the blocking connection was lost, and `close` waits for it.
-    this.stopWaiting?.(new ConnectionClosedError());
+    // Not before the connection ends: Redis may be giving the notice of a job, which would be lost.
+    const stop = () => this.stopWaiting?.(new ConnectionClosedError());
+    if (blocking.status === 'end') stop();
+    else blocking.once('end', stop);
     // BullMQ would open it again on its own, and `close` would wait for it.
     blocking.connect = () => Promise.reject(new ConnectionClosedError());
     await Promise.race([closed, lost(connected).then(() => Promise.allSettled(this.jobs))]);

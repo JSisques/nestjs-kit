@@ -490,6 +490,25 @@ describe('MessagingModule', () => {
     expect(await jobsOf(open(name))).toStrictEqual({ ...none, completed: 1 });
   });
 
+  it('should not delay a job that arrives while one of two workers closes', async () => {
+    const name = queueName();
+    const handled = new Handled();
+    const options = { consumer: { queue: name } };
+    const { close } = await start(options, { handlers: [handlerOf(handled)] });
+    await sleep(100);
+    await start(options, { handlers: [handlerOf(handled)] });
+    await sleep(100);
+    const queue = open(name);
+    await queue.waitUntilReady();
+
+    // Redis gives the notice of the job to the first worker that waited, which is closing.
+    const closing = close();
+    await queue.add('order.placed', event(1));
+
+    await until(() => expect(handled.numbers).toStrictEqual([1]), 2_000);
+    await closing;
+  });
+
   it('should stop a long relay when it closes, and leave the rest pending', async () => {
     const name = queueName();
     const all = adapters();
