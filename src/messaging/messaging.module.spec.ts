@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import { TLSSocket } from 'node:tls';
 
 import {
   generateIntegrationEvent,
@@ -65,6 +66,12 @@ afterEach(async () => {
   consoleError.mockRestore();
 });
 
+/** TLS with a shared key, which needs no certificate. */
+const psk = { ciphers: 'PSK-AES128-GCM-SHA256', maxVersion: 'TLSv1.2' } as const;
+const key = Buffer.from('the key of the tests');
+// Apart, because the types of `TLSSocket` do not have the callback.
+const secureServer = { ...psk, isServer: true, pskCallback: () => key };
+
 /** Between the application and Redis, to cut the connection and bring it back. */
 class Proxy {
   private readonly sockets = new Set<Socket>();
@@ -75,12 +82,19 @@ class Proxy {
   /** The connections that the application opened or tried to open. */
   attempts = 0;
   private frozen = false;
+  private stalled = false;
   /** The connections that it accepts at once. */
   limit = Number.POSITIVE_INFINITY;
 
-  private constructor() {
-    this.server = createServer((socket) => {
+  private constructor(private readonly secure: boolean) {
+    this.server = createServer((raw) => {
       this.attempts += 1;
+      raw.on('error', () => {});
+      if (this.stalled) {
+        this.sockets.add(raw.resume());
+        return;
+      }
+      const socket = secure ? new TLSSocket(raw, secureServer) : raw;
       socket.on('error', () => {});
       if (!this.up || this.sockets.size >= this.limit) return void socket.destroy();
       const redis = connect(container.getMappedPort(6379), container.getHost());
@@ -96,15 +110,20 @@ class Proxy {
     });
   }
 
-  static async start(): Promise<Proxy> {
-    const proxy = new Proxy();
+  static async start({ secure = false } = {}): Promise<Proxy> {
+    const proxy = new Proxy(secure);
     await new Promise<void>((resolve) => proxy.server.listen(0, '127.0.0.1', resolve));
     proxies.push(proxy);
     return proxy;
   }
 
   get connection() {
-    return { host: '127.0.0.1', port: (this.server.address() as AddressInfo).port, retryStrategy: () => 100 };
+    return {
+      host: '127.0.0.1',
+      port: (this.server.address() as AddressInfo).port,
+      retryStrategy: () => 100,
+      ...(this.secure && { tls: { ...psk, pskCallback: () => ({ psk: key, identity: 'test' }), checkServerIdentity: () => undefined } }),
+    };
   }
 
   restore(): this {
@@ -115,6 +134,11 @@ class Proxy {
   /** Takes what the application sends and answers nothing, with the connections open. */
   freeze(): void {
     this.frozen = true;
+  }
+
+  /** Accepts the next connections, and never answers their TLS handshake. */
+  stall(): void {
+    this.stalled = true;
   }
 
   cut(): void {
@@ -748,6 +772,37 @@ describe('MessagingModule without Redis', () => {
     expect(await jobsOf(open(name))).toStrictEqual({ ...none, wait: 1, completed: 1 });
     expect(handled.events).toHaveLength(1);
   }, 20_000);
+
+  it.each([
+    ['the blocking connection', (proxy: Proxy) => proxy.cutBlocking(), { ...none, completed: 1 }],
+    // Without the main one, nothing can record the job.
+    ['both connections', (proxy: Proxy) => proxy.cut(), { ...none, active: 1 }],
+  ])('should wait for the running handler when it closes with %s of the worker in a TLS handshake', async (_, cut, jobs) => {
+    const proxy = (await Proxy.start({ secure: true })).restore();
+    const name = queueName();
+    const handled = new Handled();
+    const running = gate();
+    handled.work = () => running.closed;
+    const { close } = await start({ connection: proxy.connection, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
+    // Idle first, so that it has used its blocking connection.
+    await sleep(100);
+    await open(name).add('order.placed', event(1));
+    await until(() => expect(handled.events).toHaveLength(1));
+    let closed = false;
+
+    const { attempts } = proxy;
+    proxy.stall();
+    cut(proxy);
+    await until(() => expect(proxy.attempts).toBeGreaterThan(attempts));
+    await sleep(100);
+    const closing = close().then(() => (closed = true));
+    await sleep(500);
+    expect(closed).toBe(false);
+    running.release();
+
+    expect(await elapsed(() => closing)).toBeLessThan(2_000);
+    expect(await jobsOf(open(name))).toStrictEqual(jobs);
+  });
 
   it('should finish a job that the worker had already asked for when only the blocking connection is lost', async () => {
     const proxy = (await Proxy.start()).restore();

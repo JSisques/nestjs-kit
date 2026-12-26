@@ -267,6 +267,12 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       return;
     }
 
+    // In a TLS handshake the disconnection emits an error before its end. BullMQ rejects with it, and
+    // `close` would skip the running jobs. The second call waits for the end.
+    const backend = worker.getBackend();
+    const disconnect = backend.disconnectBlocking.bind(backend);
+    backend.disconnectBlocking = (wait) => disconnect(wait).catch(() => disconnect(wait));
+
     const closed = worker.close();
     // ioredis may never settle it once the blocking connection was lost, and `close` waits for it.
     // Not before the connection ends: Redis may be giving the notice of a job, which would be lost.
