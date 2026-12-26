@@ -32,9 +32,9 @@ Rejecting a request when Redis is down would turn an outage of Redis into one of
 
 ## Consequences
 
-- The limit cannot use the principal of `/auth`: nobody is authenticated yet. A `key` that reads a credential must verify it, or a client avoids the limit. That work comes before the count, so the limit does not protect it.
+- The limit cannot use the principal of `/auth`: nobody is authenticated yet. A `key` that reads a credential must verify it, or a client avoids the limit. An address with too many invalid credentials is refused before the next one is verified. It locks out, until the window ends, the users that share the address: the price of not letting it guess.
 - The decorators have no effect on GraphQL resolvers or MCP tools: all of `/graphql` and `/mcp` shares the general count.
-- On Express, versions of one path by header or media type share the rule of the first.
+- On Express, the versions of one path by header or media type, and its hosts, share the strictest rule.
 - While Redis is down, a client can send up to the limit to each instance.
 - A fixed window lets a client send up to twice the limit around the end of a window.
 - The memory holds up to 100 000 counts. Over that the oldest is dropped, and its client starts again.

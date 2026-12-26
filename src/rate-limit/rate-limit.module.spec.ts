@@ -11,6 +11,7 @@ import {
   Module,
   Param,
   RequestMethod,
+  UnauthorizedException,
   VersioningType,
   type INestApplication,
   type MiddlewareConsumer,
@@ -29,7 +30,7 @@ import { ContextModule } from '../context/index.js';
 import { HealthModule } from '../health/index.js';
 import { HttpErrorsModule } from '../http/index.js';
 import { MemoryCounter } from './memory-counter.js';
-import { RateLimit, RateLimitModule, SkipRateLimit, type IRateLimitOptions } from './index.js';
+import { RateLimit, RateLimitModule, SkipRateLimit, type IRateLimitOptions, type IRateLimitRequest } from './index.js';
 
 const ran: string[] = [];
 let seenConfig: unknown;
@@ -356,6 +357,80 @@ describe.each(adapters)('RateLimitModule on %s', (name, adapter) => {
     expect([await as('user-1'), await as('user-2'), await as('user-1')]).toStrictEqual([200, 200, 429]);
     // Nothing and an invalid token both count by the IP address.
     expect([await as(), await as('wrong-1'), await as('wrong-2')]).toStrictEqual([200, 429, 429]);
+  });
+
+  it('should refuse an address with too many invalid credentials, also with a valid one', async () => {
+    const authenticate = vi.fn((token: string) =>
+      token === 'nest' ? Promise.reject(new UnauthorizedException()) : authenticator.authenticate(token),
+    );
+    const key = async ({ headers }: IRateLimitRequest) => headers.authorization && (await authenticate(headers.authorization)).userId;
+    await start(appModule({ limit: 2, key }), { trust: true });
+    const as = async (token: string, ip: string) => (await get('/orders', { authorization: token, 'x-forwarded-for': ip })).status;
+
+    expect([await as('wrong', '1.1.1.1'), await as('nest', '1.1.1.1')]).toStrictEqual([200, 200]);
+    const { status, headers } = await get('/orders', { authorization: 'user-1', 'x-forwarded-for': '1.1.1.1' });
+
+    expect(status).toBe(429);
+    expect(Number(headers.get('retry-after'))).toBeGreaterThan(58);
+    // Not even verified.
+    expect(authenticate).toHaveBeenCalledTimes(2);
+    expect(await as('user-1', '2.2.2.2')).toBe(200);
+  });
+
+  it('should not refuse a user for the requests without a credential of the same address', async () => {
+    const key = ({ headers }: IRateLimitRequest) => headers.authorization;
+    await start(appModule({ limit: 1, key }));
+
+    expect(await statuses('/orders', '/orders')).toStrictEqual([200, 429]);
+    expect((await get('/orders', { authorization: 'user-1' })).status).toBe(200);
+  });
+
+  it('should count the requests whose key function fails', async () => {
+    await start(appModule({ limit: 2, key: () => Promise.reject(new Error('down')) }));
+
+    expect(await statuses('/orders', '/orders', '/orders')).toStrictEqual([500, 500, 429]);
+  });
+
+  it('should not start when forRoot is imported twice', async () => {
+    await expect(start(appModule({}, { imports: [RateLimitModule.forRoot({ limit: 5, windowMs: 1_000 })] }))).rejects.toThrow(
+      'RateLimitModule: import forRoot once, in the root module.',
+    );
+  });
+
+  // Fastify accepts each path once.
+  it.runIf(name === 'Express')('should give the routes that share a path the strictest rule of them', async () => {
+    @Controller({ path: 'shared', host: 'a.test' })
+    class FirstHostController {
+      @Get('skipped')
+      @SkipRateLimit()
+      skipped() {
+        return {};
+      }
+
+      @Get('general')
+      general() {
+        return {};
+      }
+    }
+    @Controller({ path: 'shared', host: '127.0.0.1' })
+    class SecondHostController {
+      @Get('skipped')
+      skipped() {
+        return {};
+      }
+
+      @Get('general')
+      @RateLimit({ limit: 1, windowMs: 60_000 })
+      general() {
+        return {};
+      }
+    }
+    @Module({ imports: [RateLimitModule.forRoot(limits)], controllers: [FirstHostController, SecondHostController] })
+    class HostsModule {}
+    await start(HostsModule);
+
+    expect(await statuses('/shared/general', '/shared/general')).toStrictEqual([200, 429]);
+    expect(await statuses('/shared/skipped', '/shared/skipped', '/shared/skipped')).toStrictEqual([200, 200, 429]);
   });
 
   it('should answer the error of a key function that fails, and run nothing', async () => {

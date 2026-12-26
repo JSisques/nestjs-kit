@@ -180,9 +180,10 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Spoofing | A client writes `X-Forwarded-For` to look like another one | The header is read only if the application trusts its proxy | Trust only your proxy. Behind one that is not trusted, every client shares its address and one count |
 | Spoofing | A client changes a value that `key` reads, to get a new count each time | An `UnauthenticatedException` counts by IP address | Return a key only from verified input |
 | Denial of service | A client with many IPv6 addresses | An IPv6 counts by its /64 | A client with many /64 or IPv4 addresses has a count for each. A limit of the network is still needed |
-| Denial of service | Many requests with invalid tokens make `key` verify each one | None: the limit needs the key first | Verify without a query when you can, as with a signed token |
+| Denial of service | Many requests with invalid tokens make `key` verify each one | After `limit` invalid credentials in a window, the address is refused before `key` runs | The requests in flight at once are all verified. Verify without a query when you can, as with a signed token |
+| Spoofing | A client guesses credentials until one is valid | The same: a valid one is refused too, until the window ends | A client with many addresses has a count for each |
 | Denial of service | Many clients fill the memory | Up to 100 000 counts; the oldest is dropped | Whoever creates that many can reset the counts of others |
-| Denial of service | Someone locks out the users behind one address | None: they share its count | Count by a verified `key`, or raise the limit |
+| Denial of service | Someone locks out the users behind one address | None: they share its count, and that of its invalid credentials | A verified `key` keeps the requests of others apart, but not their invalid credentials. Raise the limit |
 | Denial of service | Redis is down | Each instance counts in memory, and no request waits for more than `commandTimeout` | The limit is then per instance |
 | Denial of service | Redis takes connections and answers nothing | After 500 ms the connection is dropped (`socketTimeout`), and requests count in memory without waiting | Watch `Redis error` |
 

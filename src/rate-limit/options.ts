@@ -19,7 +19,10 @@ export interface IRateLimitRequest {
 }
 
 export interface IRateLimitOptions extends IRateLimit {
-  /** Who the client is. Nothing, or an `UnauthenticatedException`, counts by IP address. */
+  /**
+   * Who the client is. Nothing counts by IP address, and so does an invalid credential: an
+   * `UnauthenticatedException`, or an `UnauthorizedException` of NestJS.
+   */
   readonly key?: (request: IRateLimitRequest, moduleRef: ModuleRef) => string | undefined | Promise<string | undefined>;
   /** The options of a Redis connection, to share the counts between instances. */
   readonly redis?: RedisOptions;

@@ -66,6 +66,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `MessagingModule: connection must be the options of a Redis connection, not a client` | A client instance in `connection` | `src/messaging/messaging.module.ts` |
 | `MessagingModule: relay.queues must name at least one queue` | An empty list | `src/messaging/messaging.module.ts` |
 | `MessagingModule: relay.intervalMs must be a finite number > 0` | An invalid `intervalMs` | `src/messaging/messaging.module.ts` |
+| `RateLimitModule: import forRoot once, in the root module.` | Two modules import it, and each would count every request | `src/rate-limit/rate-limit.module.ts` |
 | `RetryPolicy requires …` | An invalid `consumer.retry` | ddd-kit, `RetryPolicy` |
 | `<class> cannot be an integration event handler: …` | A request-scoped or transient handler | `src/shared/assert-singleton.ts` |
 | `InMemoryMessageConsumer: a handler is already registered for event name "<name>"` | Two integration event handlers of one name | ddd-kit, `InMemoryMessageConsumer` |
@@ -103,7 +104,7 @@ With `RateLimitModule`, also without `HttpErrorsModule`:
 
 | Answer | Cause | What to do |
 |---|---|---|
-| 429 `Too many requests` with `Retry-After` | The client is over the limit; nothing ran | Retry after the seconds of `Retry-After`. If the limit is too low, raise it |
+| 429 `Too many requests` with `Retry-After` | The client is over the limit, or its address sent too many invalid credentials; nothing ran | Retry after the seconds of `Retry-After`. If the limit is too low, raise it |
 
 ## Persistence fails
 

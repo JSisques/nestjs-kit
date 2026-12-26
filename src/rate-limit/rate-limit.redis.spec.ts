@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 
 import type { ILogger, LogLevel } from '@jsisques/ddd-kit/application';
+import { UnauthenticatedException } from '@jsisques/ddd-kit/transport';
 import { Global, Module, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
@@ -177,6 +178,19 @@ describe.each([
     expect(keys).toStrictEqual([expect.stringMatching(/^shop:[0-9a-f]{64}$/)]);
     expect(await redis.pttl(keys[0]!)).toBeGreaterThan(55_000);
     expect(await redis.pttl(keys[0]!)).toBeLessThanOrEqual(60_000);
+  });
+
+  it('should share the count of invalid credentials between two applications', async () => {
+    const key = ({ headers }: IRateLimitRequest) => {
+      if (headers['x-client'] === 'wrong') throw new UnauthenticatedException();
+      return headers['x-client'] as string | undefined;
+    };
+    const first = await start(adapter, { key });
+    const second = await start(adapter, { key });
+    await connected(first);
+    await connected(second);
+
+    expect([await first.send('wrong'), await second.send('wrong'), await first.send('user-1')]).toStrictEqual([404, 404, 429]);
   });
 
   it('should let the client send again when the key expires', async () => {

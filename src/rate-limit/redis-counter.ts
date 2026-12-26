@@ -40,18 +40,35 @@ export async function openRedisCounter(options: RedisOptions, logger: ILogger) {
   client.on('error', report);
   client.on('ready', () => (reported = false));
 
+  const orInMemory = async (command: () => Promise<ICount>, fallback: () => ICount): Promise<ICount> => {
+    if (client.status !== 'ready') return fallback();
+    try {
+      const count = await command();
+      reported = false;
+      return count;
+    } catch (error) {
+      report(error);
+      return fallback();
+    }
+  };
+
   return {
-    async increment(key: string, windowMs: number): Promise<ICount> {
-      if (client.status !== 'ready') return memory.increment(key, windowMs);
-      try {
-        const [count, ttlMs] = (await client.eval(INCREMENT, 1, key, windowMs)) as [number, number];
-        reported = false;
-        return { count, ttlMs };
-      } catch (error) {
-        report(error);
-        return memory.increment(key, windowMs);
-      }
-    },
+    increment: (key: string, windowMs: number): Promise<ICount> =>
+      orInMemory(
+        async () => {
+          const [count, ttlMs] = (await client.eval(INCREMENT, 1, key, windowMs)) as [number, number];
+          return { count, ttlMs };
+        },
+        () => memory.increment(key, windowMs),
+      ),
+    read: (key: string): Promise<ICount> =>
+      orInMemory(
+        async () => {
+          const [count, ttlMs] = await Promise.all([client.get(key), client.pttl(key)]);
+          return { count: Number(count), ttlMs };
+        },
+        () => memory.read(key),
+      ),
     close: () => client.disconnect(),
   };
 }

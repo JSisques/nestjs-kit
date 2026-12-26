@@ -4,7 +4,7 @@ import type { ServerResponse } from 'node:http';
 import type { ILogger } from '@jsisques/ddd-kit/application';
 import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
 import { UnauthenticatedException } from '@jsisques/ddd-kit/transport';
-import { HttpException, Inject, Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
+import { HttpException, Inject, Module, UnauthorizedException, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants.js';
 import { DiscoveryModule, DiscoveryService, HttpAdapterHost, MetadataScanner, ModuleRef, type AbstractHttpAdapter } from '@nestjs/core';
 
@@ -53,28 +53,43 @@ interface IMatchedRoute {
 
 interface ICounter {
   increment(key: string, windowMs: number): ICount | Promise<ICount>;
+  /** Reads the count without adding to it. */
+  read(key: string): ICount | Promise<ICount>;
   close?(): void;
 }
 
-/** The route of Express that will answer the request. */
+/** Of a bounded size, and no personal data in Redis. */
+const hash = (key: unknown): string => createHash('sha256').update(JSON.stringify(key)).digest('hex');
+
+/** A route that is limited is never hidden by another one of the same path. */
+function strictest(rules: readonly (RateLimitRule | undefined)[]): RateLimitRule | undefined {
+  const [limited] = rules.filter((rule) => !!rule).sort((a, b) => a.limit / a.windowMs - b.limit / b.windowMs);
+  return limited ?? (rules.length > 0 && rules.every((rule) => rule === false) ? false : undefined);
+}
+
+/** The route of Express that will answer the request. Several share a path when NestJS chooses by version or host. */
 function expressRoute({ router }: IExpressInstance, { method, path }: IExpressRequest): IMatchedRoute {
   const name = method.toLowerCase();
+  const rules: (RateLimitRule | undefined)[] = [];
+  let matched: string | undefined;
   try {
     for (const layer of router.stack) {
       const { route } = layer;
-      if (!route) continue;
+      if (!route || (matched !== undefined && String(route.path) !== matched)) continue;
       const serves = route.methods['_all'] || route.methods[name] || (name === 'head' && route.methods['get']);
       if (!serves || !layer.match(path)) continue;
       // A middleware of a module is a route for Express too: only a handler of NestJS or of the kit answers.
       for (const { handle } of route.stack) {
         const rule = Reflect.getMetadata(RATE_LIMIT, handle) as RateLimitRule | undefined;
-        if (rule !== undefined || Reflect.hasMetadata(PATH_METADATA, handle)) return { path: String(route.path), rule };
+        if (rule === undefined && !Reflect.hasMetadata(PATH_METADATA, handle)) continue;
+        matched = String(route.path);
+        rules.push(rule);
       }
     }
   } catch {
     // A parameter that cannot be decoded: Express answers 400, and the request counts meanwhile.
   }
-  return {};
+  return { path: matched, rule: strictest(rules) };
 }
 
 /** Finds the route that Fastify matched, which a middleware does not see: it only gets the request of Node.js. */
@@ -98,6 +113,7 @@ function fastifyRoutes(adapter: IFastifyAdapter): (request: object) => IMatchedR
  */
 @Module({})
 export class RateLimitModule implements OnApplicationShutdown {
+  private static readonly limited = new WeakSet<HttpAdapterHost>();
   private counter: ICounter | undefined;
 
   constructor(
@@ -115,6 +131,9 @@ export class RateLimitModule implements OnApplicationShutdown {
       // and the routes are not.
       const init = adapter.init?.bind(adapter);
       adapter.init = async () => {
+        // Each one would count every request.
+        if (RateLimitModule.limited.has(host)) throw new Error('RateLimitModule: import forRoot once, in the root module.');
+        RateLimitModule.limited.add(host);
         await this.limit(adapter);
         await init?.();
       };
@@ -168,26 +187,34 @@ export class RateLimitModule implements OnApplicationShutdown {
     if (rule === false) return;
 
     const { limit, windowMs } = rule ?? this.options;
-    const key = await this.keyOf(request);
-    // Hashed: of a bounded size, and no personal data in Redis.
-    const hash = createHash('sha256')
-      .update(JSON.stringify([rule ? [path, rule.id] : null, key ? ['key', key] : ['ip', clientAddress(request.ip ?? '')]]))
-      .digest('hex');
-    const { count, ttlMs } = await this.counter!.increment(hash, windowMs);
-    if (count <= limit) return;
+    const address = ['ip', clientAddress(request.ip ?? '')];
+    const { key, error } = await this.keyOf(request, response, hash(['invalid', address]));
+    const { count, ttlMs } = await this.counter!.increment(hash([rule ? [path, rule.id] : null, key ? ['key', key] : address]), windowMs);
+    if (count > limit) this.refuse(response, ttlMs);
+    if (error) throw error;
+  }
 
+  private refuse(response: ServerResponse, ttlMs: number): never {
     response.setHeader('Retry-After', String(Math.max(1, Math.ceil(ttlMs / 1000))));
     // Left to the exception filters of the application, so `HttpErrorsModule` writes Problem Details.
     throw new HttpException('Too many requests', 429);
   }
 
-  private async keyOf(request: IRateLimitRequest): Promise<string | undefined> {
+  /** The key of the application. Without one, or with an `error`, the request counts by IP address. */
+  private async keyOf(request: IRateLimitRequest, response: ServerResponse, invalid: string): Promise<{ key?: string | undefined; error?: Error }> {
+    if (!this.options.key) return {};
+    // Before the credential is verified: otherwise an address over the limit could try others until one is valid.
+    const { count, ttlMs } = await this.counter!.read(invalid);
+    if (count >= this.options.limit) this.refuse(response, ttlMs);
+
     try {
-      return await this.options.key?.(request, this.moduleRef);
+      return { key: await this.options.key(request, this.moduleRef) };
     } catch (error) {
-      // An invalid credential counts by IP address, or it would avoid the limit.
-      if (error instanceof UnauthenticatedException) return undefined;
-      throw error;
+      if (error instanceof UnauthenticatedException || error instanceof UnauthorizedException) {
+        await this.counter!.increment(invalid, this.options.windowMs);
+        return {};
+      }
+      return { error: error instanceof Error ? error : new Error(String(error)) };
     }
   }
 }

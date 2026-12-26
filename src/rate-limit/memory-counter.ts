@@ -27,4 +27,10 @@ export class MemoryCounter {
     window.count += 1;
     return { count: window.count, ttlMs: window.endsAt - now };
   }
+
+  read(key: string): ICount {
+    const window = this.recent.get(key) ?? this.older.get(key);
+    const ttlMs = (window?.endsAt ?? 0) - performance.now();
+    return window && ttlMs > 0 ? { count: window.count, ttlMs } : { count: 0, ttlMs: 0 };
+  }
 }

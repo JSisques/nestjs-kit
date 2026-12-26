@@ -1213,7 +1213,7 @@ export class SessionsController {
 | `@RateLimit({ limit, windowMs })` | The route has this limit and its own count, instead of the general ones |
 | `@SkipRateLimit()` | The route is never limited, and its requests are not counted |
 
-Both go on methods of controllers only. **They have no effect on GraphQL resolvers or MCP tools.** On Express, versions of one path by header or media type share the rule of the first.
+Both go on methods of controllers only. **They have no effect on GraphQL resolvers or MCP tools.** On Express, the versions of one path by header or media type, and its controllers of several hosts, share one rule: the strictest `@RateLimit`, and no limit only if all of them skip it. Fastify does not start with several hosts on one path.
 
 ### Client and proxy
 
@@ -1249,7 +1249,10 @@ RateLimitModule.forRoot({
 });
 ```
 
-An `UnauthenticatedException` counts by IP address. Any other error answers 500, and the request does not run. It runs on every request that is not skipped, also over the limit and before `/auth` authenticates it: the limit does not protect the work that it does, so keep it cheap.
+- An invalid credential, which is an `UnauthenticatedException` or an `UnauthorizedException` of NestJS, counts by IP address.
+- **An address with `limit` invalid credentials in one window gets 429 for every request until the window ends**, also with a valid credential, and `key` does not run. Otherwise it could go on trying credentials. Whoever shares that address waits too. Requests without a credential do not count for this.
+- Any other error is answered as an exception of the application, a 500 by default. The request does not run, and counts by IP address.
+- `key` runs on the other requests that are not skipped, before `/auth` authenticates them: keep it cheap.
 
 > **Warning:** return a key only from verified input. With a key from a header or a token that nobody verified, a client changes it in each request and avoids the limit.
 
