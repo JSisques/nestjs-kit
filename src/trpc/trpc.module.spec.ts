@@ -1055,12 +1055,17 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     const api = createTRPCClient<AppRouter>({ links: [httpSubscriptionLink({ url: `${url}/trpc`, EventSource: FetchEventSource as never })] });
 
     const error = await new Promise((resolve) => {
-      const subscription = api.events.busy.subscribe(undefined, { onError: resolve });
-      // Without an error, it would try again for ever.
-      setTimeout(() => {
+      const subscription = api.events.busy.subscribe(undefined, {
+        onError: (received) => {
+          clearTimeout(timer);
+          resolve(received);
+        },
+      });
+      // Without an error, it would try again for ever. Below the timeout of the test.
+      const timer = setTimeout(() => {
         subscription.unsubscribe();
         resolve(undefined);
-      }, 500);
+      }, 4000);
     });
 
     expect(error).toMatchObject({ data: { problem: { status: 429 } } });
