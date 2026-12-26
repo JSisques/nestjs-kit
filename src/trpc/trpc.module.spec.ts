@@ -83,14 +83,14 @@ class Unregistered extends DomainException {
   }
 }
 
-const thrown: Record<string, () => Error> = {
-  domain: () => new OutOfStock(),
-  unregistered: () => new Unregistered(),
-  http: () => new NotFoundException('No such note'),
-  crash: () => new Error('s3cret host'),
-  unavailable: () => new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 's3cret host' }),
-  purpose: () => new TRPCError({ code: 'CONFLICT', message: 'Taken', cause: new NotFoundException('s3cret') }),
-};
+const thrown = new Map<string, () => Error>([
+  ['domain', () => new OutOfStock()],
+  ['unregistered', () => new Unregistered()],
+  ['http', () => new NotFoundException('No such note')],
+  ['crash', () => new Error('s3cret host')],
+  ['unavailable', () => new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 's3cret host' })],
+  ['purpose', () => new TRPCError({ code: 'CONFLICT', message: 'Taken', cause: new NotFoundException('s3cret') })],
+]);
 
 // A Standard Schema, as those of zod.
 const textSchema = {
@@ -166,12 +166,12 @@ class NotesRouter {
     echo: trpc.publicProcedure.input(anything).query(({ input }) => input),
     empty: trpc.publicProcedure.mutation(() => 'done'),
     fail: trpc.publicProcedure.input(anything).query(({ input }): string => {
-      throw thrown[input]!();
+      throw thrown.get(input)!();
     }),
     validate: trpc.publicProcedure.input(textSchema).query(({ input }) => input.text),
     parserThrows: trpc.publicProcedure
       .input((value: unknown): string => {
-        throw thrown[value as string]!();
+        throw thrown.get(value as string)!();
       })
       .query(() => 'never'),
   });
@@ -240,7 +240,7 @@ class LoggerModule {}
 class RestController {
   @Get(':kind')
   fail(@Param('kind') kind: string): never {
-    throw thrown[kind]!();
+    throw thrown.get(kind)!();
   }
 }
 
