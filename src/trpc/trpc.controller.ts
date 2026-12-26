@@ -4,7 +4,7 @@ import { Controller, Get, Inject, Post, Req, Res } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants.js';
 
 import { Public } from '../shared/public.decorator.js';
-import { emptyJsonRequests, TrpcEndpoint, type ITrpcRequest } from './trpc-endpoint.js';
+import { emptyJsonRequests, mediaType, TrpcEndpoint, type ITrpcRequest } from './trpc-endpoint.js';
 
 /** A class per call: the path of a controller, and that of its routes, are in the metadata of each one. */
 export function trpcController(path: string) {
@@ -47,7 +47,7 @@ export function adaptToFastify(controller: ReturnType<typeof trpcController>, fa
   // The client of tRPC sends it for a mutation without input.
   fastify.addHook('onRequest', ({ raw, routeOptions }, _reply, done) => {
     const { headers } = raw;
-    if (routeOptions.config?.[TRPC_ROUTE] && headers['content-length'] === '0' && headers['content-type']?.startsWith('application/json')) {
+    if (routeOptions.config?.[TRPC_ROUTE] && headers['content-length'] === '0' && mediaType(headers['content-type']) === 'application/json') {
       delete headers['content-type'];
       emptyJsonRequests.add(raw);
     }

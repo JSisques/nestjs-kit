@@ -41,14 +41,15 @@ const UNPARSED = new Set(['multipart/form-data', 'application/octet-stream']);
 /** The requests whose `content-type` was taken from Fastify, which refuses an empty JSON body. */
 export const emptyJsonRequests = new WeakSet<IncomingMessage>();
 
+/** The type of a `Content-Type`, without its parameters. */
+export const mediaType = (contentType: string | undefined): string | undefined => contentType?.split(';', 1)[0]?.trim().toLowerCase();
+
 /** Serves the routers over the HTTP adapter of the application. */
 export class TrpcEndpoint implements OnModuleInit {
   private router!: AnyTRPCRouter;
   private guard: AuthGuard | undefined;
   private errors!: ErrorStatusRegistry;
   private logger!: ILogger;
-  // tRPC reports the error of a subscription that fails to open twice.
-  private readonly logged = new WeakSet<TRPCError>();
 
   constructor(
     @Inject(OPTIONS) private readonly options: ITrpcOptions,
@@ -71,7 +72,7 @@ export class TrpcEndpoint implements OnModuleInit {
 
   async handle(request: ITrpcRequest, response: unknown): Promise<void> {
     const { httpAdapter } = this.host;
-    const contentType = request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase();
+    const contentType = mediaType(request.headers['content-type']);
     if (request.method === 'POST' && contentType && UNPARSED.has(contentType)) {
       throw new UnsupportedMediaTypeException(`Unsupported content-type "${contentType}"`);
     }
@@ -81,13 +82,18 @@ export class TrpcEndpoint implements OnModuleInit {
     if (raw.destroyed) abort.abort();
     raw.once('close', () => abort.abort());
 
+    // tRPC reports twice the error of a subscription that fails to open.
+    const logged = new WeakSet<TRPCError>();
     const answer = await resolveResponse({
       req: this.toRequest(request, abort.signal),
       // tRPC decodes it.
       path: encodeURIComponent(request.params.path?.join('/') ?? request.params['*'] ?? ''),
       router: this.router,
       createContext: () => Promise.resolve(this.context(request, raw, () => abort.abort())),
-      onError: ({ error, path }) => this.log(error, path),
+      onError: ({ error, path }) => {
+        if (!logged.has(error)) this.log(error, path);
+        logged.add(error);
+      },
       error: null,
       maxBatchSize: this.options.maxBatchSize,
     });
@@ -111,9 +117,13 @@ export class TrpcEndpoint implements OnModuleInit {
       throw new Error(`TrpcModule: ${type.name} has a lazy router, whose procedures cannot be checked at startup.`);
     }
     // Compiles with another initTRPC, and would run without authentication. The types leave out `middlewares`.
-    for (const [path, procedure] of Object.entries(_def.procedures as Record<string, { _def: { middlewares?: unknown[] } }>)) {
-      if (!procedure._def.middlewares?.includes(base._middlewares[0])) {
+    for (const [path, procedure] of Object.entries(_def.procedures as Record<string, { _def: { middlewares?: { _type?: string }[] } }>)) {
+      const middlewares: readonly unknown[] = procedure._def.middlewares ?? [];
+      if (!middlewares.includes(base._middlewares[0])) {
         throw new Error(`TrpcModule: build the procedure "${key}.${path}" with trpc of @jsisques/nestjs-kit/trpc: any other one runs without authentication.`);
+      }
+      if (procedure._def.middlewares?.some(({ _type }) => _type === 'errors')) {
+        throw new Error(`TrpcModule: remove errors() from the procedure "${key}.${path}": it replaces the errors of the kit, which hide the internals.`);
       }
     }
     return provider.router;
@@ -134,11 +144,15 @@ export class TrpcEndpoint implements OnModuleInit {
   private context(request: ITrpcRequest, response: ServerResponse, abort: () => void): ITrpcContext {
     const message = currentHandledMessage() as RequestMessage;
     const { guard } = this;
+    let opened = false;
     return {
       kit: {
         errors: this.errors,
         authorize: guard && ((permissions) => guard.authorizeRequest(message, permissions)),
         openSubscription: () => {
+          // A procedure built with `concat` runs the middleware of the kit twice.
+          if (opened) return;
+          opened = true;
           const principal = currentPrincipal();
           const client = principal ? ['user', principal.userId, principal.tenantId] : ['ip', clientAddress(request.ip ?? '')];
           this.subscriptions.open(JSON.stringify(client), response, abort);
@@ -149,8 +163,7 @@ export class TrpcEndpoint implements OnModuleInit {
 
   private log(error: TRPCError, path: string | undefined): void {
     const { code, status } = toClientError(error, this.errors).problem;
-    if (status < 500 || this.logged.has(error)) return;
-    this.logged.add(error);
+    if (status < 500) return;
     const correlationId = currentExecutionContext()?.correlationId;
     this.logger.log('error', 'tRPC call failed', {
       error: unwrap(error),

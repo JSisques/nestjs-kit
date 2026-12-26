@@ -4,6 +4,9 @@ import { HttpException, Inject, ServiceUnavailableException, type BeforeApplicat
 
 import { OPTIONS, type ITrpcOptions } from './options.js';
 
+// What a client that has stopped reading gets to take the end of its stream.
+const GRACE_MS = 1000;
+
 /** The subscriptions that are open in this instance. */
 export class Subscriptions implements BeforeApplicationShutdown {
   private readonly counts = new Map<string, number>();
@@ -22,11 +25,17 @@ export class Subscriptions implements BeforeApplicationShutdown {
     const count = this.counts.get(client) ?? 0;
     if (count >= this.options.maxSubscriptions) throw new HttpException('Too many subscriptions', 429);
     this.counts.set(client, count + 1);
-    this.aborts.add(abort);
-    const timer = setTimeout(abort, this.options.maxSubscriptionMs ?? 15 * 60_000);
+    let timer: NodeJS.Timeout;
+    const end = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => response.destroy(), GRACE_MS);
+      abort();
+    };
+    timer = setTimeout(end, this.options.maxSubscriptionMs ?? 15 * 60_000);
+    this.aborts.add(end);
     response.once('close', () => {
       clearTimeout(timer);
-      this.aborts.delete(abort);
+      this.aborts.delete(end);
       const left = this.counts.get(client)! - 1;
       if (left > 0) this.counts.set(client, left);
       else this.counts.delete(client);
@@ -36,6 +45,6 @@ export class Subscriptions implements BeforeApplicationShutdown {
   // Before the server closes, which waits for the open responses.
   beforeApplicationShutdown(): void {
     this.stopping = true;
-    for (const abort of this.aborts) abort();
+    for (const end of this.aborts) end();
   }
 }

@@ -1447,7 +1447,7 @@ The key of each router is its name in the client: `notes.create`. The routers ar
 
 The application does not start if a limit is not an integer above 0, if no module provides a router, or without `ContextModule`.
 
-Build every procedure with `trpc` of the kit: `router`, `mergeRouters`, `middleware`, `procedure` and `publicProcedure`. The application does not start with one of another `initTRPC`, which would run without authentication, nor with a `lazy` router, which cannot be checked.
+Build every procedure with `trpc` of the kit: `router`, `mergeRouters`, `middleware`, `procedure` and `publicProcedure`. The application does not start with one of another `initTRPC`, which would run without authentication, nor with a `lazy` router, which cannot be checked, nor with `errors()` in a procedure, which replaces the errors of the kit.
 
 ### Who can call a procedure
 
@@ -1463,7 +1463,7 @@ Put `requirePermissions` before `.input()`: tRPC runs them in order, and after i
 
 ### Errors
 
-Each error has the `code` and `status` of the kit in `data.problem`:
+The error of a call has the `code` and `status` of the kit in `data.problem`:
 
 ```json
 {
@@ -1482,6 +1482,8 @@ Each error has the `code` and `status` of the kit in `data.problem`:
 
 An exception gives the same code and status as in REST, with the statuses of `HttpErrorsModule`. From 500 on the message is generic, and the error is logged once as `tRPC call failed`, through the `ILogger` under `LOGGER` (also exported by `/trpc`) or else the `ConsoleLogger` of ddd-kit. The stack is never sent, whatever `NODE_ENV` is.
 
+What is refused before tRPC reads the request is answered as in any route, with Problem Details if `HttpErrorsModule` is imported: the 429 of `/rate-limit`, a body that is not valid JSON, and the 415 of a form.
+
 A `TRPCError` that you throw keeps its code. Prefer the exceptions of your domain, which give the same answer in every transport.
 
 ### Subscriptions
@@ -1498,6 +1500,7 @@ changes: trpc.procedure.subscription(async function* ({ signal }) {
 - **It ends after `maxSubscriptionMs`,** and the client reconnects and is authenticated again. Until then, a token that expires or is revoked keeps its subscription. To lose no event in between, use [`tracked`](https://trpc.io/docs/server/subscriptions#tracked) of tRPC.
 - **It ends when the application shuts down,** so it does not hold it. The client reconnects to another instance.
 - **Its errors are events of a 200.** Read the status in `error.data.problem.status`. Over `maxSubscriptions` it is 429.
+- **Behind a proxy, trust it** as in [`/rate-limit`](#client-and-proxy). Otherwise every anonymous client has the address of the proxy, and they share one `maxSubscriptions`.
 
 Use a subscription for whatever stays open. A query that returns a generator, for `httpBatchStreamLink`, has none of these limits.
 
@@ -1520,7 +1523,7 @@ export const client = createTRPCClient<AppRouter>({
     splitLink({
       condition: (op) => op.type === 'subscription',
       true: httpSubscriptionLink({ url, eventSourceOptions: () => ({ withCredentials: true }) }),
-      false: httpBatchLink({ url, maxItems: 10, fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) }),
+      false: httpBatchLink({ url, maxItems: 10, fetch: (input, init) => fetch(input, { ...(init as RequestInit), credentials: 'include' }) }),
     }),
   ],
 });
@@ -1538,7 +1541,9 @@ try {
   await client.notes.create.mutate({ text });
 } catch (error) {
   if (!(error instanceof TRPCClientError)) throw error;
-  throw toProblemDetailsErrorFromTRPC({ error: error.shape }, error.data?.httpStatus ?? 500);
+  // Without `data`, tRPC did not write the answer: it can be the 429 of the rate limit.
+  const status = (error.meta?.response as Response | undefined)?.status;
+  throw toProblemDetailsErrorFromTRPC({ error: error.shape }, error.data?.httpStatus ?? status ?? 500);
 }
 ```
 
@@ -1553,7 +1558,7 @@ A `Date` arrives as text, as in REST, and the types say so: a transformer cannot
 ### Not covered
 
 - `multipart/form-data` and binary bodies: they answer 415. Upload files to a REST route.
-- On Express, a mutation through `httpLink` whose input is a text, a number or `null`: the JSON parser of NestJS answers 400. `httpBatchLink` has no such limit. Otherwise use an object, or call `app.useBodyParser('json', { strict: false })` before `listen`, which applies to every route.
+- On Express, a mutation through `httpLink` whose input is a text, a number, a boolean or `null`: the JSON parser of NestJS answers 400. `httpBatchLink` has no such limit. Otherwise use an object, or call `app.useBodyParser('json', { strict: false })` before `listen`, which applies to every route.
 - Subscriptions over WebSocket.
 
 ## Requirements

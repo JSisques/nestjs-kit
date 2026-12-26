@@ -87,7 +87,7 @@ sequenceDiagram
 ## Design notes
 
 - **`trpc` is one constant for the process, and its context is that of the application.** The formatter reads the statuses from the `ctx` of the request, so two applications in one process do not share them. An error before there is a `ctx`, such as a batch that is too long, belongs to tRPC and needs no status of the application.
-- **A procedure of another `initTRPC` does not start.** It compiles, and would run without authentication. The module looks for its own middleware in every procedure, through `_def.middlewares`, which the types of tRPC leave out. A lazy router cannot be checked, so it does not start either.
+- **A procedure of another `initTRPC` does not start.** It compiles, and would run without authentication. The module looks for its own middleware in every procedure, through `_def.middlewares`, which the types of tRPC leave out. A lazy router cannot be checked, so it does not start either. Nor does one with `errors()`, whose shape would go out instead of that of the kit, with the message of a 5xx.
 - **The controller is `@Public()`.** The guard would reject a whole batch for one private procedure. Each procedure calls `AuthGuard.authorizeRequest`, which shares with GraphQL the one authentication of each request.
 - **Permissions are a middleware, not `meta`.** tRPC replaces a key of `meta` that is set twice, so a permission of a base procedure would be dropped in silence.
 - **The route is a wildcard.** Fastify limits a `:path` to 100 characters, and a batch joins the names of its procedures. Express needs a name for the wildcard and Fastify rejects it, so the path of the routes is rewritten for Fastify before they are registered. The metrics see the template, never the names or the input.
@@ -95,7 +95,7 @@ sequenceDiagram
 - **Forms are refused.** tRPC takes `multipart/form-data` and binary bodies, which NestJS does not parse. A form of another site can also send the first one with the cookie, without a preflight.
 - **An empty JSON body on Fastify.** The client of tRPC sends `Content-Type: application/json` and no body for a mutation without input, and Fastify answers 400. A hook on that route takes the header away, and the endpoint puts it back.
 - **`Vary` is appended.** CORS writes its own.
-- **The signal of the request ends a subscription.** It is aborted when the response closes, when the time is up, and when the application shuts down. tRPC then ends the stream without its `return` event, so the client reconnects instead of taking it as finished.
+- **The signal of the request ends a subscription.** It is aborted when the response closes, when the time is up, and when the application shuts down. tRPC then ends the stream without its `return` event, so the client reconnects instead of taking it as finished. A client that has stopped reading never takes that end, so after one second its response is destroyed.
 - **The connection of a subscription is not reused** (`shouldKeepAlive`). Once idle, it would hold the shutdown.
 - **The limit is checked after the procedure returns its generator**, when the user is known. The code of the generator has not started.
 - **The log dedupes by error.** tRPC reports twice the error of a subscription that fails to open.

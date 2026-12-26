@@ -65,6 +65,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `TrpcModule: no module provides <class>.` | A router of `routers` is in the `providers` of no module | `src/trpc/trpc-endpoint.ts` |
 | `TrpcModule: <class> has a lazy router, whose procedures cannot be checked at startup.` | `lazy()` of tRPC in a router | `src/trpc/trpc-endpoint.ts` |
 | `TrpcModule: build the procedure "<path>" with trpc of @jsisques/nestjs-kit/trpc: any other one runs without authentication.` | A procedure of another `initTRPC` | `src/trpc/trpc-endpoint.ts` |
+| `TrpcModule: remove errors() from the procedure "<path>": it replaces the errors of the kit, which hide the internals.` | A procedure with `.errors()` | `src/trpc/trpc-endpoint.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
 | `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
@@ -176,7 +177,7 @@ These come from `/graphql`, with or without `HttpErrorsModule`. Each error has i
 
 ## A tRPC call fails
 
-These come from `/trpc`, with or without `HttpErrorsModule`. Each error has its `code` and `status` in `data.problem`. Those of a subscription come as an event of a 200.
+These come from `/trpc`, with or without `HttpErrorsModule`. The error of a call has its `code` and `status` in `data.problem`, and what is refused before tRPC reads the request, such as the 429 of `/rate-limit`, is answered as in any route. Those of a subscription come as an event of a 200.
 
 | `status` and `code` | Cause | What to do |
 |---|---|---|
@@ -186,7 +187,7 @@ These come from `/trpc`, with or without `HttpErrorsModule`. Each error has its 
 | 403 `FORBIDDEN` | The user lacks a permission | Grant it |
 | 404 `NOT_FOUND`, `No procedure found on path …` | The client and the server do not have the same routers | Deploy both, or fix the path |
 | 405 `METHOD_NOT_SUPPORTED` | A mutation with `GET`, or a query with `POST` | Use the client of tRPC |
-| 415 | A body that is not JSON | Send JSON; upload files to a REST route |
+| 415, sometimes as Problem Details | A body that is not JSON | Send JSON; upload files to a REST route |
 | 429, `Too many subscriptions` | The client has `maxSubscriptions` open in this instance | Close one, or raise the limit |
 | 500, `TrpcModule: requirePermissions needs AuthModule.` in the log | The application does not import it | Import `AuthModule` |
 | 503 in a subscription | The instance is shutting down | None: the client connects again |
