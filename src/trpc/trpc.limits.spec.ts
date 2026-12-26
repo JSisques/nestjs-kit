@@ -7,6 +7,7 @@ import { Global, Injectable, Module, type INestApplication } from '@nestjs/commo
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
 import { TRPCError } from '@trpc/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -97,6 +98,19 @@ describe.each([
   afterEach(async () => {
     await app?.close();
     app = undefined;
+  });
+
+  // `compile` creates the providers before there is an adapter.
+  it('should serve an application of @nestjs/testing', async () => {
+    const testing = await Test.createTestingModule({ imports: [appModule(200)] }).compile();
+    const created: INestApplication = testing.createNestApplication(adapter(), { logger: false });
+    app = created;
+    await created.listen(0, '127.0.0.1');
+    const headers = { 'content-type': 'application/json' };
+    const response = await fetch(`${await created.getUrl()}/trpc/limits.touch`, { method: 'POST', headers });
+
+    expect(response.status).toBe(200);
+    expect(touched).toHaveBeenCalledOnce();
   });
 
   it('should log the 5xx of every request, also when they throw the same TRPCError', async () => {

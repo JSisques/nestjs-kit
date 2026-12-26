@@ -23,9 +23,11 @@ export class TrpcModule {
     }
 
     const TrpcController = trpcController(options.path ?? '/trpc');
-    // Before the routes are registered.
-    const adapt = ({ httpAdapter }: HttpAdapterHost): void => {
-      if (httpAdapter?.getType() === 'fastify') adaptToFastify(TrpcController, httpAdapter.getInstance());
+    // Before the routes are registered. As ContextModule: with @nestjs/testing the adapter comes after the providers.
+    const adapt = (host: HttpAdapterHost): void => {
+      host.init$.subscribe(() => {
+        if (host.httpAdapter?.getType() === 'fastify') adaptToFastify(TrpcController, host.httpAdapter.getInstance());
+      });
     };
 
     return {
