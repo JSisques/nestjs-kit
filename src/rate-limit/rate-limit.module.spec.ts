@@ -398,7 +398,7 @@ describe.each(adapters)('RateLimitModule on %s', (name, adapter) => {
   });
 
   // Fastify accepts each path once.
-  it.runIf(name === 'Express')('should give the routes that share a path the strictest rule of them', async () => {
+  it.runIf(name === 'Express')('should apply every limit of the routes that share a path', async () => {
     @Controller({ path: 'shared', host: 'a.test' })
     class FirstHostController {
       @Get('skipped')
@@ -409,6 +409,12 @@ describe.each(adapters)('RateLimitModule on %s', (name, adapter) => {
 
       @Get('general')
       general() {
+        return {};
+      }
+
+      @Get('looser')
+      @RateLimit({ limit: 1_000, windowMs: 60_000 })
+      looser() {
         return {};
       }
     }
@@ -424,13 +430,18 @@ describe.each(adapters)('RateLimitModule on %s', (name, adapter) => {
       general() {
         return {};
       }
+
+      @Get('looser')
+      looser() {
+        return {};
+      }
     }
     @Module({ imports: [RateLimitModule.forRoot(limits)], controllers: [FirstHostController, SecondHostController] })
     class HostsModule {}
     await start(HostsModule);
 
-    expect(await statuses('/shared/general', '/shared/general')).toStrictEqual([200, 429]);
-    expect(await statuses('/shared/skipped', '/shared/skipped', '/shared/skipped')).toStrictEqual([200, 200, 429]);
+    expect(await statuses('/shared/general')).toStrictEqual([200]);
+    expect(await statuses('/shared/skipped', '/shared/looser')).toStrictEqual([200, 429]);
   });
 
   it('should answer the error of a key function that fails, and run nothing', async () => {

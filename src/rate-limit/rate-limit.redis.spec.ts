@@ -154,6 +154,11 @@ const connected = async ({ send }: { send(client: string): Promise<number> }) =>
   );
 };
 
+const wrongOrClient = ({ headers }: IRateLimitRequest) => {
+  if (headers['x-client'] === 'wrong') throw new UnauthenticatedException();
+  return headers['x-client'] as string | undefined;
+};
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const elapsed = async (work: () => Promise<unknown>): Promise<number> => {
@@ -181,16 +186,24 @@ describe.each([
   });
 
   it('should share the count of invalid credentials between two applications', async () => {
-    const key = ({ headers }: IRateLimitRequest) => {
-      if (headers['x-client'] === 'wrong') throw new UnauthenticatedException();
-      return headers['x-client'] as string | undefined;
-    };
-    const first = await start(adapter, { key });
-    const second = await start(adapter, { key });
+    const first = await start(adapter, { key: wrongOrClient });
+    const second = await start(adapter, { key: wrongOrClient });
     await connected(first);
     await connected(second);
 
     expect([await first.send('wrong'), await second.send('wrong'), await first.send('user-1')]).toStrictEqual([404, 404, 429]);
+  });
+
+  it('should refuse invalid credentials and log once while Redis takes no writes', async () => {
+    const app = await start(adapter, { key: wrongOrClient });
+    await connected(app);
+    await redis.config('SET', 'maxmemory', '1');
+    try {
+      expect([await app.send('wrong'), await app.send('wrong'), await app.send('user-1')]).toStrictEqual([404, 404, 429]);
+      expect(app.logger.of('Redis error')).toHaveLength(1);
+    } finally {
+      await redis.config('SET', 'maxmemory', '0');
+    }
   });
 
   it('should let the client send again when the key expires', async () => {

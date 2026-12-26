@@ -48,7 +48,8 @@ interface IFastifyAdapter {
 
 interface IMatchedRoute {
   readonly path?: string | undefined;
-  readonly rule?: RateLimitRule | undefined;
+  /** Every one applies. `undefined` is the general limit, and none is no limit. */
+  readonly rules: readonly (Exclude<RateLimitRule, false> | undefined)[];
 }
 
 interface ICounter {
@@ -60,12 +61,6 @@ interface ICounter {
 
 /** Of a bounded size, and no personal data in Redis. */
 const hash = (key: unknown): string => createHash('sha256').update(JSON.stringify(key)).digest('hex');
-
-/** A route that is limited is never hidden by another one of the same path. */
-function strictest(rules: readonly (RateLimitRule | undefined)[]): RateLimitRule | undefined {
-  const [limited] = rules.filter((rule) => !!rule).sort((a, b) => a.limit / a.windowMs - b.limit / b.windowMs);
-  return limited ?? (rules.length > 0 && rules.every((rule) => rule === false) ? false : undefined);
-}
 
 /** The route of Express that will answer the request. Several share a path when NestJS chooses by version or host. */
 function expressRoute({ router }: IExpressInstance, { method, path }: IExpressRequest): IMatchedRoute {
@@ -89,7 +84,9 @@ function expressRoute({ router }: IExpressInstance, { method, path }: IExpressRe
   } catch {
     // A parameter that cannot be decoded: Express answers 400, and the request counts meanwhile.
   }
-  return { path: matched, rule: strictest(rules) };
+  if (rules.length === 0) return { rules: [undefined] };
+  // All of them, so no route loses its limit to another one of its path.
+  return { path: matched, rules: [...new Set(rules)].filter((rule) => rule !== false) };
 }
 
 /** Finds the route that Fastify matched, which a middleware does not see: it only gets the request of Node.js. */
@@ -103,7 +100,8 @@ function fastifyRoutes(adapter: IFastifyAdapter): (request: object) => IMatchedR
   });
   return (request) => {
     const { url, config } = requests.get(request)?.routeOptions ?? {};
-    return { path: url, rule: config?.[RATE_LIMIT] };
+    const rule = config?.[RATE_LIMIT];
+    return { path: url, rules: rule === false ? [] : [rule] };
   };
 }
 
@@ -183,14 +181,16 @@ export class RateLimitModule implements OnApplicationShutdown {
     }
   }
 
-  private async check(request: IRateLimitRequest, response: ServerResponse, { path, rule }: IMatchedRoute): Promise<void> {
-    if (rule === false) return;
+  private async check(request: IRateLimitRequest, response: ServerResponse, { path, rules }: IMatchedRoute): Promise<void> {
+    if (rules.length === 0) return;
 
-    const { limit, windowMs } = rule ?? this.options;
     const address = ['ip', clientAddress(request.ip ?? '')];
     const { key, error } = await this.keyOf(request, response, hash(['invalid', address]));
-    const { count, ttlMs } = await this.counter!.increment(hash([rule ? [path, rule.id] : null, key ? ['key', key] : address]), windowMs);
-    if (count > limit) this.refuse(response, ttlMs);
+    for (const rule of rules) {
+      const { limit, windowMs } = rule ?? this.options;
+      const { count, ttlMs } = await this.counter!.increment(hash([rule ? [path, rule.id] : null, key ? ['key', key] : address]), windowMs);
+      if (count > limit) this.refuse(response, ttlMs);
+    }
     if (error) throw error;
   }
 

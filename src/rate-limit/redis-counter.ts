@@ -43,9 +43,7 @@ export async function openRedisCounter(options: RedisOptions, logger: ILogger) {
   const orInMemory = async (command: () => Promise<ICount>, fallback: () => ICount): Promise<ICount> => {
     if (client.status !== 'ready') return fallback();
     try {
-      const count = await command();
-      reported = false;
-      return count;
+      return await command();
     } catch (error) {
       report(error);
       return fallback();
@@ -57,6 +55,8 @@ export async function openRedisCounter(options: RedisOptions, logger: ILogger) {
       orInMemory(
         async () => {
           const [count, ttlMs] = (await client.eval(INCREMENT, 1, key, windowMs)) as [number, number];
+          // Not after a read, which can work while Redis takes no writes.
+          reported = false;
           return { count, ttlMs };
         },
         () => memory.increment(key, windowMs),
@@ -65,7 +65,9 @@ export async function openRedisCounter(options: RedisOptions, logger: ILogger) {
       orInMemory(
         async () => {
           const [count, ttlMs] = await Promise.all([client.get(key), client.pttl(key)]);
-          return { count: Number(count), ttlMs };
+          // What was counted here while Redis was down, or took no writes.
+          const own = memory.read(key);
+          return own.count > Number(count) ? own : { count: Number(count), ttlMs };
         },
         () => memory.read(key),
       ),
