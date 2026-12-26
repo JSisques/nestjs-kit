@@ -20,7 +20,7 @@ import {
 import { Injectable, Module, Scope, type DynamicModule, type Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
-import { Queue } from 'bullmq';
+import { Queue, RedisQueueBackend } from 'bullmq';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -490,23 +490,25 @@ describe('MessagingModule', () => {
     expect(await jobsOf(open(name))).toStrictEqual({ ...none, completed: 1 });
   });
 
-  it('should not delay a job that arrives while one of two workers closes', async () => {
+  it('should handle a job whose notice arrives before the close has disconnected the worker', async () => {
     const name = queueName();
     const handled = new Handled();
-    const options = { consumer: { queue: name } };
-    const { close } = await start(options, { handlers: [handlerOf(handled)] });
+    const { close } = await start({ consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
     await sleep(100);
-    await start(options, { handlers: [handlerOf(handled)] });
-    await sleep(100);
-    const queue = open(name);
-    await queue.waitUntilReady();
+    // Through the sockets, which of the two comes first is a matter of luck.
+    const disconnect = vi.spyOn(RedisQueueBackend.prototype, 'disconnectBlocking').mockImplementationOnce(async function (this: RedisQueueBackend, wait) {
+      await open(name).add('order.placed', event(1));
+      await sleep(200);
+      return this.disconnectBlocking(wait);
+    });
 
-    // Redis gives the notice of the job to the first worker that waited, which is closing.
-    const closing = close();
-    await queue.add('order.placed', event(1));
+    await close();
 
-    await until(() => expect(handled.numbers).toStrictEqual([1]), 2_000);
-    await closing;
+    expect(disconnect).toHaveBeenCalledTimes(2);
+    disconnect.mockRestore();
+    // Dropped, the job would wait until another worker looks for jobs on its own.
+    expect(handled.numbers).toStrictEqual([1]);
+    expect(await jobsOf(open(name))).toStrictEqual({ ...none, completed: 1 });
   });
 
   it('should stop a long relay when it closes, and leave the rest pending', async () => {
