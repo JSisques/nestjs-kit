@@ -12,7 +12,7 @@ export interface IRateLimit {
   readonly windowMs: number;
 }
 
-/** What Express and Fastify both give of a request. */
+/** What Express and Fastify both give of a request. Of a gRPC call, the address of the connection and the metadata, without cookies. */
 export interface IRateLimitRequest {
   readonly ip?: string | undefined;
   readonly headers: IncomingHttpHeaders;

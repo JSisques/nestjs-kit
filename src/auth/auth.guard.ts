@@ -34,7 +34,7 @@ interface ICredential {
   readonly authenticator: IAuthenticator;
 }
 
-/** Lets a request through when it carries a valid credential and its user holds the permissions of the route or resolver. */
+/** Lets a request through when it carries a valid credential and its user holds the permissions of the route, resolver or gRPC method. */
 export class AuthGuard implements CanActivate, OnModuleInit {
   private credentials: readonly ICredential[] = [];
   private authorizer: IAuthorizer | undefined;
@@ -80,7 +80,9 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     }
     // Not the request in the context of GraphQL: the application builds it, and could keep that of another user.
     const request = currentHandledMessage();
-    if (type !== 'graphql' || !(request instanceof RequestMessage)) throw new Error('AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.');
+    if (!['graphql', 'rpc'].includes(type) || !(request instanceof RequestMessage)) {
+      throw new Error('AuthModule: only HTTP routes and GraphQL resolvers can be authenticated. Of a microservice, only the methods of connectGrpc.');
+    }
     return this.principalOnce(request);
   }
 
@@ -93,7 +95,7 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     return principal;
   }
 
-  // Without `response` it sends no challenge: GraphQL and tRPC answer each field or call with its own error.
+  // Without `response` it sends no challenge: GraphQL, tRPC and gRPC answer each field or call with its own error.
   private async authenticate(headers: IncomingHttpHeaders, response?: unknown): Promise<IPrincipal> {
     let cookieDecided = false;
     try {

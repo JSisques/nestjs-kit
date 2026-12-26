@@ -8,7 +8,7 @@ sources:
   - src/cqrs/cqrs.module.ts
   - src/messaging/messaging.module.ts
   - src/logging/create-pino.ts
-verified: ebd02a1
+verified: 133a561
 status: current
 ---
 
@@ -71,6 +71,7 @@ sequenceDiagram
 - **The span of a command or query is a middleware of the bus**, added before any other. So it includes the unit of work with its commit, and the entry of the observability has the ids. `CqrsModule` knows which handler takes each message, and names the span as its class. A message without a decorated handler gives its own name.
 - **The handlers of domain events are wrapped one by one**, because a middleware of the event bus sees the whole batch.
 - **`traceContext` is what the global propagator writes**, so it follows the format that the application chose, W3C by default. A context that cannot be read is ignored: the event is delivered, and its span starts a trace, or goes on in the active one.
+- **The span of a gRPC call is of the public instrumentation.** It wraps the handlers when NestJS registers them, inside the context of the kit, so the spans of the buses hang from it. `src/tracing/tracing.grpc.spec.ts` proves it. In an ES module application it needs the loader hook.
 - **The relay has no span.** It runs apart from the request, and the wait in the outbox is the gap between the command and the consumer.
 - **A span has no data of the application**: only the name of the handler and, if it failed, `error.type`.
 

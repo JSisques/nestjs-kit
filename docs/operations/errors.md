@@ -111,7 +111,7 @@ With `AuthModule`, also without `HttpErrorsModule`:
 | 401 | No credential, or its authenticator rejected it. `WWW-Authenticate` comes only if one of the credentials is a token | Sign in again, or mark the route `@Public()` |
 | 403 | The user lacks a permission of the route or its controller | Grant it |
 | 500, `AuthModule: provide an IAuthorizer under AUTHORIZER to use @RequirePermissions.` | No module provides `AUTHORIZER` | Provide it |
-| `AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.` | The global guard ran for something else, such as a message of a WebSocket gateway or a gRPC method | Mark it `@Public()` and authenticate it in the application |
+| `AuthModule: only HTTP routes and GraphQL resolvers can be authenticated. Of a microservice, only the methods of connectGrpc.` | The global guard ran for something else, such as a message of a WebSocket gateway | Mark it `@Public()` and authenticate it in the application |
 
 With `RateLimitModule`, also without `HttpErrorsModule`:
 
@@ -204,12 +204,12 @@ These come from `/grpc`, with or without `HttpErrorsModule`. The trailers carry 
 | gRPC code | Cause | What to do |
 |---|---|---|
 | `INVALID_ARGUMENT` | 400 or 422: the schema rejected the message, or an exception with that status; the violations in a `BadRequest` | Fix the client |
-| `UNAUTHENTICATED`, `PERMISSION_DENIED` | 401 or 403, such as a guard that returns `false` | Send what the guard asks for |
+| `UNAUTHENTICATED`, `PERMISSION_DENIED` | 401 or 403, such as a guard that returns `false`. With `AuthModule`, a bearer token that is missing or not valid, or a permission. A cookie does not count | Send what the guard asks for |
 | `NOT_FOUND`, `ABORTED`, `FAILED_PRECONDITION` | 404, 409 or any other status below 500 | Below 500 the message says why. `ABORTED` can be tried again |
-| `RESOURCE_EXHAUSTED` | 429, a message over the size limit, or more than `maxPendingResponses` waiting for a slow client | Read the message |
+| `RESOURCE_EXHAUSTED` | 429, such as that of `RateLimitModule`, with the seconds to wait in the trailer `retry-after`; a message over the size limit, or more than `maxPendingResponses` waiting for a slow client | Read the message, and wait if there is a `retry-after` |
 | `UNIMPLEMENTED` | 501, a method without a handler, health without `HealthModule`, or reflection that is off | Fix the client or the application |
 | `UNAVAILABLE`, `DEADLINE_EXCEEDED` | 503 or 504, a server that is closing, or the deadline of the client | Try again |
-| `INTERNAL` | Anything else, also a handler that answers `null`. With `AuthModule`, also a method that is not `@Public()` | Search the log for `gRPC call failed` |
+| `INTERNAL` | Anything else, also a handler that answers `null`. | Search the log for `gRPC call failed` |
 
 ## A scrape fails
 
