@@ -188,7 +188,7 @@ These come from `/trpc`, with or without `HttpErrorsModule`. The error of a call
 | 404 `NOT_FOUND`, `No procedure found on path …` | The client and the server do not have the same routers | Deploy both, or fix the path |
 | 405 `METHOD_NOT_SUPPORTED` | A mutation with `GET`, or a query with `POST` | Use the client of tRPC |
 | 415, sometimes as Problem Details | A body that is not JSON | Send JSON; upload files to a REST route |
-| 429, `Too many subscriptions` | The client has `maxSubscriptions` open in this instance. One whose client vanished counts until `maxSubscriptionMs` | Close one, raise the limit, or lower `maxSubscriptionMs` |
+| 429, `Too many subscriptions` | The client has `maxSubscriptions` open in this instance. One whose client vanished counts until `maxSubscriptionMs` | None if a place is free soon: the client tries again. Otherwise close one, raise the limit, or lower `maxSubscriptionMs` |
 | 500, `TrpcModule: requirePermissions needs AuthModule.` in the log | The application does not import it | Import `AuthModule` |
 | 503 in a subscription | The instance is shutting down | None: the client connects again |
 | Any other | What the procedure threw | Below 500 the message says why; from 500 on, search the log for `tRPC call failed` |

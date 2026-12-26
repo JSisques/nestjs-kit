@@ -452,10 +452,12 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
   });
 
   afterEach(async () => {
+    // First: the shutdown waits on timers.
+    vi.restoreAllMocks();
+    vi.useRealTimers();
     for (const controller of open.splice(0)) controller.abort();
     await app?.close();
     app = undefined;
-    vi.useRealTimers();
     vi.unstubAllEnvs();
   });
 
@@ -926,6 +928,8 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     await vi.waitFor(() => expect(pings).toHaveBeenCalledOnce());
     wake();
     await vi.waitFor(() => expect(onData).toHaveBeenCalledTimes(2));
+    // The fetch of Node.js closes its connection with a timer.
+    vi.useRealTimers();
     subscription.unsubscribe();
 
     expect(onData.mock.calls).toStrictEqual([[expect.objectContaining({ userId: 'user-1' })], [expect.objectContaining({ userId: 'user-1' })]]);
@@ -944,17 +948,21 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
   ])('should stop the ping after %s', async (_end, end) => {
     await start(appModule({ options: { maxSubscriptionMs: 20_000 } }));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // Only the timers of the ping: the fetch of Node.js has its own.
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const scheduled = () => timers.mock.calls.filter(([, delay]) => delay === 15_000).length;
     const subscription = await subscribe('events.idle', undefined, bearer('user-1'));
     await subscription.data();
     await vi.advanceTimersByTimeAsync(15_000);
     expect(await subscription.data()).toStrictEqual({ event: 'ping', value: null });
-    // That of the next ping, and that of maxSubscriptionMs.
-    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(2));
+    expect(scheduled()).toBeGreaterThan(0);
 
     await end(subscription);
 
     await vi.waitFor(() => expect(finished).toStrictEqual(['idle user-1']));
-    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+    timers.mockClear();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(scheduled()).toBe(0);
   });
 
   it('should not let an open subscription block the shutdown, and end it without the return event', async () => {
@@ -1010,6 +1018,31 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
 
     await vi.waitFor(async () => expect((await openFor('user-1.acme')).status).toBe(200));
     await vi.waitFor(async () => expect((await openFor(undefined)).status).toBe(200));
+  });
+
+  it('should let the client of tRPC try again over maxSubscriptions, until a place is free', async () => {
+    await start(appModule({ options: { maxSubscriptions: 1 } }));
+    const first = await subscribe('events.secured', endless('first'), bearer('user-1'));
+    expect(await statusOf(first)).toBe(200);
+    const api = createTRPCClient<AppRouter>({
+      links: [httpSubscriptionLink({ url: `${url}/trpc`, EventSource: FetchEventSource as never, eventSourceOptions: { headers: bearer('user-1') } as never })],
+    });
+    const onError = vi.fn<(error: unknown) => void>();
+    const onData = vi.fn<(value: unknown) => void>();
+    const statuses: unknown[] = [];
+    const subscription = api.events.secured.subscribe(endless('second'), {
+      onData,
+      onError,
+      onConnectionStateChange: ({ error }) => void statuses.push((error?.data as { problem?: { status: number } } | undefined)?.problem?.status),
+    });
+    await vi.waitFor(() => expect(statuses).toContain(429));
+    expect(onData).not.toHaveBeenCalled();
+
+    first.close();
+
+    await vi.waitFor(() => expect(onData).toHaveBeenCalled());
+    subscription.unsubscribe();
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it('should not count a subscription whose client left before it opened', async () => {

@@ -96,6 +96,7 @@ sequenceDiagram
 - **An empty JSON body on Fastify.** The client of tRPC sends `Content-Type: application/json` and no body for a mutation without input, and Fastify answers 400. A hook on that route takes the header away, and the endpoint puts it back.
 - **`Vary` is appended.** CORS writes its own.
 - **The signal of the request ends a subscription.** It is aborted when the response closes, when the time is up, and when the application shuts down. tRPC then ends the stream without its `return` event, so the client reconnects instead of taking it as finished. A client that has stopped reading never takes that end, so after one second its response is destroyed.
+- **The 429 of `maxSubscriptions` has the JSON-RPC code of a 503.** The client of tRPC reads that number to know whether to try again, and stops with that of a 429. A client that comes back while its dead connection still holds the last place would stay without its subscription. The rest of the error says 429.
 - **The ping does not find a client that vanished.** Its writes only fail once TCP gives up. With the defaults of Linux that took 16 minutes in a test, more than the default of `maxSubscriptionMs`, which is what frees the place. The client does find it: the kit sends it `reconnectAfterInactivityMs`, three pings long.
 - **The connection of a subscription is not reused** (`shouldKeepAlive`). Once idle, it would hold the shutdown.
 - **The limit is checked after the procedure returns its generator**, when the user is known. The code of the generator has not started.

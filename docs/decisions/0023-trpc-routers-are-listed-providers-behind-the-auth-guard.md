@@ -44,7 +44,7 @@ The scaffold serves tRPC next to REST, GraphQL and MCP ([#83](https://github.com
 
 - A revoked token, or a permission that is taken away, keeps its open subscriptions for up to `maxSubscriptionMs`.
 - `maxSubscriptions` is per instance: with three, a client can open three times as many.
-- A client that vanishes without closing keeps its place for up to `maxSubscriptionMs`, and can get a 429 when it reconnects.
+- A client that vanishes without closing keeps its place for up to `maxSubscriptionMs`. Without another one, it gets a 429 when it reconnects, and tries again until that place is free. So does a client that is really over the limit, whose application sees it in `onConnectionStateChange` and not in `onError`.
 - tRPC answers 200 to a subscription and sends its error as an event, so its 401, 403 and 429 are not in the HTTP status.
 - `requirePermissions` needs `AuthModule`. Without it, its procedures answer 500.
 - The transformer of tRPC cannot be set, so a `Date` arrives as text, as in REST. The types of the client say so.
