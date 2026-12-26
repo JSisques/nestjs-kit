@@ -25,7 +25,8 @@
     "metrics",
     "graphql",
     "bullmq",
-    "authentication"
+    "authentication",
+    "rate-limit"
   ],
   "packageManager": "pnpm@12.30.1",
   "engines": {
@@ -87,6 +88,10 @@
     "./auth": {
       "types": "./dist/auth/index.d.ts",
       "default": "./dist/auth/index.js"
+    },
+    "./rate-limit": {
+      "types": "./dist/rate-limit/index.d.ts",
+      "default": "./dist/rate-limit/index.js"
     },
     "./package.json": "./package.json"
   },

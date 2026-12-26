@@ -7,6 +7,7 @@ import { DiscoveryModule, DiscoveryService, HttpAdapterHost, ModuleRef } from '@
 import { LOGGER } from '../logging/logger.token.js';
 import { assertSingleton } from '../shared/assert-singleton.js';
 import { findProvider } from '../shared/find-provider.js';
+import { skipRateLimit } from '../shared/rate-limit.js';
 import { toRoute } from '../shared/to-route.js';
 import { HEALTH_INDICATOR } from './health-indicator.decorator.js';
 import { OPTIONS, type IHealthOptions } from './options.js';
@@ -44,14 +45,20 @@ export class HealthModule implements OnModuleInit {
 
     // Routes of the adapter, so the prefix, versioning, guards, interceptors and pipes of the application do not apply.
     const { livePath = '/health/live', readyPath = '/health/ready' } = this.options;
-    adapter.get(toRoute(livePath), (_request: unknown, response: unknown) => {
-      const { status, body } = toLivenessResponse({ status: 'healthy', indicators: {} });
-      return adapter.reply(response, body, status);
-    });
-    adapter.get(toRoute(readyPath), async (_request: unknown, response: unknown) => {
-      const { status, body } = toReadinessResponse(await this.checkReadiness(aggregator));
-      return adapter.reply(response, body, status);
-    });
+    adapter.get(
+      toRoute(livePath),
+      skipRateLimit((_request: unknown, response: unknown) => {
+        const { status, body } = toLivenessResponse({ status: 'healthy', indicators: {} });
+        return adapter.reply(response, body, status);
+      }),
+    );
+    adapter.get(
+      toRoute(readyPath),
+      skipRateLimit(async (_request: unknown, response: unknown) => {
+        const { status, body } = toReadinessResponse(await this.checkReadiness(aggregator));
+        return adapter.reply(response, body, status);
+      }),
+    );
   }
 
   private findIndicators(): IHealthIndicator[] {

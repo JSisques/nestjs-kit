@@ -20,6 +20,7 @@ When a piece is planned, add it to a release with its issue. When its release is
 | `/metrics` | `IMetrics`, the duration of HTTP requests and the use of the process to Prometheus, and to other destinations, through OpenTelemetry. Everything is done; only the release is pending | [#6](https://github.com/JSisques/nestjs-kit/issues/6), [#33](https://github.com/JSisques/nestjs-kit/issues/33), [#34](https://github.com/JSisques/nestjs-kit/issues/34), [#35](https://github.com/JSisques/nestjs-kit/issues/35) |
 | `/messaging` | `OutboxRelay` and `IMessagePublisher` / `IMessageConsumer` to BullMQ on Redis. Everything is done; only the release is pending | [#9](https://github.com/JSisques/nestjs-kit/issues/9) |
 | `/auth` | `IAuthenticator` and `IAuthorizer` to a global guard. Everything is done; only the release is pending | [#8](https://github.com/JSisques/nestjs-kit/issues/8) |
+| `/rate-limit` | A limit of requests per client for REST, GraphQL and MCP, in memory or Redis. Everything is done; only the release is pending | [#79](https://github.com/JSisques/nestjs-kit/issues/79) |
 | `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox`, `IDeadLetterQueue` and `IEventStore`, on PostgreSQL. Everything is done; only the release is pending | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
 
 ## Later

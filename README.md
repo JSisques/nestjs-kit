@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging, authentication. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging, authentication, rate limiting. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, and `/messaging` needs `bullmq` and `ioredis`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` needs `bullmq` and `ioredis`, and `/rate-limit` needs `ioredis` only with its `redis` option. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -43,6 +43,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 | `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, over BullMQ on Redis | Next |
 | `/auth` | Asks each route and GraphQL resolver for a credential and its permissions, and tells which credential was used | Next |
+| `/rate-limit` | Limits the requests of each client over REST, GraphQL and MCP, in memory or Redis | Next |
 
 ## `/context`
 
@@ -1164,6 +1165,112 @@ export class OrdersResolver {
 - **WebSockets.** The guard rejects every message of a gateway that is not `@Public()`; authenticate those in the application.
 - **Microservices.** NestJS runs no global guard for one that `connectMicroservice` adds, so its handlers are open. With `inheritAppConfig: true`, the guard rejects those that are not `@Public()`.
 
+## `/rate-limit`
+
+It limits how many requests a client can send, over REST, GraphQL and MCP. The request over the limit answers 429 with `Retry-After`, and runs no handler, resolver or tool. It works on Express and Fastify.
+
+```ts
+import { RateLimitModule } from '@jsisques/nestjs-kit/rate-limit';
+
+@Module({
+  imports: [HttpErrorsModule.forRoot(), RateLimitModule.forRoot({ limit: 100, windowMs: 60_000 })],
+})
+export class AppModule {}
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `limit` | required | The requests that a client can send in one window |
+| `windowMs` | required | How long a window lasts, in milliseconds |
+| `key` | the IP address | Who the client is |
+| `redis` | none | The options of a Redis connection, to share the counts between instances |
+
+The application does not start unless `limit` and `windowMs` are integers above 0.
+
+- **One count per client**, for every route, `/graphql` and `/mcp`. Each request counts once, also a GraphQL request with many fields, and one that matches no route or ends in 401.
+- **The limit comes before authentication**, so an invalid credential does not avoid it. There is no second limit after it.
+- **The window is fixed.** It starts with the first request. A client can send up to twice the limit around its end.
+- `/health` and `/metrics` are never limited. Preflights that `app.enableCors()` answers are not counted, and a 429 carries its CORS headers.
+- With `HttpErrorsModule` the 429 is Problem Details. Each application must import it: without it, the answer is that of NestJS.
+
+### Decorators
+
+```ts
+@Controller('sessions')
+export class SessionsController {
+  @RateLimit({ limit: 5, windowMs: 60_000 })
+  @Post()
+  signIn() {}
+
+  @SkipRateLimit()
+  @Get('public-key')
+  publicKey() {}
+}
+```
+
+| Decorator | What it does |
+|---|---|
+| `@RateLimit({ limit, windowMs })` | The route has this limit and its own count, instead of the general ones |
+| `@SkipRateLimit()` | The route is never limited, and its requests are not counted |
+
+Both go on methods of controllers only. **They have no effect on GraphQL resolvers or MCP tools.** On Express, versions of one path by header or media type share the rule of the first.
+
+### Client and proxy
+
+By default the client is the IP address that the adapter gives. `X-Forwarded-For` is read only if the application trusts its proxy. Behind a proxy that it does not trust, every client has the address of the proxy and shares one count.
+
+```ts
+// Express, with the addresses of your proxy
+const app = await NestFactory.create<NestExpressApplication>(AppModule);
+app.set('trust proxy', '10.0.0.0/8');
+
+// Fastify
+const app = await NestFactory.create(AppModule, new FastifyAdapter({ trustProxy: '10.0.0.0/8' }));
+```
+
+Trust only the addresses of your proxy: with `true`, a client writes its own address. Fastify trusts nobody with a number of proxies, such as `1`. An IPv6 address counts by its /64, and an IPv4-mapped one as its IPv4.
+
+### A key per user
+
+`key` receives the request and the `ModuleRef` of the application, and returns a string, or nothing to count by IP address. It can be async.
+
+```ts
+import { UnauthenticatedException, type IAuthenticator } from '@jsisques/ddd-kit/transport';
+
+RateLimitModule.forRoot({
+  limit: 100,
+  windowMs: 60_000,
+  key: async (request, moduleRef) => {
+    const token = request.headers.authorization?.slice('Bearer '.length);
+    if (!token) return undefined;
+    const authenticator = moduleRef.get<IAuthenticator>(ApiTokenAuthenticator, { strict: false });
+    return (await authenticator.authenticate(token)).userId;
+  },
+});
+```
+
+An `UnauthenticatedException` counts by IP address. Any other error answers 500, and the request does not run. It runs on every request that is not skipped, also over the limit and before `/auth` authenticates it: the limit does not protect the work that it does, so keep it cheap.
+
+> **Warning:** return a key only from verified input. With a key from a header or a token that nobody verified, a client changes it in each request and avoids the limit.
+
+### Redis
+
+Without `redis`, each instance counts in its own memory, up to 100 000 clients. With more than one instance, each allows the whole limit. Add `redis` to share the counts, after installing `ioredis`:
+
+```ts
+RateLimitModule.forRoot({
+  limit: 100,
+  windowMs: 60_000,
+  redis: { host: 'redis', port: 6379, keyPrefix: 'shop:' },
+});
+```
+
+- It takes the [options of ioredis](https://redis.github.io/ioredis/index.html#RedisOptions), not a client. `commandTimeout` and `socketTimeout` are 500 ms unless you set them. The offline queue is always off.
+- Set a `keyPrefix` for each application that shares a Redis, or they share counts.
+- The keys are hashes: Redis holds no address or user id.
+- **When Redis is down**, the application starts and serves, and each instance counts in memory until Redis is back. The log has one `Redis error` per outage. It is written to `LOGGER` of `/logging`, else to the console.
+- The connection closes with the application.
+
 ## Requirements
 
 - NestJS 12.7 or later
@@ -1172,6 +1279,7 @@ export class OrdersResolver {
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
 - For `/typeorm`: TypeORM 1.0 or later, within 1.x, its `pg` driver and PostgreSQL. TypeORM 1.1.4 asks for Node.js 24.11 or later within 24.x
 - For `/messaging`: `bullmq` 6.9.0 or later within 6.x, `ioredis` 6.2.0 or later within 6.x, and Redis 6.2 or later with `maxmemory-policy noeviction`
+- For `/rate-limit` with `redis`: `ioredis` 6.2.0 or later within 6.x, and Redis
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
 - For `/graphql`: `@nestjs/graphql` and `@nestjs/apollo` 14.3 or later, `@apollo/server` 5.5.5 or later, `graphql` 16.11 or later, within 16.x, `graphql-query-complexity` 2.x and, depending on the adapter, `@as-integrations/express5` or `@as-integrations/fastify`
 - For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`

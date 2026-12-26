@@ -48,6 +48,7 @@ flowchart LR
     kit -->|"Answers MCP messages with"| mcpsdk
     kit -->|"Records metrics with"| otel
     kit -->|"Sends and takes events with"| bull
+    kit -->|"Shares the counts of the rate limit with"| redis
     bull -->|"Reads and writes"| redis
     kit -->|"Serves GraphQL with"| apollo
     mikro -->|"Reads and writes"| db
@@ -65,8 +66,8 @@ flowchart LR
 | `typeorm` | Runs the persistence of `/typeorm`; the application configures it, with `@nestjs/typeorm` | Optional peer |
 | `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
 | `@opentelemetry/api`, `@opentelemetry/sdk-metrics`, `@opentelemetry/exporter-prometheus` | Record and serialize the metrics of `/metrics` | Optional peers |
-| `bullmq`, `ioredis` | Run the queues of `/messaging` | Optional peers |
-| Redis | Holds one queue for each subscriber | Through the connection options of `/messaging` |
+| `bullmq`, `ioredis` | Run the queues of `/messaging`; `ioredis` also shares the counts of `/rate-limit` | Optional peers |
+| Redis | Holds one queue for each subscriber, and the counts of the rate limit | Through the connection options of `/messaging` and `/rate-limit` |
 | `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` | Serve GraphQL and count the complexity for `/graphql`; the application adds the Apollo integration of its adapter | Optional peers |
 | Prometheus | Reads `/metrics` with its bearer token | HTTP |
 | Other metric destinations | Receive the metrics, such as an OpenTelemetry collector | The `readers` that the application passes to `/metrics` |
@@ -93,6 +94,7 @@ flowchart TB
     metrics["/metrics"]
     messaging["/messaging"]
     auth["/auth"]
+    ratelimit["/rate-limit"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
     shared["src/shared<br/>(internal)"]
     logging --> token
@@ -119,8 +121,10 @@ flowchart TB
     mcp -->|"Principal"| context
     auth -->|"Principal"| context
     auth --> shared
+    ratelimit --> token
+    ratelimit --> shared
 ```
 
-The arrows are the only imports between folders. `/context`, `/mikro-orm` and `/typeorm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` takes its port tokens from `src/shared`, which `/mikro-orm` and `/typeorm` also export, so it imports neither.
+The arrows are the only imports between folders. `/context`, `/mikro-orm` and `/typeorm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` takes its port tokens from `src/shared`, which `/mikro-orm` and `/typeorm` also export, so it imports neither. `/health` and `/metrics` skip their routes through `src/shared`, so they do not import `/rate-limit`.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/auth` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/typeorm` loads TypeORM. It also proves the following for every subpath but `/typeorm`, which loads none of them but is not checked: that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/metrics` loads OpenTelemetry, and that only `/messaging` loads BullMQ and ioredis. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/auth`, `/rate-limit` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/typeorm` loads TypeORM. It also proves the following for every subpath but `/typeorm`, which loads none of them but is not checked: that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/metrics` loads OpenTelemetry, that only `/messaging` loads BullMQ, and that only `/messaging` and `/rate-limit` load ioredis. The root entry point, `src/index.ts`, exports nothing.

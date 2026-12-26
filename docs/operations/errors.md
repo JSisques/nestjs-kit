@@ -14,6 +14,7 @@ sources:
   - src/metrics/**
   - src/messaging/**
   - src/auth/**
+  - src/rate-limit/**
   - src/shared/assert-singleton.ts
   - src/shared/authenticate.ts
   - src/shared/bearer-token.ts
@@ -53,6 +54,9 @@ All of these are wiring mistakes: fix the code and start again.
 | `GraphqlModule: <class>.<method> is a field with @RequirePermissions, which NestJS ignores. Set fieldResolverEnhancers: ['guards'].` | A `@ResolveField`, or its class, declares permissions that nobody would check | `src/graphql/assert-permissions-run.ts` |
 | `MetricsModule: set a token or readers, or set allowAnonymous to serve the metrics to anyone.` | `token` is missing or empty, often because its environment variable is not set, and there are no `readers` | `src/metrics/metrics.module.ts` |
 | `MetricsModule: the token cannot contain whitespace.` | Often the final line break of a secret file | `src/metrics/metrics.module.ts` |
+| `RateLimitModule: limit must be an integer > 0`, or `windowMs` | A value that is missing or not a positive integer, often an environment variable that is not set | `src/rate-limit/options.ts` |
+| `@RateLimit: limit must be an integer > 0`, or `windowMs` | The same, in a decorator | `src/rate-limit/options.ts` |
+| `RateLimitModule: redis must be the options of a Redis connection, not a client` | A client instance in `redis` | `src/rate-limit/rate-limit.module.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
 | `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
@@ -94,6 +98,12 @@ With `AuthModule`, also without `HttpErrorsModule`:
 | 403 | The user lacks a permission of the route or its controller | Grant it |
 | 500, `AuthModule: provide an IAuthorizer under AUTHORIZER to use @RequirePermissions.` | No module provides `AUTHORIZER` | Provide it |
 | `AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.` | The global guard ran for something else, such as a message of a WebSocket gateway | Mark it `@Public()` and authenticate it in the application |
+
+With `RateLimitModule`, also without `HttpErrorsModule`:
+
+| Answer | Cause | What to do |
+|---|---|---|
+| 429 `Too many requests` with `Retry-After` | The client is over the limit; nothing ran | Retry after the seconds of `Retry-After`. If the limit is too low, raise it |
 
 ## Persistence fails
 
@@ -171,6 +181,7 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `GraphQL request failed` | `error` | An error of GraphQL with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/graphql/format-errors.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
+| `Redis error` | `warn` | The rate limit lost Redis or a command failed, once per outage. It counts in memory meanwhile; `error` says why (`src/rate-limit/redis-counter.ts`) |
 | `Outbox relay failed` | `warn` | A pass of the relay failed; the entries stay pending for the next one (`src/messaging/messaging.module.ts`) |
 | `Broken integration event` | `error` | A job is not an event. It stays among the failed jobs of BullMQ; `queue` and `jobId` find it |
 | `Integration event will be delivered again` | `warn` | It could not be processed or dead lettered, or another run holds it; `eventId`, `name` and `error` say which and why |

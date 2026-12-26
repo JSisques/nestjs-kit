@@ -9,6 +9,7 @@ import { METRICS } from '../cqrs/tokens.js';
 import { LOGGER } from '../logging/logger.token.js';
 import { bearerToken } from '../shared/bearer-token.js';
 import { findProvider } from '../shared/find-provider.js';
+import { skipRateLimit } from '../shared/rate-limit.js';
 import { toRoute } from '../shared/to-route.js';
 import { recordHttpRequests } from './http-metrics.js';
 import { OpenTelemetryMetrics } from './open-telemetry-metrics.js';
@@ -66,16 +67,19 @@ export class MetricsModule implements OnModuleInit, OnApplicationShutdown {
     const expected = token ? hash(token) : undefined;
 
     // A route of the adapter, as the probes of /health: Prometheus has no user for the guards of the application.
-    adapter.get(toRoute(path), async (request: { headers: { authorization?: string } }, response: unknown) => {
-      const { authorization } = request.headers;
-      if (expected && !timingSafeEqual(hash(bearerToken(authorization) ?? ''), expected)) {
-        adapter.setHeader(response, 'WWW-Authenticate', authorization === undefined ? 'Bearer' : 'Bearer error="invalid_token"');
-        return adapter.reply(response, undefined, 401);
-      }
-      const body = await this.metrics.serialize();
-      adapter.setHeader(response, 'Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
-      return adapter.reply(response, body, 200);
-    });
+    adapter.get(
+      toRoute(path),
+      skipRateLimit(async (request: { headers: { authorization?: string } }, response: unknown) => {
+        const { authorization } = request.headers;
+        if (expected && !timingSafeEqual(hash(bearerToken(authorization) ?? ''), expected)) {
+          adapter.setHeader(response, 'WWW-Authenticate', authorization === undefined ? 'Bearer' : 'Bearer error="invalid_token"');
+          return adapter.reply(response, undefined, 401);
+        }
+        const body = await this.metrics.serialize();
+        adapter.setHeader(response, 'Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+        return adapter.reply(response, body, 200);
+      }),
+    );
   }
 
   // After the server has closed, so the last requests are sent too.
