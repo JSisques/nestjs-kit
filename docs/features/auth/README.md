@@ -9,7 +9,7 @@ sources:
   - src/shared/find-provider.ts
   - src/shared/permissions.ts
   - src/shared/public.decorator.ts
-verified: 4918ffd
+verified: 133a561
 status: current
 ---
 

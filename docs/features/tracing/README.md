@@ -8,7 +8,7 @@ sources:
   - src/cqrs/cqrs.module.ts
   - src/messaging/messaging.module.ts
   - src/logging/create-pino.ts
-verified: 4918ffd
+verified: 133a561
 status: current
 ---
 
