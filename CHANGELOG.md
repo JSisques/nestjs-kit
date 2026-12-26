@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.0](https://github.com/JSisques/nestjs-kit/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* add a rate limit module ([#81](https://github.com/JSisques/nestjs-kit/issues/81)) ([ebd02a1](https://github.com/JSisques/nestjs-kit/commit/ebd02a161bab794263d25951ff22918e1e87bbdf))
+* check the permissions of mcp tools ([#78](https://github.com/JSisques/nestjs-kit/issues/78)) ([b1f50fe](https://github.com/JSisques/nestjs-kit/commit/b1f50fe991175c868c7108cc55d0cb6d19bc700a))
+* **mcp:** reject json-rpc batches ([#76](https://github.com/JSisques/nestjs-kit/issues/76)) ([548d422](https://github.com/JSisques/nestjs-kit/commit/548d422505b68620eb00e693fd2dc014e499f5dd))
+* trace the buses and the messaging with OpenTelemetry ([#82](https://github.com/JSisques/nestjs-kit/issues/82)) ([65b51a2](https://github.com/JSisques/nestjs-kit/commit/65b51a28dd2ab633b61e4ef21feee67e1a92b76a))
+
 ## [0.3.0](https://github.com/JSisques/nestjs-kit/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 
