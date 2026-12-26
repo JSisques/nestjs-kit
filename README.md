@@ -1480,7 +1480,7 @@ The error of a call has the `code` and `status` of the kit in `data.problem`:
 }
 ```
 
-An exception gives the same code and status as in REST, with the statuses of `HttpErrorsModule`. From 500 on the message is generic, and the error is logged once as `tRPC call failed`, through the `ILogger` under `LOGGER` (also exported by `/trpc`) or else the `ConsoleLogger` of ddd-kit. The stack is never sent, whatever `NODE_ENV` is.
+An exception gives the same code and status as in REST, with the statuses of `HttpErrorsModule`. From 500 on the message is generic, and the error is logged once as `tRPC call failed`, through the `ILogger` under `LOGGER` (also exported by `/trpc`) or else the `ConsoleLogger` of ddd-kit. The `AbortError` of a call whose client has left and the 503 of a subscription refused during the shutdown are not logged. The stack is never sent, whatever `NODE_ENV` is.
 
 What is refused before tRPC reads the request is answered as in any route, with Problem Details if `HttpErrorsModule` is imported: the 429 of `/rate-limit`, a body that is not valid JSON, and the 415 of a form.
 

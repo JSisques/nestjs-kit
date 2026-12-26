@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import {
   Command,
   currentExecutionContext,
@@ -22,6 +24,7 @@ import {
   Module,
   NotFoundException,
   Param,
+  ServiceUnavailableException,
   VersioningType,
   type INestApplication,
   type Provider,
@@ -88,6 +91,7 @@ const thrown = new Map<string, () => Error>([
   ['domain', () => new OutOfStock()],
   ['unregistered', () => new Unregistered()],
   ['http', () => new NotFoundException('No such note')],
+  ['http 503', () => new ServiceUnavailableException()],
   ['crash', () => new Error('s3cret host')],
   ['unavailable', () => new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 's3cret host' })],
   ['purpose', () => new TRPCError({ code: 'CONFLICT', message: 'Taken', cause: new NotFoundException('s3cret') })],
@@ -191,6 +195,16 @@ class NotesRouter {
     empty: trpc.publicProcedure.mutation(() => 'done'),
     fail: trpc.publicProcedure.input(anything).query(({ input }): string => {
       throw errorOf(input);
+    }),
+    cancelled: trpc.publicProcedure.input(anything).query(async ({ input, signal }) => {
+      ran.push('cancelled');
+      try {
+        // Rejects with an `AbortError`, as `fetch` does.
+        await sleep(5000, undefined, { signal: input === 'timeout' ? AbortSignal.abort() : signal! });
+      } catch (error) {
+        finished.push((error as Error).name);
+        throw input === 'crash' ? errorOf('crash') : error;
+      }
     }),
     validate: trpc.publicProcedure.input(textSchema).query(({ input }) => input.text),
     parserThrows: trpc.publicProcedure
@@ -615,6 +629,39 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     }
   });
 
+  it.each([
+    ['not log the AbortError', 'signal', []],
+    ['log any other error', 'crash', [{ level: 'error', fields: { error: { message: 's3cret host' }, status: 500, path: 'notes.cancelled' } }]],
+  ])('should %s of a query whose client has left', async (_, input, expected) => {
+    await start();
+    const controller = new AbortController();
+    const call = fetch(`${url}/trpc/notes.cancelled?input=${encodeURIComponent(JSON.stringify(input))}`, { signal: controller.signal });
+    await vi.waitFor(() => expect(ran).toStrictEqual(['cancelled']));
+
+    controller.abort();
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(finished).toStrictEqual(['AbortError']));
+    await sleep(50);
+
+    expect(logged).toMatchObject(expected);
+  });
+
+  it('should log an AbortError while the client is still connected', async () => {
+    await start();
+
+    expect((await get('notes.cancelled', 'timeout')).status).toBe(500);
+
+    expect(logged).toMatchObject([{ level: 'error', fields: { error: { name: 'AbortError' }, status: 500, path: 'notes.cancelled' } }]);
+  });
+
+  it('should log a ServiceUnavailableException that a procedure throws', async () => {
+    await start();
+
+    expect((await get('notes.fail', 'http 503')).status).toBe(503);
+
+    expect(logged).toMatchObject([{ level: 'error', fields: { error: new ServiceUnavailableException(), status: 503, path: 'notes.fail' } }]);
+  });
+
   it.each(['events.refused', 'events.broken'])('should log the error of a %s subscription once and show nothing internal', async (path) => {
     vi.stubEnv('NODE_ENV', 'development');
     await start();
@@ -985,7 +1032,7 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     await vi.waitFor(() => expect(finished).toStrictEqual(['open anonymous']));
   });
 
-  it('should answer 503 to a subscription that opens while the application shuts down', async () => {
+  it('should answer 503 to a subscription that opens while the application shuts down, and not log it', async () => {
     await start();
     let release = () => {};
     authentication = new Promise((resolve) => (release = resolve));
@@ -999,6 +1046,7 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     expect(await statusOf(await subscription)).toBe(503);
     await closed;
     app = undefined;
+    expect(logged).toStrictEqual([]);
   });
 
   it('should refuse a subscription over maxSubscriptions by user and tenant, or by IP, and free its place when it closes', async () => {

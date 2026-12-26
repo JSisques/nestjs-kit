@@ -19,7 +19,7 @@ import { clientAddress } from '../shared/client-address.js';
 import { findProvider } from '../shared/find-provider.js';
 import { toClientError, unwrap } from './format-error.js';
 import { OPTIONS, type ITrpcOptions } from './options.js';
-import { Subscriptions } from './subscriptions.js';
+import { ShuttingDownException, Subscriptions } from './subscriptions.js';
 import { base, trpc, type ITrpcContext } from './trpc.js';
 
 /** What Express and Fastify both give of a request. */
@@ -91,7 +91,7 @@ export class TrpcEndpoint implements OnModuleInit {
       router: this.router,
       createContext: () => Promise.resolve(this.context(request, raw, () => abort.abort())),
       onError: ({ error, path }) => {
-        if (!logged.has(error)) this.log(error, path);
+        if (!logged.has(error)) this.log(error, path, abort.signal);
         logged.add(error);
       },
       error: null,
@@ -161,12 +161,16 @@ export class TrpcEndpoint implements OnModuleInit {
     };
   }
 
-  private log(error: TRPCError, path: string | undefined): void {
+  private log(error: TRPCError, path: string | undefined, signal: AbortSignal): void {
     const { code, status } = toClientError(error, this.errors).problem;
     if (status < 500) return;
+    const cause = unwrap(error);
+    // Neither is a failure: the call was cancelled, or the subscription refused on purpose.
+    if (signal.aborted && cause instanceof Error && cause.name === 'AbortError') return;
+    if (cause instanceof ShuttingDownException) return;
     const correlationId = currentExecutionContext()?.correlationId;
     this.logger.log('error', 'tRPC call failed', {
-      error: unwrap(error),
+      error: cause,
       code,
       status,
       ...(path ? { path } : {}),
