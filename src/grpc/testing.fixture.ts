@@ -116,13 +116,16 @@ export const create = async (
     adapter = () => new ExpressAdapter(),
     options = {},
     configure = () => {},
+    abortOnError = true,
   }: {
     adapter?: Adapter;
     options?: Partial<IGrpcOptions>;
     configure?: (app: INestApplication) => void;
+    /** True as in NestJS, whose application then ends the process on any error of its own methods. */
+    abortOnError?: boolean;
   } = {},
 ): Promise<IStarted> => {
-  const app: INestApplication = await NestFactory.create(module as never, adapter(), { logger: false, abortOnError: false });
+  const app: INestApplication = await NestFactory.create(module as never, adapter(), { logger: false, abortOnError });
   const port = await freePort();
   const microservice = connectGrpc(app, { url: `127.0.0.1:${port}`, package: 'notes.v1', protoPath, ...options });
   configure(app);

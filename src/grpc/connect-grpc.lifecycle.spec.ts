@@ -384,13 +384,37 @@ describe.each(adapters)('connectGrpc on %s', (_name, adapter) => {
       expect(ran).toStrictEqual(['init', 'bootstrap', 'unary']);
     });
 
+    it('should not end the process for a module of the kit that is not imported', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
+        throw new Error(`exit ${code}`);
+      });
+      class Broken {
+        @GrpcMethod('Notes', 'Unary')
+        unary() {
+          throw new Error('s3cret host');
+        }
+      }
+      Controller()(Broken);
+      @Module({ controllers: [Broken] })
+      class Bare {}
+
+      await start(Bare);
+      const { status } = await api.unary({}).done;
+
+      expect(exit).not.toHaveBeenCalled();
+      expect([status.code, status.details]).toStrictEqual([GrpcStatus.INTERNAL, 'An unexpected error occurred.']);
+      expect(log).toHaveBeenCalledTimes(1);
+      vi.restoreAllMocks();
+    });
+
     it('should leave the port closed when a module fails to start', async () => {
       class Failing implements OnModuleInit {
         onModuleInit() {
           throw new Error('No database');
         }
       }
-      started = await create(appModule({ providers: [Failing] }), { adapter });
+      started = await create(appModule({ providers: [Failing] }), { adapter, abortOnError: false });
 
       await expect(started.app.startAllMicroservices()).rejects.toThrow('No database');
 

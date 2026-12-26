@@ -3,7 +3,8 @@ import { currentExecutionContext, type ILogger } from '@jsisques/ddd-kit/applica
 import { GRPC_STATUS_DETAILS_KEY, toGrpcError } from '@jsisques/ddd-kit/grpc';
 import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
 import { ErrorStatusRegistry, toProblemDetails } from '@jsisques/ddd-kit/transport';
-import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter, type INestApplicationContext } from '@nestjs/common';
+import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
+import type { ModuleRef } from '@nestjs/core';
 import { FORBIDDEN_MESSAGE } from '@nestjs/core/guards/constants.js';
 import { RpcException } from '@nestjs/microservices';
 import { throwError, type Observable } from 'rxjs';
@@ -25,7 +26,7 @@ const UNEXPECTED: ReadonlySet<number> = new Set([GrpcStatus.UNKNOWN, GrpcStatus.
 /** Ends a failed call with the status of ddd-kit, and logs the unexpected failures. */
 @Catch()
 export class GrpcErrorsFilter implements ExceptionFilter {
-  constructor(private readonly app: Pick<INestApplicationContext, 'get'>) {}
+  constructor(private readonly moduleRef: ModuleRef) {}
 
   catch(exception: unknown, host: ArgumentsHost): Observable<never> {
     const status = this.toStatus(exception, host);
@@ -36,7 +37,7 @@ export class GrpcErrorsFilter implements ExceptionFilter {
     const chosen = chosenStatus(exception);
     if (chosen) return chosen;
 
-    let registry = findProvider<ErrorStatuses>(this.app, ErrorStatuses)?.registry ?? new ErrorStatusRegistry();
+    let registry = findProvider<ErrorStatuses>(this.moduleRef, ErrorStatuses)?.registry ?? new ErrorStatusRegistry();
     let error = exception;
     const http = httpStatus(exception);
     if (http) {
@@ -52,7 +53,7 @@ export class GrpcErrorsFilter implements ExceptionFilter {
   }
 
   private log(error: unknown, code: number, host: ArgumentsHost): void {
-    const logger = findProvider<ILogger>(this.app, LOGGER) ?? new ConsoleLogger();
+    const logger = findProvider<ILogger>(this.moduleRef, LOGGER) ?? new ConsoleLogger();
     logger.log('error', 'gRPC call failed', {
       error,
       code: GrpcStatus[code],

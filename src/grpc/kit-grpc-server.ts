@@ -3,6 +3,7 @@ import { AsyncResource } from 'node:async_hooks';
 import type { Server, ServerOptions } from '@grpc/grpc-js';
 import type { PackageDefinition } from '@grpc/proto-loader';
 import type { INestApplication } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { ServerGrpc } from '@nestjs/microservices';
 
 import { HealthModule } from '../health/health.module.js';
@@ -71,7 +72,8 @@ export class KitGrpcServer extends ServerGrpc {
 
   // Loaded here, so that an application installs only those it uses.
   private async loadOptionalServices(): Promise<void> {
-    const health = findProvider<HealthModule>(this.app, HealthModule);
+    // Not app.get(), which ends the process when there is no provider: NestFactory does it for any error of the application.
+    const health = findProvider<HealthModule>(this.app.get(ModuleRef), HealthModule);
     if (health) {
       const [{ GrpcHealth }, { service }] = await Promise.all([import('./grpc-health.js'), import('grpc-health-check')]);
       this.health = new GrpcHealth(health, service);

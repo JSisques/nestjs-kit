@@ -1,5 +1,5 @@
 import type { INestApplication, INestMicroservice } from '@nestjs/common';
-import { ApplicationConfig } from '@nestjs/core';
+import { ApplicationConfig, ModuleRef } from '@nestjs/core';
 
 import { GrpcErrorsFilter } from './grpc-errors.filter.js';
 import { KitGrpcServer } from './kit-grpc-server.js';
@@ -14,7 +14,7 @@ export function connectGrpc(app: INestApplication, options: IGrpcOptions): INest
   const server = new KitGrpcServer(app, options);
   const microservice = app.connectMicroservice({ strategy: server }, { deferInitialization: true });
   shareGuardsAndPipes(app.get(ApplicationConfig), microservice);
-  microservice.useGlobalFilters(new GrpcErrorsFilter(app));
+  microservice.useGlobalFilters(new GrpcErrorsFilter(app.get(ModuleRef)));
 
   // Not the shutdown of NestJS, which closes a microservice after it has destroyed the modules that its calls use.
   const adapter = app.getHttpAdapter();
