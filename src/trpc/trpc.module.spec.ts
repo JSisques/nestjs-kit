@@ -92,6 +92,12 @@ const thrown = new Map<string, () => Error>([
   ['purpose', () => new TRPCError({ code: 'CONFLICT', message: 'Taken', cause: new NotFoundException('s3cret') })],
 ]);
 
+const errorOf = (kind: string): Error => {
+  const create = thrown.get(kind);
+  if (typeof create !== 'function') throw new TypeError(`No error is called ${kind}`);
+  return create();
+};
+
 // A Standard Schema, as those of zod.
 const textSchema = {
   '~standard': {
@@ -166,12 +172,12 @@ class NotesRouter {
     echo: trpc.publicProcedure.input(anything).query(({ input }) => input),
     empty: trpc.publicProcedure.mutation(() => 'done'),
     fail: trpc.publicProcedure.input(anything).query(({ input }): string => {
-      throw thrown.get(input)!();
+      throw errorOf(input);
     }),
     validate: trpc.publicProcedure.input(textSchema).query(({ input }) => input.text),
     parserThrows: trpc.publicProcedure
       .input((value: unknown): string => {
-        throw thrown.get(value as string)!();
+        throw errorOf(value as string);
       })
       .query(() => 'never'),
   });
@@ -240,7 +246,7 @@ class LoggerModule {}
 class RestController {
   @Get(':kind')
   fail(@Param('kind') kind: string): never {
-    throw thrown.get(kind)!();
+    throw errorOf(kind);
   }
 }
 
