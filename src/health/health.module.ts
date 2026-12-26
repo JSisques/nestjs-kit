@@ -17,6 +17,7 @@ import { OPTIONS, type IHealthOptions } from './options.js';
 export class HealthModule implements OnModuleInit {
   private closing = false;
   private checkInProgress: Promise<IHealthReport> | undefined;
+  private aggregator: HealthAggregator | undefined;
 
   constructor(
     @Inject(OPTIONS) private readonly options: IHealthOptions,
@@ -31,7 +32,7 @@ export class HealthModule implements OnModuleInit {
 
   // Not later: after the init hooks NestJS adds its not-found handler, and Express never gets past it.
   onModuleInit(): void {
-    const aggregator = new HealthAggregator(this.findIndicators(), this.options);
+    this.aggregator = new HealthAggregator(this.findIndicators(), this.options);
     // An application context without HTTP has no adapter.
     const adapter = this.host.httpAdapter;
     if (!adapter) return;
@@ -55,10 +56,22 @@ export class HealthModule implements OnModuleInit {
     adapter.get(
       toRoute(readyPath),
       skipRateLimit(async (_request: unknown, response: unknown) => {
-        const { status, body } = toReadinessResponse(await this.checkReadiness(aggregator));
+        const { status, body } = toReadinessResponse(await this.checkReadiness());
         return adapter.reply(response, body, status);
       }),
     );
+  }
+
+  /** @internal The report of the readiness probe, which `/grpc` serves too. */
+  async checkReadiness(): Promise<IHealthReport> {
+    // The dependencies are closing, or have not started, so asking them says nothing.
+    if (this.closing || !this.aggregator) return { status: 'unhealthy', indicators: {} };
+
+    // Shared until the report is ready, not until each indicator ends: one that never does would keep the instance out of service.
+    this.checkInProgress ??= this.runCheck(this.aggregator).finally(() => {
+      this.checkInProgress = undefined;
+    });
+    return this.checkInProgress;
   }
 
   private findIndicators(): IHealthIndicator[] {
@@ -74,17 +87,6 @@ export class HealthModule implements OnModuleInit {
       indicators.add(instance);
     }
     return [...indicators];
-  }
-
-  private async checkReadiness(aggregator: HealthAggregator): Promise<IHealthReport> {
-    // The dependencies are closing, so asking them says nothing.
-    if (this.closing) return { status: 'unhealthy', indicators: {} };
-
-    // Shared until the report is ready, not until each indicator ends: one that never does would keep the instance out of service.
-    this.checkInProgress ??= this.runCheck(aggregator).finally(() => {
-      this.checkInProgress = undefined;
-    });
-    return this.checkInProgress;
   }
 
   // Without details, which can hold hosts: they go to the log only.

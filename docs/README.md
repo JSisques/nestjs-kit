@@ -27,6 +27,7 @@
 | [rate-limit](features/rate-limit/README.md) | Limits the requests of each client | [Request](features/rate-limit/README.md#flow-of-a-request) |
 | [tracing](features/tracing/README.md) | Traces the buses and the messaging with OpenTelemetry | [Event](features/tracing/README.md#flow-of-an-event) |
 | [trpc](features/trpc/README.md) | Serves tRPC routers with the errors, authentication and limits of the kit | [Subscription](features/trpc/README.md#flow-of-a-subscription) |
+| [grpc](features/grpc/README.md) | Serves gRPC with the context, errors and health of the kit | [Call](features/grpc/README.md#flow-of-a-call) |
 
 ## Decisions
 

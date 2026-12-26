@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package notes.v1;
+
+message Note {
+  string label = 1;
+  // What the handler does with it.
+  string kind = 2;
+  uint32 count = 3;
+  uint32 size = 4;
+}
+
+message Seen {
+  string label = 1;
+  uint32 index = 2;
+  string correlation_id = 3;
+  string user_id = 4;
+  string tenant_id = 5;
+  repeated string inner = 6;
+  string padding = 7;
+}
+
+service Notes {
+  rpc Unary(Note) returns (Seen);
+  rpc Open(Note) returns (Seen);
+  rpc ServerStream(Note) returns (stream Seen);
+  rpc ClientStream(stream Note) returns (Seen);
+  rpc Bidi(stream Note) returns (stream Seen);
+  rpc Raw(stream Note) returns (stream Seen);
+}

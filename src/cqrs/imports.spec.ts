@@ -194,3 +194,23 @@ it('should load tRPC only from /trpc', () => {
 
   expect(packages.filter((name) => name.startsWith('@trpc') || name === '@jsisques/ddd-kit/trpc')).toStrictEqual([]);
 });
+
+it('should load neither pino, MikroORM, OpenTelemetry, GraphQL, the MCP SDK, tRPC, BullMQ nor ioredis from /grpc', () => {
+  const packages = packagesImportedBy([new URL('grpc/index.ts', src)]);
+
+  expect(packages).toContain('@nestjs/microservices');
+  expect(
+    packages.filter((name) =>
+      /^(pino|@mikro-orm|@opentelemetry|graphql($|-)|@apollo\/|@nestjs\/(apollo|graphql)|@jsisques\/ddd-kit\/(graphql|mcp|trpc)|@modelcontextprotocol|@trpc|bullmq|ioredis)/.test(name),
+    ),
+  ).toStrictEqual([]);
+});
+
+it('should load gRPC only from /grpc', () => {
+  const entries = readdirSync(src, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !['shared', 'grpc'].includes(entry.name))
+    .map((entry) => new URL(`${entry.name}/index.ts`, src));
+  const packages = packagesImportedBy([new URL('index.ts', src), ...entries]);
+
+  expect(packages.filter((name) => /^(@grpc\/|grpc-|@nestjs\/microservices|@jsisques\/ddd-kit\/grpc)/.test(name))).toStrictEqual([]);
+});
