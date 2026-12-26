@@ -570,6 +570,25 @@ describe('MessagingModule without Redis', () => {
     expect(await elapsed(close)).toBeLessThan(2_000);
   });
 
+  it('should take no job when only one connection of the worker is accepted, and leave none active when it closes', async () => {
+    const proxy = (await Proxy.start()).restore();
+    proxy.limit = 1;
+    const name = queueName();
+    const handled = new Handled();
+    const running = gate();
+    handled.work = () => running.closed;
+    await open(name).add('order.placed', event(1));
+    const { close } = await start({ connection: proxy.connection, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
+    await sleep(500);
+
+    const closing = elapsed(close);
+    running.release();
+
+    expect(await closing).toBeLessThan(2_000);
+    expect(handled.numbers).toStrictEqual([]);
+    expect(await jobsOf(open(name))).toStrictEqual({ ...none, wait: 1 });
+  });
+
   it('should recover from a lost connection, and send what was appended meanwhile', async () => {
     const proxy = (await Proxy.start()).restore();
     const name = queueName();

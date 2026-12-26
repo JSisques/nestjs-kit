@@ -14,6 +14,9 @@ export class TooManySubscriptionsException extends HttpException {
   }
 }
 
+/** The application is shutting down: the client connects again, to another instance. */
+export class ShuttingDownException extends ServiceUnavailableException {}
+
 /** The subscriptions that are open in this instance. */
 export class Subscriptions implements BeforeApplicationShutdown {
   private readonly counts = new Map<string, number>();
@@ -26,7 +29,7 @@ export class Subscriptions implements BeforeApplicationShutdown {
   open(client: string, response: ServerResponse, abort: () => void): void {
     // Its connection ends with it: an idle one would delay the shutdown.
     response.shouldKeepAlive = false;
-    if (this.stopping) throw new ServiceUnavailableException();
+    if (this.stopping) throw new ShuttingDownException();
     // The client left while it was being authenticated: `close` will not fire again.
     if (response.destroyed) return;
     const count = this.counts.get(client) ?? 0;

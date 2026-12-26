@@ -6,7 +6,7 @@ sources:
   - src/shared/assert-singleton.ts
   - src/shared/find-provider.ts
   - src/shared/to-route.ts
-verified: c285564
+verified: 88e4191
 status: current
 ---
 
@@ -43,12 +43,13 @@ flowchart LR
 
 - **The routes are registered in `onModuleInit`, not later.** After the init hooks NestJS adds its not-found handler, and Express never gets past it.
 - **The shutdown is detected in `beforeClose` of the adapter.** NestJS calls it before any shutdown hook, so readiness changes before other modules start to close. The module wraps the original `beforeClose` and still calls it.
+- **[`/grpc`](../grpc/README.md) serves the same readiness** as `grpc.health.v1.Health`, through `checkReadiness`, so both share one check.
 - **Without an HTTP adapter there are no probes**, but the indicators are still checked for repeated names and scope, so a mistake stops the start there too.
 
 ## Depends on / used by
 
 - Uses: ddd-kit (`application`, `infrastructure`, `transport`), `DiscoveryModule` and `HttpAdapterHost` of `@nestjs/core`, and the `LOGGER` token of [logging](../logging/README.md). It does not load pino.
-- Used by: the orchestrator that runs the application.
+- Used by: the orchestrator that runs the application, and [grpc](../grpc/README.md).
 
 ## See also
 

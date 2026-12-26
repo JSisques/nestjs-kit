@@ -101,6 +101,7 @@ sequenceDiagram
 - **The connection of a subscription is not reused** (`shouldKeepAlive`). Once idle, it would hold the shutdown.
 - **The limit is checked after the procedure returns its generator**, when the user is known. The code of the generator has not started.
 - **The log dedupes by error.** tRPC reports twice the error of a subscription that fails to open.
+- **Two errors from 500 on are not logged.** One is the `AbortError` of a call whose signal is already aborted, because its client has left. With the client still there, such as in a timeout of the procedure, it is logged. The other is the 503 of a subscription refused during the shutdown, which has a class of its own: the `ServiceUnavailableException` of a procedure is logged.
 
 ## Depends on / used by
 

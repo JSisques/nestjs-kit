@@ -12,6 +12,7 @@ sources:
   - src/mcp/**
   - src/graphql/**
   - src/trpc/**
+  - src/grpc/**
   - src/metrics/**
   - src/messaging/**
   - src/auth/**
@@ -24,7 +25,7 @@ sources:
   - src/shared/scoped-unit-of-work.ts
   - src/shared/sql-*.ts
   - src/shared/write-aggregate.ts
-verified: c285564
+verified: 88e4191
 status: current
 ---
 
@@ -66,6 +67,9 @@ All of these are wiring mistakes: fix the code and start again.
 | `TrpcModule: <class> has a lazy router, whose procedures cannot be checked at startup.` | `lazy()` of tRPC in a router | `src/trpc/trpc-endpoint.ts` |
 | `TrpcModule: build the procedure "<path>" with trpc of @jsisques/nestjs-kit/trpc: any other one runs without authentication.` | A procedure of another `initTRPC` | `src/trpc/trpc-endpoint.ts` |
 | `TrpcModule: remove errors() from the procedure "<path>": it replaces the errors of the kit, which hide the internals.` | A procedure with `.errors()` | `src/trpc/trpc-endpoint.ts` |
+| `The invalid .proto definition (file at "<path>" not found)` | `connectGrpc` got a `.proto` file that is missing, often not copied by the build, or that does not load | NestJS, from `startAllMicroservices()` |
+| `The invalid gRPC package (package "<name>" not found)` | No `.proto` file has that `package` | NestJS, from `startAllMicroservices()` |
+| `Cannot find package 'grpc-health-check'`, or `'@grpc/reflection'` | `HealthModule` or `reflection` is used with `connectGrpc` and the library is not installed | Node.js, from `startAllMicroservices()` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
 | `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
@@ -107,7 +111,7 @@ With `AuthModule`, also without `HttpErrorsModule`:
 | 401 | No credential, or its authenticator rejected it. `WWW-Authenticate` comes only if one of the credentials is a token | Sign in again, or mark the route `@Public()` |
 | 403 | The user lacks a permission of the route or its controller | Grant it |
 | 500, `AuthModule: provide an IAuthorizer under AUTHORIZER to use @RequirePermissions.` | No module provides `AUTHORIZER` | Provide it |
-| `AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.` | The global guard ran for something else, such as a message of a WebSocket gateway | Mark it `@Public()` and authenticate it in the application |
+| `AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.` | The global guard ran for something else, such as a message of a WebSocket gateway or a gRPC method | Mark it `@Public()` and authenticate it in the application |
 
 With `RateLimitModule`, also without `HttpErrorsModule`:
 
@@ -193,6 +197,20 @@ These come from `/trpc`, with or without `HttpErrorsModule`. The error of a call
 | 503 in a subscription | The instance is shutting down | None: the client connects again |
 | Any other | What the procedure threw | Below 500 the message says why; from 500 on, search the log for `tRPC call failed` |
 
+## A gRPC call fails
+
+These come from `/grpc`, with or without `HttpErrorsModule`. The trailers carry the `code` of the kit as the `reason` of an `ErrorInfo` in `grpc-status-details-bin`. An `RpcException` that keeps its own code has none.
+
+| gRPC code | Cause | What to do |
+|---|---|---|
+| `INVALID_ARGUMENT` | 400 or 422: the schema rejected the message, or an exception with that status; the violations in a `BadRequest` | Fix the client |
+| `UNAUTHENTICATED`, `PERMISSION_DENIED` | 401 or 403, such as a guard that returns `false` | Send what the guard asks for |
+| `NOT_FOUND`, `ABORTED`, `FAILED_PRECONDITION` | 404, 409 or any other status below 500 | Below 500 the message says why. `ABORTED` can be tried again |
+| `RESOURCE_EXHAUSTED` | 429, a message over the size limit, or more than `maxPendingResponses` waiting for a slow client | Read the message |
+| `UNIMPLEMENTED` | 501, a method without a handler, health without `HealthModule`, or reflection that is off | Fix the client or the application |
+| `UNAVAILABLE`, `DEADLINE_EXCEEDED` | 503 or 504, a server that is closing, or the deadline of the client | Try again |
+| `INTERNAL` | Anything else, also a handler that answers `null`. With `AuthModule`, also a method that is not `@Public()` | Search the log for `gRPC call failed` |
+
 ## A scrape fails
 
 With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is set: there is no route.
@@ -207,7 +225,8 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
 | `GraphQL request failed` | `error` | An error of GraphQL with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/graphql/format-errors.ts`) |
-| `tRPC call failed` | `error` | A call of tRPC with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/trpc/trpc-endpoint.ts`) |
+| `tRPC call failed` | `error` | A call of tRPC with a status of 500 or more, except one that its client cancelled and a subscription refused during the shutdown; `error`, `path` and `correlationId` say which and why (`src/trpc/trpc-endpoint.ts`) |
+| `gRPC call failed` | `error` | A call failed with a status of 500 or more; `error`, `code`, `method` and `correlationId` say which and why (`src/grpc/log-failure.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
 | `Redis error` | `warn` | The rate limit lost Redis or a command failed, once per outage. It counts in memory meanwhile; `error` says why (`src/rate-limit/redis-counter.ts`) |

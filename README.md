@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging, authentication, rate limiting, tracing, tRPC. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging, authentication, rate limiting, tracing, tRPC, gRPC. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` needs `bullmq` and `ioredis`, `/rate-limit` needs `ioredis` only with its `redis` option, `/tracing` needs `@opentelemetry/api`, and `/trpc` needs `@trpc/server`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` needs `bullmq` and `ioredis`, `/rate-limit` needs `ioredis` only with its `redis` option, `/tracing` needs `@opentelemetry/api`, `/trpc` needs `@trpc/server`, and `/grpc` needs `@nestjs/microservices`, `@grpc/grpc-js` and `@grpc/proto-loader`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -46,6 +46,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/rate-limit` | Limits the requests of each client over REST, GraphQL, tRPC and MCP, in memory or Redis | Next |
 | `/tracing` | Adds the handlers of commands, queries and events to the OpenTelemetry traces, across the outbox, and their ids to the logs | Next |
 | `/trpc` | Serves tRPC routers that are providers, with the errors, the authentication and the limits of the kit | Next |
+| `/grpc` | Serves the gRPC methods of controllers with the context, the errors and the health of the kit | Next |
 
 ## `/context`
 
@@ -1165,7 +1166,7 @@ export class OrdersResolver {
 - **CSRF.** Browsers send the cookie on their own: set `SameSite`, `HttpOnly` and `Secure` on it.
 - **Routes that are not controllers.** `/health` and `/metrics` do not go through guards.
 - **WebSockets.** The guard rejects every message of a gateway that is not `@Public()`; authenticate those in the application.
-- **Microservices.** NestJS runs no global guard for one that `connectMicroservice` adds, so its handlers are open. With `inheritAppConfig: true`, the guard rejects those that are not `@Public()`.
+- **Microservices.** NestJS runs no global guard for one that `connectMicroservice` adds, so its handlers are open. With `inheritAppConfig: true`, the guard rejects those that are not `@Public()`. [`/grpc`](#grpc) runs the global guards without it.
 
 ## `/rate-limit`
 
@@ -1480,7 +1481,7 @@ The error of a call has the `code` and `status` of the kit in `data.problem`:
 }
 ```
 
-An exception gives the same code and status as in REST, with the statuses of `HttpErrorsModule`. From 500 on the message is generic, and the error is logged once as `tRPC call failed`, through the `ILogger` under `LOGGER` (also exported by `/trpc`) or else the `ConsoleLogger` of ddd-kit. The stack is never sent, whatever `NODE_ENV` is.
+An exception gives the same code and status as in REST, with the statuses of `HttpErrorsModule`. From 500 on the message is generic, and the error is logged once as `tRPC call failed`, through the `ILogger` under `LOGGER` (also exported by `/trpc`) or else the `ConsoleLogger` of ddd-kit. The `AbortError` of a call whose client has left and the 503 of a subscription refused during the shutdown are not logged. The stack is never sent, whatever `NODE_ENV` is.
 
 What is refused before tRPC reads the request is answered as in any route, with Problem Details if `HttpErrorsModule` is imported: the 429 of `/rate-limit`, a body that is not valid JSON, and the 415 of a form.
 
@@ -1563,6 +1564,223 @@ A `Date` arrives as text, as in REST, and the types say so: a transformer cannot
 - On Express, a mutation through `httpLink` whose input is a text, a number, a boolean or `null`: the JSON parser of NestJS answers 400. `httpBatchLink` has no such limit. Otherwise use an object, or call `app.useBodyParser('json', { strict: false })` before `listen`, which applies to every route.
 - Subscriptions over WebSocket.
 
+## `/grpc`
+
+It serves the gRPC methods of your controllers next to HTTP, in the same process and on a port of its own. It uses the [gRPC transport of NestJS](https://docs.nestjs.com/microservices/grpc), and adds the context, the errors and the health of the kit. It works with Express and Fastify.
+
+```sh
+npm install @nestjs/microservices @grpc/grpc-js @grpc/proto-loader
+npm install grpc-health-check # only with HealthModule
+npm install @grpc/reflection  # only with the reflection option
+```
+
+Write the service in a `.proto` file, and copy it next to the code in your build:
+
+```proto
+syntax = "proto3";
+package notes.v1;
+
+service Notes {
+  rpc Get(GetNoteRequest) returns (Note);
+  rpc Watch(WatchNotesRequest) returns (stream Note);
+}
+
+message GetNoteRequest { string id = 1; }
+message WatchNotesRequest {}
+message Note { string id = 1; string text = 2; }
+```
+
+```ts
+// src/main.ts
+import { fileURLToPath } from 'node:url';
+import { connectGrpc } from '@jsisques/nestjs-kit/grpc';
+
+const app = await NestFactory.create(AppModule);
+connectGrpc(app, {
+  url: '0.0.0.0:50051',
+  package: 'notes.v1',
+  protoPath: fileURLToPath(new URL('./notes.proto', import.meta.url)),
+});
+app.enableShutdownHooks();
+await app.startAllMicroservices();
+await app.listen(3000);
+```
+
+Call `connectGrpc` before `startAllMicroservices()`. The port opens once the modules have started.
+
+> **Configure HTTP before `startAllMicroservices()`.** It starts the modules, and with them the routes: a `useGlobalGuards`, a `setGlobalPrefix` or an `enableCors` between it and `listen()` has no effect on them, and NestJS does not warn. Await it before you call `listen()`.
+
+The methods are those of any NestJS controller, listed in the `controllers` of a module:
+
+```ts
+@Controller()
+export class NotesController {
+  constructor(@Inject(QUERY_BUS) private readonly queries: IQueryBus) {}
+
+  @GrpcMethod('Notes', 'Get')
+  get(@Payload({ schema: GetNoteSchema }) { id }: GetNote) {
+    return this.queries.ask(new FindNote(id));
+  }
+
+  @GrpcMethod('Notes', 'Watch')
+  watch(): Observable<Note> {
+    return new Observable((subscriber) => {
+      const changed = (note: Note) => subscriber.next(note);
+      noteEvents.on('changed', changed);
+      // Runs when the call ends, also when the client leaves.
+      return () => void noteEvents.off('changed', changed);
+    });
+  }
+}
+```
+
+The `schema` of `@Payload` is checked by the pipe of [`HttpErrorsModule.forRoot`](#validation). Without it or a pipe of your own, nothing checks it.
+
+| Option of `connectGrpc` | Default | What it does |
+|---|---|---|
+| `url` | `localhost:5000` | Address and port to listen on |
+| `package` | required | The proto packages to serve |
+| `protoPath` | none | The `.proto` files |
+| `reflection` | `false` | Lets any client list the services and their messages ([reflection](#reflection)) |
+| `gracePeriod` | `10000` | Milliseconds that the calls in progress have to finish at shutdown. `0` cuts them at once |
+| `credentials` | none, so no TLS | `ServerCredentials` of grpc-js |
+| Any other option of the gRPC transport of NestJS | that of NestJS | Passed as it is, such as `loader`, `packageDefinition`, `maxReceiveMessageLength`, `keepalive`, `channelOptions` or `maxPendingResponses` |
+
+`gracefulShutdown` belongs to the kit and cannot be set.
+
+> **The port is plain text unless you pass `credentials`.** Pass them, or keep it behind a proxy or a mesh that adds TLS.
+
+### Context
+
+Each call runs in its own execution context, open before the guards run. `currentExecutionContext()` returns it, also in the commands, queries and events that the call sends, and in the log entries.
+
+- The correlation id is the `x-correlation-id` of the metadata, else the trace id of `traceparent`, else a new one. The answer carries it in `x-correlation-id`: in the metadata, or in the trailers of a call that fails before it answers.
+- `userId` and `tenantId` are `null`. No metadata sets them. A guard can, with [`setPrincipal`](#user-and-tenant), after it has verified who calls.
+- The context lasts as long as the call, also in a stream.
+- A command or a query takes the correlation id of the call. An event carries its own: create it with `currentExecutionContext()?.correlationId`, or it gets a new one.
+- `@Ctx()` gives the metadata of the call.
+
+### Guards, pipes, filters and interceptors
+
+The **global guards and pipes** of the application apply to gRPC, also those of request scope. Without them, a method would be open that the application believes closed.
+
+A global guard must handle `context.getType() === 'rpc'`, because there is no HTTP request:
+
+```ts
+canActivate(context: ExecutionContext): boolean {
+  if (context.getType() === 'rpc') return this.allowCall(context.switchToRpc().getContext<Metadata>());
+  return this.allowRequest(context.switchToHttp().getRequest());
+}
+```
+
+The **global filters and interceptors** of the application do not apply: they are written for HTTP. To add those that know gRPC, use the microservice that `connectGrpc` returns, before it starts. Do not use `inheritAppConfig`.
+
+With [`/auth`](#auth), only the `@Public()` methods answer, until [#85](https://github.com/JSisques/nestjs-kit/issues/85). Any other one does not run: the call ends in `INTERNAL` and is logged. So does one with `@RequirePermissions`.
+
+### Errors
+
+A failed call ends with the gRPC code of its status, by the rules of ddd-kit. The statuses are those of `HttpErrorsModule`, or of ddd-kit without it. The trailers carry `grpc-status-details-bin`, with the `code` of the kit as the `reason` of an `ErrorInfo` and, for an `InvalidRequestException`, its `errors` as a `BadRequest`.
+
+| Status of the exception | gRPC code |
+|---|---|
+| 400, 422 | `INVALID_ARGUMENT` |
+| 401 | `UNAUTHENTICATED` |
+| 403, and a guard that returns `false` | `PERMISSION_DENIED` |
+| 404 | `NOT_FOUND` |
+| 409 | `ABORTED` |
+| 429 | `RESOURCE_EXHAUSTED` |
+| 501 | `UNIMPLEMENTED` |
+| 503 | `UNAVAILABLE` |
+| 504 | `DEADLINE_EXCEEDED` |
+| Any other below 500 | `FAILED_PRECONDITION` |
+| Any other from 500 on, and anything else | `INTERNAL` |
+
+- An `HttpException` of NestJS keeps its status. A list of messages, such as that of a `ValidationPipe`, is joined into one.
+- Below 500 the message of the exception is sent. From 500 on the message is generic, and the error is logged once as `gRPC call failed`, through the `ILogger` under `LOGGER` (also exported by `/grpc`) or else the `ConsoleLogger` of ddd-kit.
+- A stream that fails in the middle ends with the same codes.
+- An `RpcException` with a numeric `code` keeps it, with its message, and is not logged: `new RpcException({ code: status.ALREADY_EXISTS, message: 'Taken' })`. One with only a text, with `UNKNOWN`, `INTERNAL` or `DATA_LOSS`, or that wraps the error of another service, counts as anything else, because its text is not for this client.
+- A handler that answers `null` or something that the message cannot hold ends in `INTERNAL`, also logged. So does an error that a `@GrpcStreamCall` emits.
+
+### Health
+
+With [`HealthModule`](#health), the port serves `grpc.health.v1.Health`, from the same indicators as `/health/ready`. It says `NOT_SERVING` when an indicator fails and while the application closes. Without `HealthModule` there is no health service.
+
+- Ask for the empty name, or for a service such as `notes.v1.Notes`: all have the health of the application. `Check` of an unknown name ends in `NOT_FOUND`.
+- `Watch` tells a change up to 5 seconds late, because it polls the indicators while someone watches.
+- It needs no credentials and has no rate limit, and `Check` runs your indicators. Keep the port off the public network.
+
+### Reflection
+
+`reflection: true` lets tools such as `grpcurl` list the services without the `.proto` files. **It needs no credentials, so keep it off in a public environment.**
+
+### Streams
+
+- When the client cancels a call or its deadline passes, the `Observable` that the handler returned is unsubscribed. Release what it holds in its teardown.
+- A handler that returns a `Promise` runs to its end. In a long one, check `cancelled` of the call, the third argument of a `@GrpcMethod`.
+- **The requests of a cancelled stream complete, they do not fail.** A handler that acts on completion, such as with `toArray()`, gets only part of them: check `cancelled` before you change anything.
+
+### Shutdown
+
+On `SIGTERM`, with `app.enableShutdownHooks()`, the port takes no new calls and the calls in progress finish, before the modules are destroyed. Those still running after `gracePeriod` are cut.
+
+- A stream that never ends holds the shutdown for the whole `gracePeriod`.
+- The HTTP server closes after the calls have drained. Give the process more time to stop than `gracePeriod`.
+
+### A client in a test
+
+It calls the application through the port, with `@grpc/grpc-js`:
+
+```ts
+import { fileURLToPath } from 'node:url';
+import { credentials, loadPackageDefinition, Metadata, type ServiceClientConstructor, type ServiceError } from '@grpc/grpc-js';
+import { loadSync } from '@grpc/proto-loader';
+import type { INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { connectGrpc } from '@jsisques/nestjs-kit/grpc';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+
+const protoPath = fileURLToPath(new URL('./notes.proto', import.meta.url));
+let app: INestApplication;
+let client: InstanceType<ServiceClientConstructor>;
+
+beforeAll(async () => {
+  app = await NestFactory.create(AppModule, { logger: false });
+  connectGrpc(app, { url: '127.0.0.1:50051', package: 'notes.v1', protoPath });
+  await app.startAllMicroservices();
+
+  const { notes } = loadPackageDefinition(loadSync(protoPath)) as unknown as {
+    notes: { v1: { Notes: ServiceClientConstructor } };
+  };
+  client = new notes.v1.Notes('127.0.0.1:50051', credentials.createInsecure());
+});
+
+afterAll(async () => {
+  client.close();
+  await app.close();
+});
+
+it('reads a note', async () => {
+  const metadata = new Metadata();
+  metadata.set('x-correlation-id', 'test-1');
+
+  const note = await new Promise((resolve, reject) => {
+    client['Get']!({ id: '1' }, metadata, (error: ServiceError | null, response: unknown) => (error ? reject(error) : resolve(response)));
+  });
+
+  expect(note).toMatchObject({ id: '1' });
+});
+```
+
+### Not covered
+
+Until [#85](https://github.com/JSisques/nestjs-kit/issues/85), a gRPC call has:
+
+- No authentication. Without a guard of your own, anyone who reaches the port can call every method.
+- No rate limit: [`/rate-limit`](#rate-limit) does not count it.
+- No metric and no span of its own. The commands, queries and events that it sends are recorded as always.
+
+There is no gRPC client module.
+
 ## Requirements
 
 - NestJS 12.7 or later
@@ -1577,6 +1795,7 @@ A `Date` arrives as text, as in REST, and the types say so: a transformer cannot
 - For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
 - For `/tracing`: `@opentelemetry/api` 1.10. The SDK that the application starts has its own requirements: 0.303 asks for Node.js `>=22.15`
 - For `/trpc`: `@trpc/server` 11.37.2 or later, within 11.x
+- For `/grpc`: `@nestjs/microservices` 12.7 or later within 12.x, `@grpc/grpc-js` 1.14.7 or later within 1.x, `@grpc/proto-loader` 0.8.1 or later within 0.8.x, `grpc-health-check` 2.x with `HealthModule` and `@grpc/reflection` 1.x with `reflection`
 
 ## Documentation
 
