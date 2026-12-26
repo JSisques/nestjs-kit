@@ -7,12 +7,16 @@ type TracedEvent = IntegrationEvent & { readonly traceContext?: unknown };
 
 // The event comes from a queue, so anything can be in its trace context, and it must still be delivered.
 const parentOf = ({ traceContext }: TracedEvent): Context => {
-  if (typeof traceContext !== 'object' || traceContext === null) return context.active();
+  const active = context.active();
+  if (typeof traceContext !== 'object' || traceContext === null) return active;
   try {
-    return propagation.extract(context.active(), traceContext);
+    const parent = propagation.extract(active, traceContext);
+    // Only the trace: the outbox stores no baggage, so whoever wrote to the queue put it there.
+    const baggage = propagation.getBaggage(active);
+    return baggage ? propagation.setBaggage(parent, baggage) : propagation.deleteBaggage(parent);
   } catch {
     // A propagator of the application may not expect what is there.
-    return context.active();
+    return active;
   }
 };
 
@@ -41,7 +45,9 @@ export const openTelemetryTracing: ITracing = {
     const traceContext: Record<string, string> = {};
     // Without the baggage, which can hold private data.
     propagation.inject(propagation.deleteBaggage(context.active()), traceContext);
-    return Object.keys(traceContext).length === 0 ? event : ({ ...event, traceContext } as TracedEvent);
+    if (Object.keys(traceContext).length === 0) return event;
+    // As it is stored without a trace: an event can have its own `toJSON`, which a copy loses.
+    return { ...(JSON.parse(JSON.stringify(event)) as object), traceContext };
   },
 
   traceIds() {

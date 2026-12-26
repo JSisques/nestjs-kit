@@ -171,7 +171,7 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Information disclosure | Anyone reads the events in Redis, its dumps or a dashboard | None: jobs are stored in clear | Do not put secrets in payloads |
 | Information disclosure | Failed jobs keep events and error text for good | None: the kit does not delete them | Delete them once they are not needed |
 | Information disclosure | The log holds the error of a handler or of Redis | It goes only to the log | Restrict who can read the log |
-| Tampering | A job carries the `traceContext` of another trace, and its spans appear there | An invalid one is ignored | Consume only from trusted sources |
+| Tampering | A job carries the `traceContext` of another trace, and its spans appear there | An invalid one is ignored, and so is any baggage in it | Consume only from trusted sources |
 | Denial of service | Redis deletes jobs when its memory is full | None in the kit: BullMQ only warns | Set `maxmemory-policy noeviction` |
 | Denial of service | A subscriber is down and its queue grows | None | Watch the length of the queues |
 | Denial of service | A job that can never be processed comes back every 5 seconds | A failing handler makes a dead letter instead. A broken envelope fails at once | Watch the log for `Integration event will be delivered again` |

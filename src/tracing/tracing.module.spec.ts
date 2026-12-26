@@ -39,6 +39,8 @@ const propagator = new CompositePropagator({ propagators: [new W3CTraceContextPr
 
 const entries: Entry[] = [];
 const handled: IntegrationEvent[] = [];
+/** The keys of the active baggage in each run of the consumer. */
+const baggages: (string[] | undefined)[] = [];
 const apps: TestingModule[] = [];
 
 beforeAll(() => {
@@ -58,6 +60,7 @@ beforeEach(() => {
   exporter.reset();
   entries.length = 0;
   handled.length = 0;
+  baggages.length = 0;
 });
 
 afterEach(async () => {
@@ -161,6 +164,7 @@ const contract = {
 @IntegrationEventHandler(contract)
 class OrderShippedHandler {
   async handle(event: IntegrationEvent): Promise<void> {
+    baggages.push(propagation.getActiveBaggage()?.getAllEntries().map(([key]) => key));
     handled.push(event);
   }
 }
@@ -294,6 +298,17 @@ it('should continue the trace of the event in a consumer span, without handing i
   expect(span('OrderShippedHandler').spanContext().traceId).toBe(TRACE_ID);
   expect(parentOf(span('OrderShippedHandler'))).toBe(PARENT_ID);
   expect(handled).toStrictEqual([sent]);
+});
+
+it('should not take baggage from the event, and keep that of the caller', async () => {
+  const { consumer } = await start();
+  const planted = { traceparent: `00-${TRACE_ID}-${PARENT_ID}-01`, baggage: 'planted=1' };
+  const own = propagation.createBaggage({ own: { value: '1' } });
+
+  await consumer.deliver(shipped(planted).raw);
+  await context.with(propagation.setBaggage(context.active(), own), () => consumer.deliver(shipped(planted).raw));
+
+  expect(baggages).toStrictEqual([undefined, ['own']]);
 });
 
 it.each([null, 5, 'broken', [], {}, { traceparent: 5 }, { traceparent: 'broken' }, { baggage: 5, tracestate: {} }])(

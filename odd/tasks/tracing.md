@@ -41,3 +41,5 @@ Quoted from issue #80:
 - L2 (T1 evidence): RED with an empty `TracingModule`, 19 failures in `src/tracing`; GREEN, `pnpm check` passes with 1145 tests. The parent read the whole diff.
 - L3 (T2 evidence, S8-S10): the example of the README ran with the packed kit against Jaeger, PostgreSQL and Redis containers, as ES modules, on Node.js 22.24 (Express), 24.24 (Fastify) and 26.15 (Express), and with the loader hook on the three with either adapter. One trace held the HTTP request, the command with its SQL and commit, the query, and both attempts of the consumer; the pending spans were sent on SIGTERM. HTTP and `pg` do not need the loader hook. No instrumentation declares support for BullMQ 6, and none is needed.
 - L4 (verification): an independent verifier found no defect. It ran one probe on `main` and on the branch, without `TracingModule`: buses, consumer, outbox and logs behave the same.
+- L5 (review): the native review approved, with two suggestions: the consumer took baggage from `traceContext`, and an event with its own `toJSON` was stored without it.
+- L6 (user, verbatim): "Corrige los dos avisos si". Fixed, with tests that failed before.

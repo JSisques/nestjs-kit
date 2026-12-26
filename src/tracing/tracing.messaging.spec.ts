@@ -173,6 +173,26 @@ describe('TracingModule with an SDK', () => {
     context.disable();
   });
 
+  it('should store an event with its own toJSON as it does without a trace', async () => {
+    const app = await start({});
+    const event = Object.assign(Object.create({ toJSON: () => ({ ...orderPlaced(), payload: 'public' }) }), orderPlaced()) as IntegrationEvent;
+
+    try {
+      const outbox = app.get<IOutbox>(OUTBOX);
+
+      await trace.getTracer('app').startActiveSpan('append', async (span) => {
+        await app.get<TypeOrmUnitOfWork>(UNIT_OF_WORK).run(() => outbox.append(event));
+        span.end();
+      });
+
+      const [entry] = await outbox.readPending();
+      expect(entry?.event).toMatchObject({ payload: 'public', traceContext: { traceparent: expect.any(String) } });
+      await outbox.markSent(entry!.id);
+    } finally {
+      await app.close();
+    }
+  }, 60_000);
+
   it('should continue the trace of the command in the consumer, after a retry and a replay', async () => {
     const app = await start({
       relay: { queues: ['orders'], intervalMs: 20 },

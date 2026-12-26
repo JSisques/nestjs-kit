@@ -4,7 +4,8 @@ import type { IntegrationEvent } from '@jsisques/ddd-kit/application';
 export interface ITracing {
   /** With an `event`, the span of its consumer, which continues the trace that the event carries. */
   runInSpan<T>(name: string, fn: () => Promise<T>, event?: IntegrationEvent): Promise<T>;
-  withTraceContext(event: IntegrationEvent): IntegrationEvent;
+  /** What to store as JSON for the event. */
+  withTraceContext(event: IntegrationEvent): object;
   traceIds(): { trace_id?: string; span_id?: string };
 }
 
@@ -18,6 +19,6 @@ export const installTracing = (tracing: ITracing): void => {
 export const runInSpan = <T>(name: string, fn: () => Promise<T>, event?: IntegrationEvent): Promise<T> =>
   installed ? installed.runInSpan(name, fn, event) : fn();
 
-export const withTraceContext = (event: IntegrationEvent): IntegrationEvent => installed?.withTraceContext(event) ?? event;
+export const withTraceContext = (event: IntegrationEvent): object => installed?.withTraceContext(event) ?? event;
 
 export const traceIds = (): ReturnType<ITracing['traceIds']> => installed?.traceIds() ?? {};
