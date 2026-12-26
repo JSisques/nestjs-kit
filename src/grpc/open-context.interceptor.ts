@@ -49,6 +49,8 @@ export const openContext = (moduleRef: ModuleRef): ServerInterceptor => (method,
       next({
         onReceiveMetadata: (metadata, next) => {
           const headers = metadata.getMap() as IncomingHttpHeaders;
+          // Only for browsers: a credential of /auth in a cookie is not one here.
+          delete headers.cookie;
           const { responseCorrelationId, ...context } = executionContextFromHeaders(headers);
           const { correlationId: id, causationId, userId, tenantId } = context;
           correlationId = responseCorrelationId;
