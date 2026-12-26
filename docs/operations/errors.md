@@ -225,7 +225,7 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
 | `GraphQL request failed` | `error` | An error of GraphQL with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/graphql/format-errors.ts`) |
-| `tRPC call failed` | `error` | A call of tRPC with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/trpc/trpc-endpoint.ts`) |
+| `tRPC call failed` | `error` | A call of tRPC with a status of 500 or more, except one that its client cancelled and a subscription refused during the shutdown; `error`, `path` and `correlationId` say which and why (`src/trpc/trpc-endpoint.ts`) |
 | `gRPC call failed` | `error` | A call failed with a status of 500 or more; `error`, `code`, `method` and `correlationId` say which and why (`src/grpc/log-failure.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
