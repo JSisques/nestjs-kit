@@ -83,6 +83,7 @@ sequenceDiagram
 - **Events without a handler skip the pipeline**, so they do not fill the inbox.
 - **The relay never runs twice at once.** It waits for a pass to end, then `intervalMs`.
 - **It closes in `onModuleDestroy`**, before the database closes on application shutdown. The relay takes no new entry, also in the middle of a long backlog, and the worker waits for its running jobs.
+- **The worker starts once it has both of its connections.** BullMQ would take the first job with the main one alone, and a close before the blocking one is ready would leave that job active.
 - **The shutdown does not wait for Redis.** BullMQ and ioredis keep a command until Redis is back, and `close` of a worker waits for it. So without a connection the module waits only for the handlers and then disconnects. A queue that never connected is closed first, which rejects its publication.
 - **An outage is logged once** per queue and worker, because ioredis emits an error on every attempt to reconnect.
 

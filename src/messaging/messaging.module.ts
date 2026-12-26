@@ -181,7 +181,8 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
         this.jobs.add(running);
         return running.finally(() => this.jobs.delete(running));
       },
-      { connection: this.options.connection, concurrency },
+      // BullMQ would take the first job with the main connection alone, and `closeWorker` could not finish it.
+      { connection: this.options.connection, concurrency, autorun: false },
     );
     const backend = worker.getBackend();
     let blocking: RedisClient | undefined;
@@ -190,6 +191,11 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       () => {},
     );
     this.worker = { worker, client: watch(worker, backend.client, toLogger(this.moduleRef)), blockingClient: () => blocking };
+    void worker.waitUntilReady().then(
+      () => worker.run().catch((error: Error) => worker.emit('error', error)),
+      // Already emitted as an error.
+      () => {},
+    );
   }
 
   private async process(job: Job): Promise<void> {
