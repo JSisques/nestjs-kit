@@ -1498,8 +1498,10 @@ changes: trpc.procedure.subscription(async function* ({ signal }) {
 
 - **Pass `signal` to whatever the generator waits for.** It is aborted when the client leaves. Without it, the generator only ends at its next `yield`.
 - **It ends after `maxSubscriptionMs`,** and the client reconnects and is authenticated again. Until then, a token that expires or is revoked keeps its subscription. To lose no event in between, use [`tracked`](https://trpc.io/docs/server/subscriptions#tracked) of tRPC.
+- **It writes a ping every 15 seconds while it has no events,** so that a proxy does not close it for being idle: keep the idle timeout of the proxy above that. The client does not see it as an event. If nothing arrives for 45 seconds, the client of tRPC reconnects on its own.
+- **A client that vanishes keeps its place until `maxSubscriptionMs`,** such as after a change of network, because nothing tells the server. If it has no other place left when it reconnects, it waits for that one: leave room in `maxSubscriptions`, or lower `maxSubscriptionMs`.
 - **It ends when the application shuts down,** so it does not hold it. The client reconnects to another instance.
-- **Its errors are events of a 200.** Read the status in `error.data.problem.status`. Over `maxSubscriptions` it is 429.
+- **Its errors are events of a 200.** Read the status in `error.data.problem.status`. Over `maxSubscriptions` it is 429, and the client of tRPC tries again every few seconds until a place is free.
 - **Behind a proxy, trust it** as in [`/rate-limit`](#client-and-proxy). Otherwise every anonymous client has the address of the proxy, and they share one `maxSubscriptions`.
 
 Use a subscription for whatever stays open. A query that returns a generator, for `httpBatchStreamLink`, has none of these limits.
@@ -1531,7 +1533,7 @@ export const client = createTRPCClient<AppRouter>({
 
 - **`maxItems` has to be `maxBatchSize` or less.** The client then splits a longer batch.
 - **A cookie** needs `credentials` when the API is in another origin, as above. **A token** goes in the `headers` option of `httpBatchLink`. The `EventSource` of browsers sends no headers, so a subscription with a token needs [another one](https://trpc.io/docs/client/links/httpSubscriptionLink#custom-headers-through-ponyfill). The kit does not read `connectionParams`.
-- **A subscription that is rejected** with 401, 403 or 429 ends in `onError`. The client only tries again on its own when the connection is lost, or from 500 on.
+- **A subscription that is rejected** with 401 or 403 ends in `onError`. The client only tries again on its own when the connection is lost, over `maxSubscriptions`, or from 500 on. Meanwhile the error is in `onConnectionStateChange`, not in `onError`.
 - **The errors** become those of REST with `toProblemDetailsErrorFromTRPC` of ddd-kit:
 
 ```ts

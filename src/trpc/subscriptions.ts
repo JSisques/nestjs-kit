@@ -7,6 +7,13 @@ import { OPTIONS, type ITrpcOptions } from './options.js';
 // What a client that has stopped reading gets to take the end of its stream.
 const GRACE_MS = 1000;
 
+/** The client has no place left. One that a dead connection holds is free again after `maxSubscriptionMs`. */
+export class TooManySubscriptionsException extends HttpException {
+  constructor() {
+    super('Too many subscriptions', 429);
+  }
+}
+
 /** The subscriptions that are open in this instance. */
 export class Subscriptions implements BeforeApplicationShutdown {
   private readonly counts = new Map<string, number>();
@@ -23,7 +30,7 @@ export class Subscriptions implements BeforeApplicationShutdown {
     // The client left while it was being authenticated: `close` will not fire again.
     if (response.destroyed) return;
     const count = this.counts.get(client) ?? 0;
-    if (count >= this.options.maxSubscriptions) throw new HttpException('Too many subscriptions', 429);
+    if (count >= this.options.maxSubscriptions) throw new TooManySubscriptionsException();
     this.counts.set(client, count + 1);
     let timer: NodeJS.Timeout;
     const end = () => {

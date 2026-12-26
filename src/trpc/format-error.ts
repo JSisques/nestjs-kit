@@ -2,8 +2,10 @@ import { ErrorStatusRegistry } from '@jsisques/ddd-kit/transport';
 import { toTRPCError, trpcErrorFormatter, type ITRPCErrorShape, type ITRPCProblem } from '@jsisques/ddd-kit/trpc';
 import { HttpException } from '@nestjs/common';
 import { TRPCError, type TRPCDefaultErrorShape } from '@trpc/server';
+import { TRPC_ERROR_CODES_BY_KEY } from '@trpc/server/rpc';
 
 import { describeHttpError, HttpStatusError } from '../shared/describe-http-error.js';
+import { TooManySubscriptionsException } from './subscriptions.js';
 
 /** What was thrown: tRPC wraps it, with its message. A `TRPCError` thrown on purpose is itself. */
 export const unwrap = (error: TRPCError): unknown => {
@@ -34,5 +36,8 @@ export function formatError(
 ): ITRPCErrorShape {
   const mapped = toClientError(error, registry);
   const formatted = trpcErrorFormatter(registry)({ error: mapped.error, shape });
-  return { ...formatted, data: { ...formatted.data, problem: mapped.problem } };
+  const data = { ...formatted.data, problem: mapped.problem };
+  // The client of tRPC reads this number to know whether to try again, and it stops with that of a 429.
+  if (unwrap(error) instanceof TooManySubscriptionsException) return { ...formatted, code: TRPC_ERROR_CODES_BY_KEY.SERVICE_UNAVAILABLE, data };
+  return { ...formatted, data };
 }
