@@ -674,18 +674,23 @@ describe('MessagingModule without Redis', () => {
     expect(proxy.attempts).toBe(attempts);
   }, 20_000);
 
-  // After 6 s, BullMQ gives up its wait for jobs on its own.
-  it.each([300, 7_000])('should finish the running job, and take no other, when only the blocking connection is lost, %s ms before it ends', async (ms) => {
+  // With room for another job, the worker waits for one while the handler runs. After 6 s, BullMQ gives up that wait on its own.
+  it.each([
+    [1, 300],
+    [2, 300],
+    [2, 7_000],
+  ])('should finish the running job, and take no other, with concurrency %s, when only the blocking connection is lost, %s ms before it ends', async (concurrency, ms) => {
     const proxy = (await Proxy.start()).restore();
     const name = queueName();
     const handled = new Handled();
     const running = gate();
     handled.work = () => running.closed;
-    // With room for another job, the worker waits for one while the handler runs.
     const { close } = await start(
-      { connection: proxy.connection, consumer: { queue: name, concurrency: 2 } },
+      { connection: proxy.connection, consumer: { queue: name, concurrency } },
       { handlers: [handlerOf(handled)] },
     );
+    // Idle first, so that it has used its blocking connection.
+    await sleep(100);
     await open(name).add('order.placed', event(1));
     await until(() => expect(handled.events).toHaveLength(1));
     await sleep(100);
