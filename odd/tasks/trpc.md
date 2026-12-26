@@ -25,6 +25,8 @@ Quoted from issue #83 and the owner's answers:
 - S16 (owner's answer, open subscriptions per client): "Opción obligatoria maxSubscriptions": "Límite por usuario, o por IP si es anónimo, en cada instancia. Al superarlo responde 429. Obligatoria, como maxBatchSize."
 - S17 (owner's answer, token that expires): "Duración máxima configurable": "El servidor cierra la conexión al cumplirse el plazo y el cliente reconecta, lo que vuelve a autenticar."
 
+- S18: "`const routers = { notes: NoteRouter }; export type AppRouter = TrpcRouterOf<typeof routers>;`", "the routers are listed in one object and not discovered with a decorator". So the client calls `client.notes.create`.
+
 The API of the issue is the target: `TrpcModule.forRoot({ routers, maxBatchSize: 10 })`, `type AppRouter = TrpcRouterOf<typeof routers>`, `readonly router = trpc.router({ create: trpc.procedure.input(schema).mutation(...) })` in an `@Injectable()` class.
 
 ## Design
@@ -44,11 +46,13 @@ The API of the issue is the target: `TrpcModule.forRoot({ routers, maxBatchSize:
 
 ## Tasks
 
-- [ ] T1 (S1-S12, S14-S17) Module, tests, exports, `src/cqrs/imports.spec.ts`. One writer. Branch `feat/trpc`. Risk: item 2 (authentication and permissions).
-- [ ] T2 (S13) README, ADR-0023, `docs/features/trpc/`, index, errors, threat model, glossary, c4, roadmap. After T1.
+- [x] T1 (S1-S12, S14-S18) Module, tests, exports, `src/cqrs/imports.spec.ts`. One writer. Branch `feat/trpc`. Risk: item 2 (authentication and permissions).
+- [x] T2 (S13) README, ADR-0023, `docs/features/trpc/`, index, errors, threat model, glossary, c4, roadmap. After T1.
 
 ## Log
 
 - L1 (user, verbatim): "Tenemos que hacer esta issue https://github.com/JSisques/nestjs-kit/issues/83"
 - L2 (user): from the questionnaire, the answers quoted in S16 and S17.
 - L3: the issue was blocked until ddd-kit published `/trpc`. Version 0.8.0 was published on 2026-12-26 with it.
+- L4: the first version of T1 took an array of routers and merged them, because S18 was missing here. Corrected before the first commit of the module.
+- L5 (T1 evidence): code in dd35feb. RED with no-op stubs, 121 failures; 8 more for S18. GREEN: `pnpm check` passes, 1277 tests. Found on the way: Fastify rejects a named wildcard and an empty JSON body, and an idle SSE connection held the shutdown for 2 s.

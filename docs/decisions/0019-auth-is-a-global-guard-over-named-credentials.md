@@ -27,6 +27,7 @@ status: current
 | GraphQL: what the client sees | 200, with `UNAUTHORIZED` and 401 or `FORBIDDEN` and 403 in `extensions`, and no `WWW-Authenticate` |
 | GraphQL: fields of an object | `GraphqlModule` does not start if one has `@RequirePermissions` and NestJS would not run its guards |
 | `/mcp` | Keeps its own `AUTHENTICATOR` (ADR-0013). Its principal has the credential `mcp`. It checks `@RequirePermissions` itself, with the same `AUTHORIZER` |
+| `/trpc` | Each procedure calls this guard, which authenticates once per request ([ADR-0023](0023-trpc-routers-are-listed-providers-behind-the-auth-guard.md)) |
 
 ## Context
 

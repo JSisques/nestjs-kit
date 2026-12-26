@@ -47,10 +47,13 @@ status: current
 | MCP | Model Context Protocol, with which an AI client lists and calls the tools of a server | An HTTP API for people or programs | `McpModule` |
 | Tool | A command or query that an MCP client can call | A development tool | `@McpTool`, `IMcpTool` |
 | Complexity | What a GraphQL operation costs, counted field by field before it runs | The time it takes | `maxComplexity` of `GraphqlModule` |
+| Procedure | A query, a mutation or a subscription of a tRPC router | A route, which all of them share | `trpc.procedure` |
+| Batch | Several calls of tRPC in one HTTP request | A batch of domain events in the `EventBus` | `maxBatchSize` |
+| Subscription | A procedure that sends events while the client stays connected | A subscriber of integration events | `maxSubscriptions` |
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
 | Trace | The spans of one operation, also across processes, with the time that each part took | A log, whose entries carry its id | `TracingModule` |
 | Span | One timed part of a trace, such as the run of a handler | An entry of the log | `src/shared/tracing.ts` |
 | Trace id | Identifies one trace. OpenTelemetry creates it | Correlation id, which a client can choose and which exists without OpenTelemetry | `trace_id` in the logs |
 | Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal`, `currentPrincipal` |
 | Credential | What proves the user of a request, such as a session or a token, by the name that the application gives it | The principal, which it proves | `IAuthOptions.credentials`, `ICurrentPrincipal.credential` |
-| Permission | A text that a route, a GraphQL resolver or an MCP tool asks for and the `IAuthorizer` of the application grants or denies | A role, which only the application knows | `@RequirePermissions`, `AUTHORIZER` |
+| Permission | A text that a route, a GraphQL resolver, a tRPC procedure or an MCP tool asks for and the `IAuthorizer` of the application grants or denies | A role, which only the application knows | `@RequirePermissions`, `requirePermissions`, `AUTHORIZER` |
