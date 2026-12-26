@@ -15,6 +15,8 @@ sources:
   - src/auth/**
   - src/rate-limit/**
   - src/shared/rate-limit.ts
+  - src/tracing/**
+  - src/shared/tracing.ts
   - src/shared/authenticate.ts
   - src/shared/bearer-token.ts
   - src/shared/describe-http-error.ts
@@ -169,6 +171,7 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Information disclosure | Anyone reads the events in Redis, its dumps or a dashboard | None: jobs are stored in clear | Do not put secrets in payloads |
 | Information disclosure | Failed jobs keep events and error text for good | None: the kit does not delete them | Delete them once they are not needed |
 | Information disclosure | The log holds the error of a handler or of Redis | It goes only to the log | Restrict who can read the log |
+| Tampering | A job carries the `traceContext` of another trace, and its spans appear there | An invalid one is ignored, and so is any baggage in it | Consume only from trusted sources |
 | Denial of service | Redis deletes jobs when its memory is full | None in the kit: BullMQ only warns | Set `maxmemory-policy noeviction` |
 | Denial of service | A subscriber is down and its queue grows | None | Watch the length of the queues |
 | Denial of service | A job that can never be processed comes back every 5 seconds | A failing handler makes a dead letter instead. A broken envelope fails at once | Watch the log for `Integration event will be delivered again` |
@@ -195,3 +198,12 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Information disclosure | Anyone reads the addresses or users in Redis | The keys are hashes, and the values counts | A hash of an address or a short id can be guessed |
 | Tampering | Two applications on one Redis share a count | None: the key does not name the application | Set a `keyPrefix` for each |
 | Information disclosure | The log holds the error of Redis | It goes only to the log | Restrict who can read the log |
+
+## 12. Application → destination of the traces of `/tracing`
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Information disclosure | A span reveals a payload, a header or a token | The spans of the kit have only the class of the handler and the name of the error | The spans of other instrumentations are not of the kit: look at what each one records, such as the text of the SQL or the URL |
+| Information disclosure | The baggage of OpenTelemetry ends in the outbox and in Redis | It is left out of `traceContext` | None |
+| Information disclosure | The traces leave through an open network | None: the kit sends nothing. The exporter of the application does | Use TLS and the credentials of the destination in the exporter |
+| Tampering | A client sends a `traceparent` to join or force a trace | None in the kit: the HTTP instrumentation reads it | Never use a trace id as proof of identity. Drop the header in the proxy if clients must not set it |

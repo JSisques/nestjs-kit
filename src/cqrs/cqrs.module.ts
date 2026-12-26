@@ -1,4 +1,4 @@
-import type { Command, IBusMiddleware, ILogger, IMetrics, Query } from '@jsisques/ddd-kit/application';
+import type { Command, IBusMiddleware, IEventHandler, ILogger, IMetrics, Query } from '@jsisques/ddd-kit/application';
 import type { DomainEvent } from '@jsisques/ddd-kit/domain';
 import {
   ConsoleLogger,
@@ -14,6 +14,7 @@ import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
 import { LOGGER } from '../logging/logger.token.js';
 import { assertSingleton } from '../shared/assert-singleton.js';
 import { findProvider } from '../shared/find-provider.js';
+import { runInSpan } from '../shared/tracing.js';
 import type { ICqrsOptions } from './cqrs-options.js';
 import { COMMAND_HANDLED, EVENTS_HANDLED, QUERY_HANDLED } from './decorators.js';
 import { COMMAND_BUS, EVENT_BUS, METRICS, QUERY_BUS } from './tokens.js';
@@ -25,6 +26,9 @@ const NO_METRICS: IMetrics = { increment: () => {}, observe: () => {} };
 /** Provides the buses of ddd-kit and registers their handlers. Import it once, in the root module. */
 @Module({})
 export class CqrsModule implements OnModuleInit {
+  /** The name of the handler of each command and query. */
+  private readonly handlerNames = new Map<unknown, string>();
+
   constructor(
     @Inject(OPTIONS) private readonly options: ICqrsOptions,
     @Inject(DiscoveryService) private readonly discovery: DiscoveryService,
@@ -58,7 +62,13 @@ export class CqrsModule implements OnModuleInit {
   private addMiddlewares(): void {
     const { observability = true, commandMiddlewares = [], queryMiddlewares = [], eventMiddlewares = [] } = this.options;
 
-    // Added first, which makes it the outermost.
+    // Added first, which makes it the outermost: its span holds all the others, such as a unit of work and its commit.
+    const tracing: IBusMiddleware<object> = {
+      handle: (message, next) => runInSpan(this.handlerNames.get(message.constructor) ?? message.constructor.name, next),
+    };
+    this.commands.use(tracing);
+    this.queries.use(tracing);
+
     if (observability) {
       const middleware = new ObservabilityBusMiddleware(
         findProvider<ILogger>(this.moduleRef, LOGGER) ?? new ConsoleLogger(),
@@ -98,7 +108,12 @@ export class CqrsModule implements OnModuleInit {
       registered.add(instance);
       if (command) this.commands.register(command, instance as never);
       if (query) this.queries.register(query, instance as never);
-      for (const event of events ?? []) this.events.subscribe(event, instance as never);
+      for (const message of [command, query]) if (message) this.handlerNames.set(message, type.name);
+      // A span for each handler, which a middleware of the event bus cannot give.
+      const handler = instance as IEventHandler<DomainEvent>;
+      for (const event of events ?? []) {
+        this.events.subscribe(event, { handle: (published) => runInSpan(type.name, () => handler.handle(published)) });
+      }
     }
   }
 }

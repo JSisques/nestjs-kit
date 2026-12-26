@@ -5,6 +5,7 @@ sources:
   - src/cqrs/**
   - src/shared/assert-singleton.ts
   - src/shared/find-provider.ts
+  - src/shared/tracing.ts
 verified: c285564
 status: current
 ---
@@ -29,7 +30,7 @@ flowchart TB
     end
     ports["LOGGER and METRICS"]
     module -->|"Finds with DiscoveryService and registers"| handlers
-    module -->|"Adds as the outermost"| observability
+    module -->|"Adds before those of the application"| observability
     module -->|"Adds inside, in order"| middlewares
     caller -->|"Sends messages to"| buses
     buses -->|"Calls through the middlewares"| handlers
@@ -47,6 +48,7 @@ flowchart TB
 ## Design notes
 
 - **Handlers are singletons.** The buses receive an instance once, so they cannot create one per request ([ADR-0008](../../decisions/0008-bus-observability-is-on-by-default-and-handlers-are-singletons.md)).
+- **Each handler runs in a span** when [tracing](../tracing/README.md) is imported. For commands and queries it is the outermost middleware, also outside the observability.
 - **Registration is by instance.** An instance reached through an alias is registered once.
 - **The buses work inside one process.** Nothing is persisted or retried. For events that go to other processes, see [messaging](../messaging/README.md).
 

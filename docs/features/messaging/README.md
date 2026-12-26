@@ -6,6 +6,7 @@ sources:
   - src/shared/assert-singleton.ts
   - src/shared/find-provider.ts
   - src/shared/messaging-tokens.ts
+  - src/shared/tracing.ts
 verified: c285564
 status: current
 ---
@@ -78,6 +79,7 @@ sequenceDiagram
 ## Design notes
 
 - **The raw event goes through the pipeline**, and the handler checks and parses the payload. So a dead letter keeps what arrived, and can be replayed once the contract or the handler is fixed.
+- **The handler runs in a span** that continues the trace of `traceContext`, when [tracing](../tracing/README.md) is imported. That field stays in the raw event, so a dead letter keeps it and its replay continues the trace, but the handler does not get it.
 - **Events without a handler skip the pipeline**, so they do not fill the inbox.
 - **The relay never runs twice at once.** It waits for a pass to end, then `intervalMs`.
 - **It closes in `onModuleDestroy`**, before the database closes on application shutdown. The relay takes no new entry, also in the middle of a long backlog, and the worker waits for its running jobs.

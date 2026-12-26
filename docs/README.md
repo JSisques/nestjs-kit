@@ -25,6 +25,7 @@
 | [metrics](features/metrics/README.md) | Records `IMetrics` and serves it to Prometheus | [Scrape](features/metrics/README.md#flow-of-a-scrape) |
 | [messaging](features/messaging/README.md) | Sends the outbox and handles events over BullMQ | [Event](features/messaging/README.md#flow-of-an-event) |
 | [rate-limit](features/rate-limit/README.md) | Limits the requests of each client | [Request](features/rate-limit/README.md#flow-of-a-request) |
+| [tracing](features/tracing/README.md) | Traces the buses and the messaging with OpenTelemetry | [Event](features/tracing/README.md#flow-of-an-event) |
 
 ## Decisions
 

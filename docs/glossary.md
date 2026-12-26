@@ -18,7 +18,7 @@ status: current
 | Subpath | An entry point of the package, one per module | A route | `package.json:exports` |
 | Execution context | Correlation id, causation id, user and tenant of what is being handled | `ExecutionContext` of NestJS, which describes the call of a handler | `currentExecutionContext()` of ddd-kit |
 | Message | A command, a query or a domain event | A job of a queue | `Command`, `Query`, `DomainEvent` of ddd-kit |
-| Correlation id | Identifies everything that one request causes | Causation id | `x-correlation-id` |
+| Correlation id | Identifies everything that one request causes | Causation id, trace id | `x-correlation-id` |
 | Causation id | The id of the message that directly caused this one; `null` for a request | Correlation id | `causationId` |
 | Command | Asks for a change; it has exactly one handler | Event | `@CommandHandler` |
 | Query | Asks for data; it has exactly one handler | Command | `@QueryHandler` |
@@ -48,6 +48,9 @@ status: current
 | Tool | A command or query that an MCP client can call | A development tool | `@McpTool`, `IMcpTool` |
 | Complexity | What a GraphQL operation costs, counted field by field before it runs | The time it takes | `maxComplexity` of `GraphqlModule` |
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
+| Trace | The spans of one operation, also across processes, with the time that each part took | A log, whose entries carry its id | `TracingModule` |
+| Span | One timed part of a trace, such as the run of a handler | An entry of the log | `src/shared/tracing.ts` |
+| Trace id | Identifies one trace. OpenTelemetry creates it | Correlation id, which a client can choose and which exists without OpenTelemetry | `trace_id` in the logs |
 | Principal | The user and tenant that a token stands for | The execution context, which they fill | `IPrincipal`, `AUTHENTICATOR`, `setPrincipal`, `currentPrincipal` |
 | Credential | What proves the user of a request, such as a session or a token, by the name that the application gives it | The principal, which it proves | `IAuthOptions.credentials`, `ICurrentPrincipal.credential` |
 | Permission | A text that a route, a GraphQL resolver or an MCP tool asks for and the `IAuthorizer` of the application grants or denies | A role, which only the application knows | `@RequirePermissions`, `AUTHORIZER` |

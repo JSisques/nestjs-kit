@@ -3,6 +3,7 @@ title: Logging
 owner: JSisques
 sources:
   - src/logging/**
+  - src/shared/tracing.ts
 verified: c285564
 status: current
 ---
@@ -40,7 +41,7 @@ flowchart LR
 |---|---|---|
 | `LoggingModule` | Global module; `forRoot` and `forRootAsync` | `src/logging/logging.module.ts` |
 | `LOGGER` | Injection token, in its own file so that importing it does not load pino | `src/logging/logger.token.ts` |
-| `createPino` | Level, redact paths and the correlation id of each entry | `src/logging/create-pino.ts` |
+| `createPino` | Level, redact paths, and the correlation id and the ids of the trace of each entry | `src/logging/create-pino.ts` |
 | `PinoLogger` | `ILogger` over pino | `src/logging/pino-logger.ts` |
 | `NestPinoLogger` | `LoggerService` over pino: separates the context and the stack from the arguments of NestJS | `src/logging/nest-pino-logger.ts` |
 | `write` | Writes one entry, and never throws | `src/logging/write.ts` |
@@ -48,7 +49,7 @@ flowchart LR
 
 ## Design notes
 
-- **The correlation id of the context wins.** It overrides a field of the entry with the same name (`mixinMergeStrategy` in `createPino`).
+- **The ids win.** The correlation id, `trace_id` and `span_id` override a field of the entry with the same name (`mixinMergeStrategy` in `createPino`).
 - **Losing an entry never fails the operation.** When the fields cannot be read, `write` logs the message with `fields: "[unserializable fields]"`. When the destination also throws, the entry is dropped in silence.
 - **Requests are summarized, not redacted in depth.** A whole request reaches the credentials through its socket and its parser, in more places than redact paths can name.
 
@@ -65,7 +66,7 @@ NestJS levels map to pino as follows:
 
 ## Depends on / used by
 
-- Uses: `pino` (optional peer) and `currentExecutionContext` of ddd-kit.
+- Uses: `pino` (optional peer), `currentExecutionContext` of ddd-kit, and the ids of the trace that [tracing](../tracing/README.md) gives through `src/shared/tracing.ts`.
 - [cqrs](../cqrs/README.md), [http](../http/README.md), [health](../health/README.md), [mcp](../mcp/README.md), [graphql](../graphql/README.md), [metrics](../metrics/README.md) and [messaging](../messaging/README.md) import only the `LOGGER` token, and write with the `ConsoleLogger` of ddd-kit when nothing provides it.
 
 ## See also
