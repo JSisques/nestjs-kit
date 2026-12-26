@@ -32,3 +32,4 @@ Each file records one decision: what was decided, why, and what it costs. The nu
 | [0019](0019-auth-is-a-global-guard-over-named-credentials.md) | `/auth` is a global guard over named credentials | Accepted |
 | [0020](0020-messaging-uses-bullmq.md) | Messaging uses BullMQ | Accepted |
 | [0021](0021-typeorm-writes-through-the-manager-of-the-unit-of-work.md) | TypeORM writes go through the manager of the unit of work | Accepted |
+| [0022](0022-the-rate-limit-runs-before-authentication.md) | One rate limit, before authentication | Accepted |
