@@ -16,6 +16,7 @@ import {
   Controller,
   Get,
   Global,
+  HttpException,
   Inject,
   Injectable,
   Module,
@@ -210,6 +211,10 @@ class EventsRouter {
       .input(ticksInput)
       .subscription(({ input, signal }) => ticks(input, signal)),
     idle: trpc.procedure.subscription(({ signal }) => idle(signal)),
+    busy: trpc.publicProcedure.subscription((): AsyncIterable<number> => {
+      ran.push('busy');
+      throw new HttpException('Too many exports', 429);
+    }),
     refused: trpc.publicProcedure.subscription((): AsyncIterable<number> => {
       throw new Error('s3cret broker');
     }),
@@ -1043,6 +1048,23 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     await vi.waitFor(() => expect(onData).toHaveBeenCalled());
     subscription.unsubscribe();
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('should not let the client of tRPC try again after a 429 of the procedure', async () => {
+    await start();
+    const api = createTRPCClient<AppRouter>({ links: [httpSubscriptionLink({ url: `${url}/trpc`, EventSource: FetchEventSource as never })] });
+
+    const error = await new Promise((resolve) => {
+      const subscription = api.events.busy.subscribe(undefined, { onError: resolve });
+      // Without an error, it would try again for ever.
+      setTimeout(() => {
+        subscription.unsubscribe();
+        resolve(undefined);
+      }, 500);
+    });
+
+    expect(error).toMatchObject({ data: { problem: { status: 429 } } });
+    expect(ran).toStrictEqual(['busy']);
   });
 
   it('should not count a subscription whose client left before it opened', async () => {
