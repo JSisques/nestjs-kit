@@ -68,6 +68,9 @@ interface IGrpcPattern {
   readonly rpc?: string;
 }
 
+/** `GetNote`, `get_note` and the `getNote` that grpc-js adds are one method, which a controller can name in either way. */
+const sameMethod = (a: string, b: string): boolean => a.replaceAll('_', '').toLowerCase() === b.replaceAll('_', '').toLowerCase();
+
 /** Of a bounded size, and no personal data in Redis. */
 const hash = (key: unknown): string => createHash('sha256').update(JSON.stringify(key)).digest('hex');
 
@@ -195,13 +198,13 @@ export class RateLimitModule implements IGrpcLimiter, OnApplicationShutdown {
   }
 
   private grpcMethod(path: string): IMatchedRoute {
-    const [, service = '', rpc] = path.split('/');
+    const [, service = '', rpc = ''] = path.split('/');
     const rules: (RateLimitRule | undefined)[] = [];
     for (const handler of this.handlers()) {
       const patterns = Reflect.getMetadata(PATTERN_METADATA, handler) as (IGrpcPattern | string)[] | undefined;
       // A controller can name its service without the package, or with a part of it.
       const serves = patterns?.some(
-        (pattern) => typeof pattern === 'object' && pattern.rpc === rpc && `.${service}`.endsWith(`.${pattern.service}`),
+        (pattern) => typeof pattern === 'object' && sameMethod(pattern.rpc ?? '', rpc) && `.${service}`.endsWith(`.${pattern.service}`),
       );
       if (serves) rules.push(Reflect.getMetadata(RATE_LIMIT, handler) as RateLimitRule | undefined);
     }

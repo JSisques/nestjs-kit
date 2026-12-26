@@ -2,7 +2,7 @@ import 'reflect-metadata';
 
 import { Metadata, status as GrpcStatus, type ServerDuplexStream } from '@grpc/grpc-js';
 import { UnauthenticatedException } from '@jsisques/ddd-kit/transport';
-import { Controller, Get, Module, type INestApplication } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Module, type Type } from '@nestjs/common';
 import { GrpcMethod, GrpcStreamCall, GrpcStreamMethod } from '@nestjs/microservices';
 import { map, type Observable } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -81,13 +81,13 @@ describe.each(adapters)('connectGrpc with RateLimitModule on %s', (_name, adapte
   let started: IStarted | undefined;
   let api: ReturnType<typeof notesClient>;
 
-  const start = async (options: Partial<IRateLimitOptions> = {}, configure?: (app: INestApplication) => void) => {
+  const start = async (options: Partial<IRateLimitOptions> = {}, controller: Type = NotesController) => {
     @Module({
       imports: [ContextModule, LoggerModule, HttpErrorsModule.forRoot(), HealthModule.forRoot(), RateLimitModule.forRoot({ limit: 2, windowMs: 60_000, ...options })],
-      controllers: [NotesController],
+      controllers: [controller],
     })
     class AppModule {}
-    started = await create(AppModule, { adapter, options: { reflection: true }, ...(configure ? { configure } : {}) });
+    started = await create(AppModule, { adapter, options: { reflection: true } });
     await started.app.startAllMicroservices();
     await started.app.listen(0, '127.0.0.1');
     api = notesClient(started.port);
@@ -162,6 +162,28 @@ describe.each(adapters)('connectGrpc with RateLimitModule on %s', (_name, adapte
     expect([await call(), await call(), await call()]).toStrictEqual([OK, OK, RESOURCE_EXHAUSTED]);
   });
 
+  // grpc-js names each method in camelCase too, and NestJS accepts it.
+  it('should follow the decorators of a method named in camelCase', async () => {
+    @Controller()
+    class CamelController {
+      @RateLimit({ limit: 1, windowMs: 60_000 })
+      @GrpcMethod('Notes', 'unary')
+      one(note: INote): ISeen {
+        return seen(note);
+      }
+
+      @SkipRateLimit()
+      @GrpcMethod('Notes', 'open')
+      two(note: INote): ISeen {
+        return seen(note);
+      }
+    }
+    await start({}, CamelController);
+
+    expect([await call(), await call()]).toStrictEqual([OK, RESOURCE_EXHAUSTED]);
+    for (let i = 0; i < 3; i += 1) expect((await api.open().done).status.code).toBe(OK);
+  });
+
   it('should never limit nor count the health and the reflection', async () => {
     await start();
     const { protoPath } = await import('grpc-health-check');
@@ -204,6 +226,18 @@ describe.each(adapters)('connectGrpc with RateLimitModule on %s', (_name, adapte
     expect([status.code, status.details.includes('database')]).toStrictEqual([GrpcStatus.INTERNAL, false]);
     expect(logged).toMatchObject([{ message: 'gRPC call failed', fields: { method: '/notes.v1.Notes/Unary' } }]);
     expect(ran).toStrictEqual([]);
+  });
+
+  it('should answer an error of the key function whose message cannot be encoded', async () => {
+    await start({
+      key: () => {
+        throw new BadRequestException(`Unknown tenant ${'😀'.slice(0, 1)}`);
+      },
+    });
+
+    const { status } = await api.unary({}, new Metadata(), { deadline: Date.now() + 1_000 }).done;
+
+    expect([status.code, status.details]).toStrictEqual([GrpcStatus.INVALID_ARGUMENT, 'Unknown tenant \ufffd']);
   });
 
   it('should open up to 100 streams in a connection, and the next one when one ends', async () => {

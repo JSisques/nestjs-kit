@@ -64,6 +64,8 @@ export const openContext = (moduleRef: ModuleRef, modules: ICallModules): Server
       const { code, details } = toGrpcError(undefined, new ErrorStatusRegistry());
       status = { ...sent, code, details };
     }
+    // grpc-js throws on a text with half a character, such as one cut in an emoji, and the call would never end.
+    if (status.details) status = { ...status, details: status.details.toWellFormed() };
     end(status.code ?? GrpcStatus.UNKNOWN);
     // Without an answer before it, the status is the only thing sent. Metadata of its own would tell the client
     // that the call was answered, and gRPC clients only retry those that were not.
