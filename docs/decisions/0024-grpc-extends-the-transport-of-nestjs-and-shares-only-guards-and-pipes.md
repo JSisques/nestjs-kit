@@ -5,7 +5,7 @@ sources:
   - src/grpc/**
   - src/health/health.module.ts
   - src/context/request-message.ts
-verified: 88e4191
+verified: 133a561
 status: current
 ---
 
@@ -20,6 +20,8 @@ status: current
 |---|---|
 | Transport | `KitGrpcServer` extends `ServerGrpc` of NestJS. `connectGrpc` adds it to the HTTP application, on a port of its own |
 | Context | A server interceptor of grpc-js opens it and runs every event of the call inside, so it is there before the guards. It adds `x-correlation-id` to the answer, or to the trailers of a call that fails before one |
+| Limits and metrics | In the same interceptor: it runs before the message is read and sees the final status. `/rate-limit` and `/metrics` give it what to call, by tokens of `src/shared`, so `/grpc` loads neither ioredis nor OpenTelemetry |
+| Streams | Up to 100 open calls per connection, unless `channelOptions` says otherwise. grpc-js has no limit |
 | Global enhancers | The guards and pipes of the application apply, read from its `ApplicationConfig` on each use. Its filters and interceptors do not |
 | Errors | One global filter on the microservice, with the codes of ddd-kit. The interceptor hides and logs the failures that never reach it, such as a `null` answer |
 | Health | Handlers of the kit over the service definition of `grpc-health-check`. `Check` runs the readiness of `HealthModule`, and `Watch` polls while someone watches. No `HealthModule`, no health service |
@@ -29,7 +31,7 @@ status: current
 
 ## Context
 
-The kit serves the gRPC methods of an application that also serves HTTP ([#84](https://github.com/JSisques/nestjs-kit/issues/84)). Authentication, limits, metrics and traces of the calls are [#85](https://github.com/JSisques/nestjs-kit/issues/85). NestJS has a gRPC transport, but a hybrid application gives its microservice all of its global enhancers or none, and closes it after it has destroyed its modules.
+The kit serves the gRPC methods of an application that also serves HTTP ([#84](https://github.com/JSisques/nestjs-kit/issues/84)). Authentication, limits, metrics and traces of the calls came with [#85](https://github.com/JSisques/nestjs-kit/issues/85). NestJS has a gRPC transport, but a hybrid application gives its microservice all of its global enhancers or none, and closes it after it has destroyed its modules.
 
 | Alternative | Why not |
 |---|---|
@@ -49,4 +51,5 @@ The kit serves the gRPC methods of an application that also serves HTTP ([#84](h
 - `startAllMicroservices()` starts the modules, which plain NestJS leaves for `listen()`. What configures HTTP between both, a global guard too, has no effect on the routes. The README warns about it. The other way round, the calls would reach modules that have not started.
 - `Watch` tells a change up to 5 seconds late.
 - A guard of the application must handle `context.getType() === 'rpc'`.
-- Until [#85](https://github.com/JSisques/nestjs-kit/issues/85), `AuthGuard` rejects every method that is not `@Public()`, with `INTERNAL`, because it only knows HTTP and GraphQL.
+- The interceptor drops the `cookie` of the metadata from the request that it opens, so nothing in the kit reads a cookie in gRPC. `@Ctx()` still gives it.
+- grpc-js answers an unknown method before any interceptor, so it is neither limited nor measured.

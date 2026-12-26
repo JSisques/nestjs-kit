@@ -9,8 +9,10 @@ import { METRICS } from '../cqrs/tokens.js';
 import { LOGGER } from '../logging/logger.token.js';
 import { bearerToken } from '../shared/bearer-token.js';
 import { findProvider } from '../shared/find-provider.js';
+import { GRPC_RECORDER } from '../shared/grpc-calls.js';
 import { skipRateLimit } from '../shared/rate-limit.js';
 import { toRoute } from '../shared/to-route.js';
+import { grpcCallRecorder } from './grpc-metrics.js';
 import { recordHttpRequests } from './http-metrics.js';
 import { OpenTelemetryMetrics } from './open-telemetry-metrics.js';
 import { OPTIONS, type IMetricsOptions } from './options.js';
@@ -45,6 +47,7 @@ export class MetricsModule implements OnModuleInit, OnApplicationShutdown {
       providers: [
         { provide: OPTIONS, useValue: options },
         { provide: METRICS, useFactory: () => new OpenTelemetryMetrics(options.readers) },
+        { provide: GRPC_RECORDER, inject: [METRICS], useFactory: ({ meter }: OpenTelemetryMetrics) => grpcCallRecorder(meter) },
       ],
       exports: [METRICS],
     };

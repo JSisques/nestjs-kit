@@ -24,28 +24,26 @@ export class GrpcErrorsFilter implements ExceptionFilter {
   constructor(private readonly moduleRef: ModuleRef) {}
 
   catch(exception: unknown, host: ArgumentsHost): Observable<never> {
-    const status = this.toStatus(exception, host);
+    const status = chosenStatus(exception) ?? statusOf(this.moduleRef, exception, methodOf(host));
     return throwError(() => status);
   }
+}
 
-  private toStatus(exception: unknown, host: ArgumentsHost): IGrpcStatus {
-    const chosen = chosenStatus(exception);
-    if (chosen) return chosen;
-
-    let registry = findProvider<ErrorStatuses>(this.moduleRef, ErrorStatuses)?.registry ?? new ErrorStatusRegistry();
-    let error = exception;
-    const http = httpStatus(exception);
-    if (http) {
-      error = http.error;
-      registry = http.registry;
-    }
-
-    const { code, details, statusDetails } = toGrpcError(error, registry);
-    if (toProblemDetails(error, { registry }).status >= 500) logFailure(this.moduleRef, exception, code, methodOf(host));
-    const metadata = new Metadata();
-    metadata.set(GRPC_STATUS_DETAILS_KEY, statusDetails);
-    return { code, details, metadata };
+/** The status of ddd-kit for a failed call of `method`. Logs the failure when nobody expected it. */
+export function statusOf(moduleRef: ModuleRef, exception: unknown, method: string | undefined): Required<IGrpcStatus> {
+  let registry = findProvider<ErrorStatuses>(moduleRef, ErrorStatuses)?.registry ?? new ErrorStatusRegistry();
+  let error = exception;
+  const http = httpStatus(exception);
+  if (http) {
+    error = http.error;
+    registry = http.registry;
   }
+
+  const { code, details, statusDetails } = toGrpcError(error, registry);
+  if (toProblemDetails(error, { registry }).status >= 500) logFailure(moduleRef, exception, code, method);
+  const metadata = new Metadata();
+  metadata.set(GRPC_STATUS_DETAILS_KEY, statusDetails);
+  return { code, details, metadata };
 }
 
 /** The status of an `RpcException` thrown on purpose, unless it is one that hides what happened. */

@@ -9,13 +9,13 @@ sources:
   - src/shared/find-provider.ts
   - src/shared/permissions.ts
   - src/shared/public.decorator.ts
-verified: c285564
+verified: 133a561
 status: current
 ---
 
 # Auth
 
-`AuthModule` asks each route and GraphQL resolver for a credential and for the permissions that it declares ([ADR-0019](../../decisions/0019-auth-is-a-global-guard-over-named-credentials.md)). For usage and options, see [`/auth` in the README](../../../README.md#auth).
+`AuthModule` asks each route, GraphQL resolver and gRPC method for a credential and for the permissions that it declares ([ADR-0019](../../decisions/0019-auth-is-a-global-guard-over-named-credentials.md)). For usage and options, see [`/auth` in the README](../../../README.md#auth).
 
 ## Components (C4 level 3)
 
@@ -86,7 +86,7 @@ sequenceDiagram
 
 Any other failure of the authenticator or the authorizer goes to the exception filter of the application.
 
-In GraphQL the flow is the same for each field. Those of one request share the call to the `IAuthenticator`, and a 401 or a 403 is an error of the field in a 200. A call of [tRPC](../trpc/README.md) does the same through `authorizeRequest`.
+In GraphQL the flow is the same for each field. Those of one request share the call to the `IAuthenticator`, and a 401 or a 403 is an error of the field in a 200. A call of [tRPC](../trpc/README.md) does the same through `authorizeRequest`. In [gRPC](../grpc/README.md) it runs once per call, when it opens, and a rejection ends it with `UNAUTHENTICATED` or `PERMISSION_DENIED`.
 
 ## Design notes
 
@@ -95,6 +95,7 @@ In GraphQL the flow is the same for each field. Those of one request share the c
 - **Stacked `@RequirePermissions` add up.** `SetMetadata` would keep only the top one and drop a permission in silence.
 - **GraphQL shares the promise of the principal, not its result.** The fields run in parallel, so the second one comes before the first is authenticated. A `WeakMap` with the request as key forgets it with the request.
 - **In GraphQL the request is the one that `ContextModule` opened.** The `context` of GraphQL belongs to the application: if it kept the request of another user, the guard would let the next one in as them.
+- **In gRPC the request is also that one**, with the metadata as headers and without cookies, which `openContext` leaves out. A microservice that is not of `connectGrpc` has none, so the guard rejects it.
 - **The 401 and the 403 are exceptions of NestJS.** The application gets the right status also without `HttpErrorsModule`.
 
 ## Depends on / used by

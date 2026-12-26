@@ -15,7 +15,7 @@ import {
   type IQueryHandler,
 } from '@jsisques/ddd-kit/application';
 import { DomainEvent, DomainException, generateEventMetadata } from '@jsisques/ddd-kit/domain';
-import { InvalidRequestException, type IAuthenticator } from '@jsisques/ddd-kit/transport';
+import { InvalidRequestException } from '@jsisques/ddd-kit/transport';
 import {
   BadRequestException,
   Catch,
@@ -40,7 +40,7 @@ import { GrpcMethod, GrpcStreamCall, GrpcStreamMethod, Payload, RpcException } f
 import { concat, from, map, of, throwError, toArray, type Observable } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AuthModule, Public } from '../auth/index.js';
+import { Public } from '../auth/index.js';
 import { ContextModule, setPrincipal } from '../context/index.js';
 import { COMMAND_BUS, CommandHandler, CqrsModule, EVENT_BUS, EventHandler, QUERY_BUS, QueryHandler } from '../cqrs/index.js';
 import { HttpErrorsModule } from '../http/index.js';
@@ -557,23 +557,6 @@ describe.each(adapters)('connectGrpc on %s', (_name, adapter) => {
       expect((await fetch(`${url}/missing`)).status).toBe(418);
       // The interceptor of the provider and the used one, and the filter that the application added last.
       expect(intercepted).toStrictEqual(['http', 'http', 'used http']);
-    });
-
-    it('should reject with AuthModule every method that is not @Public()', async () => {
-      const authenticator: IAuthenticator = { authenticate: () => Promise.resolve({ userId: 'user-1', tenantId: null }) };
-      const AUTH = Symbol('AUTH');
-      @Module({ providers: [{ provide: AUTH, useValue: authenticator }] })
-      class IdentityModule {}
-      await start(appModule({ imports: [IdentityModule, AuthModule.forRoot({ credentials: { api: { authenticator: AUTH } } })] }));
-
-      const credentials = withCorrelationId('auth-1', { authorization: 'Bearer user-1' });
-      const closed = await api.unary({}, credentials).done;
-      const open = await api.open({ label: 'pot' }).done;
-
-      expect([closed.status.code, closed.status.details, closed.messages]).toStrictEqual([GrpcStatus.INTERNAL, HIDDEN, []]);
-      expect(open.status.code).toBe(GrpcStatus.OK);
-      expect(ran).toStrictEqual(['open']);
-      expect(logged).toMatchObject([{ message: 'gRPC call failed', fields: { method: '/notes.v1.Notes/Unary' } }]);
     });
   });
 

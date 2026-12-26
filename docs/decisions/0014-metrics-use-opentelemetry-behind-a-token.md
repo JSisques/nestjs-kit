@@ -18,6 +18,7 @@ status: current
 |---|---|
 | Library | OpenTelemetry (`sdk-metrics` and `exporter-prometheus`), as optional peers |
 | Source of the bus metrics | `ObservabilityBusMiddleware` of ddd-kit, through the `METRICS` token. The buses are not patched |
+| gRPC calls | `rpc.server.call.duration`, recorded by the interceptor of `/grpc`, which finds the recorder by a token of `src/shared` ([#85](https://github.com/JSisques/nestjs-kit/issues/85)) |
 | Endpoint | `/metrics`, a route of the HTTP adapter, as the probes (ADR-0010) |
 | Protection | A bearer token of the module. Without one there is no route, unless it sets `allowAnonymous`; without `readers` either, the application does not start |
 | Other destinations | The application passes metric readers of OpenTelemetry in `readers` |
