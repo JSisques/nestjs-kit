@@ -1,6 +1,6 @@
 {
   "name": "@jsisques/nestjs-kit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "NestJS modules for the recurring parts of an application, built on @jsisques/ddd-kit.",
   "license": "MIT",
   "author": "Javier Plaza Sisqués",

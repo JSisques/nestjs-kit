@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0](https://github.com/JSisques/nestjs-kit/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* add a rate limit module ([#81](https://github.com/JSisques/nestjs-kit/issues/81)) ([ebd02a1](https://github.com/JSisques/nestjs-kit/commit/ebd02a161bab794263d25951ff22918e1e87bbdf))
+* add a tRPC module ([#86](https://github.com/JSisques/nestjs-kit/issues/86)) ([d16b3a0](https://github.com/JSisques/nestjs-kit/commit/d16b3a0b6d3115f09926051fa4e7f75dca997cc6))
+* check the permissions of mcp tools ([#78](https://github.com/JSisques/nestjs-kit/issues/78)) ([b1f50fe](https://github.com/JSisques/nestjs-kit/commit/b1f50fe991175c868c7108cc55d0cb6d19bc700a))
+* **grpc:** authenticate, limit, measure and trace the calls ([#95](https://github.com/JSisques/nestjs-kit/issues/95)) ([4723ba2](https://github.com/JSisques/nestjs-kit/commit/4723ba2be8e168cc86f794a26862addeb1da47ac))
+* **grpc:** serve gRPC with the context, errors and health of the kit ([#93](https://github.com/JSisques/nestjs-kit/issues/93)) ([3875bbb](https://github.com/JSisques/nestjs-kit/commit/3875bbb4959ab20d71c92518d6b80b3aa3a292a2))
+* **mcp:** reject json-rpc batches ([#76](https://github.com/JSisques/nestjs-kit/issues/76)) ([548d422](https://github.com/JSisques/nestjs-kit/commit/548d422505b68620eb00e693fd2dc014e499f5dd))
+* trace the buses and the messaging with OpenTelemetry ([#82](https://github.com/JSisques/nestjs-kit/issues/82)) ([65b51a2](https://github.com/JSisques/nestjs-kit/commit/65b51a28dd2ab633b61e4ef21feee67e1a92b76a))
+* **trpc:** keep idle subscriptions open with a ping ([#89](https://github.com/JSisques/nestjs-kit/issues/89)) ([4384b9a](https://github.com/JSisques/nestjs-kit/commit/4384b9abf944328c00b1d51a60d623219f2262cd))
+
+
+### Bug Fixes
+
+* finish messaging jobs on an early shutdown and do not log expected tRPC errors ([#90](https://github.com/JSisques/nestjs-kit/issues/90)) ([f86d527](https://github.com/JSisques/nestjs-kit/commit/f86d527852d5df69dac9908dd1127047a40220fd))
+* **messaging:** close when the worker has lost its blocking connection ([#94](https://github.com/JSisques/nestjs-kit/issues/94)) ([86167e6](https://github.com/JSisques/nestjs-kit/commit/86167e6e2aa3e9b88f1adc4bf3d7e33d09c45197))
+* **messaging:** wait for the running handler when it closes during a TLS handshake ([#97](https://github.com/JSisques/nestjs-kit/issues/97)) ([aa30d7d](https://github.com/JSisques/nestjs-kit/commit/aa30d7d22115b000c1d956b50989e312baca655a))
+
 ## [0.3.0](https://github.com/JSisques/nestjs-kit/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 
