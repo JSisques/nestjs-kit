@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging, authentication, rate limiting. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging, authentication, rate limiting, tracing. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` needs `bullmq` and `ioredis`, and `/rate-limit` needs `ioredis` only with its `redis` option. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` needs `bullmq` and `ioredis`, `/rate-limit` needs `ioredis` only with its `redis` option, and `/tracing` needs `@opentelemetry/api`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -44,6 +44,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, over BullMQ on Redis | Next |
 | `/auth` | Asks each route and GraphQL resolver for a credential and its permissions, and tells which credential was used | Next |
 | `/rate-limit` | Limits the requests of each client over REST, GraphQL and MCP, in memory or Redis | Next |
+| `/tracing` | Adds the handlers of commands, queries and events to the OpenTelemetry traces, across the outbox, and their ids to the logs | Next |
 
 ## `/context`
 
@@ -114,7 +115,7 @@ app.useLogger(app.get(NestPinoLogger));
 | `redact` | none | [Paths](https://getpino.io/#/docs/redaction) hidden besides the default ones |
 | `destination` | standard output | A pino destination stream |
 
-Entries written while a request or a message is handled carry its `correlationId`; for requests, import `ContextModule`.
+Entries written while a request or a message is handled carry its `correlationId`; for requests, import `ContextModule`. With [`/tracing`](#tracing), those written inside a trace also carry its `trace_id` and `span_id`.
 
 The `authorization`, `cookie` and `set-cookie` headers are hidden at the top level of the fields, in `headers` and in `<any field>.headers`, such as `req.headers`. The `rawHeaders` list of a Node request is hidden too, at the top level and in `<any field>.rawHeaders`. A whole request or response of an HTTP/1 server, with Node, Express or Fastify, is written as a summary when it is the logged object or a top-level field: a request with its id, if it has one, method, URL without the query string, headers, and the address and port of the client (`remoteAddress` and `remotePort`), and a response with its status and headers. To hide the address, add `req.remoteAddress` and `req.remotePort` to `redact`, or `remoteAddress` and `remotePort` when the request is the logged object. A `referer` header can hold the query string of another page: add `req.headers.referer`, or `headers.referer` when the request is the logged object, to hide it. Outgoing requests and HTTP/2 objects are not summarized. Headers are hidden only in those places, and only with lower-case names, as Node delivers them: add a path to `redact` for anything else.
 
@@ -160,7 +161,7 @@ The handlers are registered when the application starts and can be used from `on
 | `queryMiddlewares` | none | The same for every `ask` |
 | `eventMiddlewares` | none | The same for every `publish`, around the whole batch |
 
-Observability is the outermost middleware. It writes one `info` entry per message, or `error` for any failure, with the message name, correlation id, outcome and duration, and never the content of the message. It writes through the `ILogger` under `LOGGER`, which `LoggingModule` provides; an application with its own logger provides that token, also exported by `/cqrs`. Without one it uses the `ConsoleLogger` of ddd-kit, so pino is not needed. To record metrics, import [`MetricsModule`](#metrics) or provide your own `IMetrics` under `METRICS`; without it none are recorded.
+Observability wraps the middlewares of the application. It writes one `info` entry per message, or `error` for any failure, with the message name, correlation id, outcome and duration, and never the content of the message. It writes through the `ILogger` under `LOGGER`, which `LoggingModule` provides; an application with its own logger provides that token, also exported by `/cqrs`. Without one it uses the `ConsoleLogger` of ddd-kit, so pino is not needed. To record metrics, import [`MetricsModule`](#metrics) or provide your own `IMetrics` under `METRICS`; without it none are recorded.
 
 ## `/http`
 
@@ -1274,6 +1275,118 @@ RateLimitModule.forRoot({
 - **When Redis is down**, the application starts and serves, and each instance counts in memory until Redis is back. The log has one `Redis error` per outage. It is written to `LOGGER` of `/logging`, else to the console.
 - The connection closes with the application.
 
+## `/tracing`
+
+It adds to the [OpenTelemetry](https://opentelemetry.io) traces of the application what only the kit knows: which handler ran, and which command an event came from. The application installs `@opentelemetry/api`, starts the SDK and chooses where the traces go. Import `TracingModule` once, in the root module of every process, also of those that only consume events:
+
+```ts
+import { TracingModule } from '@jsisques/nestjs-kit/tracing';
+
+@Module({ imports: [ContextModule, TracingModule, LoggingModule.forRoot(), CqrsModule.forRoot()] })
+export class AppModule {}
+```
+
+It has no options. Without an SDK it records and sends nothing.
+
+| What | In the trace |
+|---|---|
+| Command or query | One span named as its handler, such as `PlaceOrderHandler`. It includes the middlewares, so also the commit of the unit of work |
+| Domain event | One span for each handler |
+| Integration event | One span for each attempt of its handler, in the trace of the command that appended the event to the outbox, also after a retry or the replay of a dead letter |
+| Log entry of `/logging` | `trace_id` and `span_id` of the span in which it was written |
+
+A handler that fails marks its span as an error, with the name of the error in `error.type`. **The spans of the kit have no payloads, headers, tokens or error messages**: read the message in the log, which has the `trace_id`.
+
+The outbox of `/mikro-orm` and `/typeorm` stores the trace in the event, in a field `traceContext`. It needs no migration, and events stored before are delivered as always. Another `IOutbox` does not store it.
+
+### A complete example with OTLP
+
+The HTTP requests and the database come from the public instrumentations. Install the SDK, the exporter and the instrumentations:
+
+```sh
+npm install @opentelemetry/api@~1.10.0 @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto @opentelemetry/instrumentation-http @opentelemetry/instrumentation-pg
+```
+
+```ts
+// src/tracing.ts
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
+import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
+import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
+import { NodeSDK } from '@opentelemetry/sdk-node';
+
+export const sdk = new NodeSDK({
+  serviceName: 'shop',
+  traceExporter: new OTLPTraceExporter({ url: 'http://localhost:4318/v1/traces' }),
+  // Without requireParentSpan, each pass of the outbox relay makes its own trace.
+  instrumentations: [new HttpInstrumentation(), new PgInstrumentation({ requireParentSpan: true })],
+});
+
+sdk.start();
+```
+
+```ts
+// src/app.module.ts
+import { sdk } from './tracing.js';
+
+@Injectable()
+export class TracingShutdown implements OnApplicationShutdown {
+  // Sends the spans that are still pending.
+  async onApplicationShutdown(): Promise<void> {
+    await sdk.shutdown();
+  }
+}
+
+@Module({
+  imports: [
+    ContextModule,
+    TracingModule,
+    LoggingModule.forRoot(),
+    TypeOrmModule.forRoot({ type: 'postgres', url, entities }),
+    TypeOrmPersistenceModule.forRoot(),
+    CqrsModule.forRoot({ commandMiddlewares: [UNIT_OF_WORK_MIDDLEWARE] }),
+    MessagingModule.forRoot({ connection, relay: { queues: ['orders'] }, consumer: { queue: 'orders' } }),
+  ],
+  providers: [TracingShutdown],
+})
+export class AppModule {}
+```
+
+Call `app.enableShutdownHooks()`, and load `tracing.js` before the application, so it can instrument what the application imports:
+
+```sh
+docker run --rm -p 4318:4318 -p 16686:16686 jaegertracing/all-in-one:1.76.0
+node --import ./dist/tracing.js dist/main.js
+```
+
+A request then gives one trace, here in Jaeger on `http://localhost:16686`:
+
+```text
+POST
+  PlaceOrderHandler
+    pg.query:START TRANSACTION
+    GetPriceHandler
+    pg.query:INSERT (the outbox)
+    pg.query:COMMIT
+    ShipOrder  (error)
+    ShipOrder  (the retry)
+```
+
+- This example was run as ES modules on Node.js 22, 24 and 26, with Express and Fastify.
+- An instrumentation of a package that is itself an ES module, unlike `pg`, also needs the [loader hook](https://github.com/open-telemetry/opentelemetry-js/blob/main/doc/esm-support.md) of OpenTelemetry.
+- **BullMQ needs no instrumentation.** The event carries the trace, not the job. `@appsignal/opentelemetry-instrumentation-bullmq` 0.9 does not declare support for BullMQ 6.
+- The other instrumentations decide what they record. That of `pg` records the text of each statement, without its values.
+
+### Correlation id and trace id
+
+| | Correlation id | Trace id |
+|---|---|---|
+| What it answers | Which entries and events come from one request | How long each part took, and which failed |
+| Who creates it | [`ContextModule`](#context), or the client in `x-correlation-id` | OpenTelemetry, or the caller in `traceparent` |
+| Where it is | Always: in the logs, the events and the response | Only with an SDK: in the traces and in the logs |
+| How long it is kept | As long as the logs and events | As long as the traces, which may keep only a sample |
+
+Give the correlation id to a user or to support, and go from it to the trace with the `trace_id` of any of its log entries. The two are equal only when a request brings a `traceparent` and no `x-correlation-id`. Neither proves who sent a request.
+
 ## Requirements
 
 - NestJS 12.7 or later
@@ -1286,6 +1399,7 @@ RateLimitModule.forRoot({
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
 - For `/graphql`: `@nestjs/graphql` and `@nestjs/apollo` 14.3 or later, `@apollo/server` 5.5.5 or later, `graphql` 16.11 or later, within 16.x, `graphql-query-complexity` 2.x and, depending on the adapter, `@as-integrations/express5` or `@as-integrations/fastify`
 - For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
+- For `/tracing`: `@opentelemetry/api` 1.10. The SDK that the application starts has its own requirements: 0.303 asks for Node.js `>=22.15`
 
 ## Documentation
 

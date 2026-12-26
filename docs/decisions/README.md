@@ -8,7 +8,7 @@ status: current
 
 # Architecture Decision Records
 
-Each file records one decision: what was decided, why, and what it costs. The number 0016 was skipped and holds no decision: the next ADR takes it.
+Each file records one decision: what was decided, why, and what it costs.
 
 | ADR | Decision | Status |
 |-----|----------|--------|
@@ -27,6 +27,7 @@ Each file records one decision: what was decided, why, and what it costs. The nu
 | [0013](0013-mcp-has-no-sessions-and-authenticates-each-request.md) | MCP has no sessions, and authenticates each request | Accepted |
 | [0014](0014-metrics-use-opentelemetry-behind-a-token.md) | Metrics use OpenTelemetry, behind a token | Accepted |
 | [0015](0015-event-store-appends-run-one-at-a-time.md) | The appends to the event store run one at a time | Accepted |
+| [0016](0016-traces-cover-only-what-the-kit-knows.md) | Traces cover only what the kit knows | Accepted |
 | [0017](0017-the-application-sets-the-principal-of-a-request.md) | The application sets the principal of a request | Accepted |
 | [0018](0018-graphql-runs-on-apollo-without-subscriptions.md) | GraphQL runs on Apollo, with a required limit and without subscriptions | Accepted |
 | [0019](0019-auth-is-a-global-guard-over-named-credentials.md) | `/auth` is a global guard over named credentials | Accepted |

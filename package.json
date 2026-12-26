@@ -26,7 +26,8 @@
     "graphql",
     "bullmq",
     "authentication",
-    "rate-limit"
+    "rate-limit",
+    "tracing"
   ],
   "packageManager": "pnpm@12.30.1",
   "engines": {
@@ -92,6 +93,10 @@
     "./rate-limit": {
       "types": "./dist/rate-limit/index.d.ts",
       "default": "./dist/rate-limit/index.js"
+    },
+    "./tracing": {
+      "types": "./dist/tracing/index.d.ts",
+      "default": "./dist/tracing/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -189,8 +194,11 @@
     "@nestjs/testing": "^12.7.6",
     "@nestjs/typeorm": "^12.0.4",
     "@opentelemetry/api": "~1.10.0",
+    "@opentelemetry/context-async-hooks": "~3.2.0",
+    "@opentelemetry/core": "~3.2.0",
     "@opentelemetry/exporter-prometheus": "^0.303.0",
     "@opentelemetry/sdk-metrics": "~3.2.0",
+    "@opentelemetry/sdk-trace": "~3.2.0",
     "@testcontainers/postgresql": "^12.2.3",
     "@testcontainers/redis": "^12.2.3",
     "@types/node": "^26.6.11",

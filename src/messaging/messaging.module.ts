@@ -32,6 +32,7 @@ import { LOGGER } from '../logging/logger.token.js';
 import { DEAD_LETTER_QUEUE, INBOX, OUTBOX } from '../shared/messaging-tokens.js';
 import { assertSingleton } from '../shared/assert-singleton.js';
 import { findProvider } from '../shared/find-provider.js';
+import { runInSpan } from '../shared/tracing.js';
 import { IntegrationEventConsumer } from './integration-event-consumer.js';
 import { INTEGRATION_EVENTS_HANDLED, type IIntegrationEventHandler } from './integration-event-handler.decorator.js';
 import { OPTIONS, type IMessagingOptions } from './options.js';
@@ -141,8 +142,9 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
       assertSingleton(wrapper, type.name, 'an integration event handler', 'Handlers must be singletons.');
       registered.add(instance);
       for (const contract of contracts) registry.register(contract);
+      // The raw event has the trace that the span continues; the handler gets it without.
       const handle = (event: IntegrationEvent) =>
-        instance.handle(serializer.deserialize(event.name, serializer.serialize(event)));
+        runInSpan(type.name, () => instance.handle(serializer.deserialize(event.name, serializer.serialize(event))), event);
       for (const name of new Set(contracts.map((contract) => contract.name))) this.consumer.register(name, handle);
     }
   }

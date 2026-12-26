@@ -21,6 +21,7 @@ When a piece is planned, add it to a release with its issue. When its release is
 | `/messaging` | `OutboxRelay` and `IMessagePublisher` / `IMessageConsumer` to BullMQ on Redis. Everything is done; only the release is pending | [#9](https://github.com/JSisques/nestjs-kit/issues/9) |
 | `/auth` | `IAuthenticator` and `IAuthorizer` to a global guard. Everything is done; only the release is pending | [#8](https://github.com/JSisques/nestjs-kit/issues/8) |
 | `/rate-limit` | A limit of requests per client for REST, GraphQL and MCP, in memory or Redis. Everything is done; only the release is pending | [#79](https://github.com/JSisques/nestjs-kit/issues/79) |
+| `/tracing` | OpenTelemetry traces to the handlers of the buses and of the messaging, and to the logs. Everything is done; only the release is pending | [#80](https://github.com/JSisques/nestjs-kit/issues/80) |
 | `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox`, `IDeadLetterQueue` and `IEventStore`, on PostgreSQL. Everything is done; only the release is pending | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
 
 ## Later

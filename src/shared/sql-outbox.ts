@@ -10,6 +10,7 @@ import { generateUuidV7 } from '@jsisques/ddd-kit/domain';
 import { UnitOfWorkNotActiveException } from '@jsisques/ddd-kit/infrastructure';
 
 import type { ISqlSession } from './sql-session.js';
+import { withTraceContext } from './tracing.js';
 
 interface IRow {
   id: string;
@@ -36,7 +37,7 @@ export class SqlOutbox implements IOutbox {
     if (!this.unitOfWork.isRunning) throw new UnitOfWorkNotActiveException();
     await this.session.query<IRow>(`insert into ${this.session.table()} (id, event, appended_at) values (?, ?, statement_timestamp())`, [
       generateUuidV7(),
-      JSON.stringify(event),
+      JSON.stringify(withTraceContext(event)),
     ]);
   }
 
