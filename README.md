@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/@jsisques/nestjs-kit)](https://www.npmjs.com/package/@jsisques/nestjs-kit)
 [![license](https://img.shields.io/github/license/JSisques/nestjs-kit)](LICENSE)
 
-NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging, authentication, rate limiting, tracing. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
+NestJS modules for the parts every application repeats: logging, CQRS, HTTP errors, health checks, persistence, MCP tools, GraphQL, metrics, messaging, authentication, rate limiting, tracing, tRPC. It complements [`@jsisques/ddd-kit`](https://github.com/JSisques/ddd-kit): ddd-kit defines the contracts without a framework, and this kit connects them to NestJS.
 
 > **Status:** `0.x`. A minor release may break the API, and the [changelog](CHANGELOG.md) says so. The [roadmap](ROADMAP.md) lists what comes next.
 
@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` needs `bullmq` and `ioredis`, `/rate-limit` needs `ioredis` only with its `redis` option, and `/tracing` needs `@opentelemetry/api`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` needs `bullmq` and `ioredis`, `/rate-limit` needs `ioredis` only with its `redis` option, `/tracing` needs `@opentelemetry/api`, and `/trpc` needs `@trpc/server`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -43,8 +43,9 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 | `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, over BullMQ on Redis | Next |
 | `/auth` | Asks each route and GraphQL resolver for a credential and its permissions, and tells which credential was used | Next |
-| `/rate-limit` | Limits the requests of each client over REST, GraphQL and MCP, in memory or Redis | Next |
+| `/rate-limit` | Limits the requests of each client over REST, GraphQL, tRPC and MCP, in memory or Redis | Next |
 | `/tracing` | Adds the handlers of commands, queries and events to the OpenTelemetry traces, across the outbox, and their ids to the logs | Next |
+| `/trpc` | Serves tRPC routers that are providers, with the errors, the authentication and the limits of the kit | Next |
 
 ## `/context`
 
@@ -1188,7 +1189,7 @@ export class AppModule {}
 
 The application does not start unless `limit` and `windowMs` are integers above 0.
 
-- **One count per client**, for every route, `/graphql` and `/mcp`. Each request counts once, also a GraphQL request with many fields, and one that matches no route or ends in 401.
+- **One count per client**, for every route, `/graphql`, `/trpc` and `/mcp`. Each request counts once, also a GraphQL request with many fields, and one that matches no route or ends in 401.
 - **The limit comes before authentication**, so an invalid credential does not avoid it. There is no second limit after it. Only what `app.use()` adds before the start runs first.
 - **The window is fixed.** It starts with the first request. A client can send up to twice the limit around its end.
 - `/health` and `/metrics` are never limited. Preflights that `app.enableCors()` answers are not counted, and a 429 carries its CORS headers.
@@ -1387,6 +1388,179 @@ POST
 
 Give the correlation id to a user or to support, and go from it to the trace with the `trace_id` of any of its log entries. The two are equal only when a request brings a `traceparent` and no `x-correlation-id`. Neither proves who sent a request.
 
+## `/trpc`
+
+It serves [tRPC](https://trpc.io) 11 routers that are providers of NestJS, with the context, the errors, the authentication and the limits of the kit. It works on Express and Fastify.
+
+```sh
+npm install @trpc/server
+```
+
+```ts
+import { requirePermissions, trpc } from '@jsisques/nestjs-kit/trpc';
+
+@Injectable()
+export class NoteRouter {
+  constructor(
+    @Inject(COMMAND_BUS) private readonly commands: ICommandBus,
+    @Inject(QUERY_BUS) private readonly queries: IQueryBus,
+  ) {}
+
+  readonly router = trpc.router({
+    list: trpc.procedure.query(() => this.queries.ask(new FindNotes())),
+    create: trpc.procedure
+      .use(requirePermissions('notes.write'))
+      .input(noteCreateSchema)
+      .mutation(({ input }) => this.commands.dispatch(new CreateNote(input.text))),
+  });
+}
+```
+
+```ts
+import { TrpcModule, type TrpcRouterOf } from '@jsisques/nestjs-kit/trpc';
+
+const routers = { notes: NoteRouter };
+export type AppRouter = TrpcRouterOf<typeof routers>;
+
+@Module({
+  imports: [
+    ContextModule,
+    CqrsModule.forRoot(),
+    AuthModule.forRoot({ credentials: { session: { authenticator: SessionAuthenticator, cookie: 'sid' } } }),
+    NotesModule, // provides NoteRouter
+    TrpcModule.forRoot({ routers, maxBatchSize: 10, maxSubscriptions: 5 }),
+  ],
+})
+export class AppModule {}
+```
+
+The key of each router is its name in the client: `notes.create`. The routers are listed, not discovered, because the client needs their type.
+
+| Option of `forRoot` | Default | What it does |
+|---|---|---|
+| `routers` | required | The classes with a `router`, by name. Any module can provide them |
+| `maxBatchSize` | required | The calls that one request can carry. Over it, none runs and the answer is 400 |
+| `maxSubscriptions` | required | The subscriptions that each user, or each IP address without one, can have open in one instance |
+| `maxSubscriptionMs` | 15 minutes | How long a subscription stays open before the client has to reconnect |
+| `path` | `/trpc` | Path of the endpoint |
+| `allowAnonymous` | `false` | Starts without [`/auth`](#auth), and serves every procedure to anyone. With `/auth` it changes nothing |
+
+The application does not start if a limit is not an integer above 0, if no module provides a router, or without `ContextModule`.
+
+Build every procedure with `trpc` of the kit: `router`, `mergeRouters`, `middleware`, `procedure` and `publicProcedure`. The application does not start with one of another `initTRPC`, which would run without authentication, nor with a `lazy` router, which cannot be checked, nor with `errors()` in a procedure, which replaces the errors of the kit.
+
+### Who can call a procedure
+
+| Procedure | Who can call it |
+|---|---|
+| `trpc.procedure` | Any request with a credential of [`/auth`](#auth) |
+| `trpc.procedure.use(requirePermissions('a', 'b'))` | A user with every permission, also those of the procedure that it extends |
+| `trpc.publicProcedure` | Anyone |
+
+A call without a credential answers 401, and one without a permission 403. In a batch only that call fails, and the credential is verified once for all of them. `currentPrincipal()` tells who calls, as in a route.
+
+Put `requirePermissions` before `.input()`: tRPC runs them in order, and after it a user without the permission would see what is wrong with their input. It needs `AuthModule`.
+
+### Errors
+
+The error of a call has the `code` and `status` of the kit in `data.problem`:
+
+```json
+{
+  "error": {
+    "message": "The request is not valid: 1 problem",
+    "code": -32600,
+    "data": {
+      "code": "BAD_REQUEST",
+      "httpStatus": 400,
+      "path": "notes.create",
+      "problem": { "code": "INVALID_REQUEST", "status": 400, "errors": [{ "pointer": "#/text", "detail": "is required" }] }
+    }
+  }
+}
+```
+
+An exception gives the same code and status as in REST, with the statuses of `HttpErrorsModule`. From 500 on the message is generic, and the error is logged once as `tRPC call failed`, through the `ILogger` under `LOGGER` (also exported by `/trpc`) or else the `ConsoleLogger` of ddd-kit. The stack is never sent, whatever `NODE_ENV` is.
+
+What is refused before tRPC reads the request is answered as in any route, with Problem Details if `HttpErrorsModule` is imported: the 429 of `/rate-limit`, a body that is not valid JSON, and the 415 of a form.
+
+A `TRPCError` that you throw keeps its code. Prefer the exceptions of your domain, which give the same answer in every transport.
+
+### Subscriptions
+
+They go over SSE, with an async generator:
+
+```ts
+changes: trpc.procedure.subscription(async function* ({ signal }) {
+  for await (const [note] of on(noteEvents, 'changed', { signal })) yield note;
+}),
+```
+
+- **Pass `signal` to whatever the generator waits for.** It is aborted when the client leaves. Without it, the generator only ends at its next `yield`.
+- **It ends after `maxSubscriptionMs`,** and the client reconnects and is authenticated again. Until then, a token that expires or is revoked keeps its subscription. To lose no event in between, use [`tracked`](https://trpc.io/docs/server/subscriptions#tracked) of tRPC.
+- **It ends when the application shuts down,** so it does not hold it. The client reconnects to another instance.
+- **Its errors are events of a 200.** Read the status in `error.data.problem.status`. Over `maxSubscriptions` it is 429.
+- **Behind a proxy, trust it** as in [`/rate-limit`](#client-and-proxy). Otherwise every anonymous client has the address of the proxy, and they share one `maxSubscriptions`.
+
+Use a subscription for whatever stays open. A query that returns a generator, for `httpBatchStreamLink`, has none of these limits.
+
+### The frontend
+
+```sh
+npm install @trpc/client @trpc/server
+```
+
+Use the same version of both as the server, and import only the type of the router:
+
+```ts
+import { createTRPCClient, httpBatchLink, httpSubscriptionLink, splitLink } from '@trpc/client';
+import type { AppRouter } from '@app/api';
+
+const url = 'https://api.example/trpc';
+
+export const client = createTRPCClient<AppRouter>({
+  links: [
+    splitLink({
+      condition: (op) => op.type === 'subscription',
+      true: httpSubscriptionLink({ url, eventSourceOptions: () => ({ withCredentials: true }) }),
+      false: httpBatchLink({ url, maxItems: 10, fetch: (input, init) => fetch(input, { ...(init as RequestInit), credentials: 'include' }) }),
+    }),
+  ],
+});
+```
+
+- **`maxItems` has to be `maxBatchSize` or less.** The client then splits a longer batch.
+- **A cookie** needs `credentials` when the API is in another origin, as above. **A token** goes in the `headers` option of `httpBatchLink`. The `EventSource` of browsers sends no headers, so a subscription with a token needs [another one](https://trpc.io/docs/client/links/httpSubscriptionLink#custom-headers-through-ponyfill). The kit does not read `connectionParams`.
+- **A subscription that is rejected** with 401, 403 or 429 ends in `onError`. The client only tries again on its own when the connection is lost, or from 500 on.
+- **The errors** become those of REST with `toProblemDetailsErrorFromTRPC` of ddd-kit:
+
+```ts
+import { toProblemDetailsErrorFromTRPC } from '@jsisques/ddd-kit/presentation';
+
+try {
+  await client.notes.create.mutate({ text });
+} catch (error) {
+  if (!(error instanceof TRPCClientError)) throw error;
+  // Without `data`, tRPC did not write the answer: it can be the 429 of the rate limit.
+  const status = (error.meta?.response as Response | undefined)?.status;
+  throw toProblemDetailsErrorFromTRPC({ error: error.shape }, error.data?.httpStatus ?? status ?? 500);
+}
+```
+
+A `Date` arrives as text, as in REST, and the types say so: a transformer cannot be set.
+
+### Limits, metrics and traces
+
+- [`/rate-limit`](#rate-limit) counts each request once, however many calls it carries: it is why `maxBatchSize` is required.
+- [`/metrics`](#metrics) records one route for all the procedures, without their names or inputs.
+- With [`/tracing`](#tracing), each call has a span with the name of its procedure.
+
+### Not covered
+
+- `multipart/form-data` and binary bodies: they answer 415. Upload files to a REST route.
+- On Express, a mutation through `httpLink` whose input is a text, a number, a boolean or `null`: the JSON parser of NestJS answers 400. `httpBatchLink` has no such limit. Otherwise use an object, or call `app.useBodyParser('json', { strict: false })` before `listen`, which applies to every route.
+- Subscriptions over WebSocket.
+
 ## Requirements
 
 - NestJS 12.7 or later
@@ -1400,6 +1574,7 @@ Give the correlation id to a user or to support, and go from it to the trace wit
 - For `/graphql`: `@nestjs/graphql` and `@nestjs/apollo` 14.3 or later, `@apollo/server` 5.5.5 or later, `graphql` 16.11 or later, within 16.x, `graphql-query-complexity` 2.x and, depending on the adapter, `@as-integrations/express5` or `@as-integrations/fastify`
 - For `/metrics`: `@opentelemetry/api` 1.10, `@opentelemetry/sdk-metrics` 3.2, `@opentelemetry/exporter-prometheus` 0.303 and Node.js `>=22.15`
 - For `/tracing`: `@opentelemetry/api` 1.10. The SDK that the application starts has its own requirements: 0.303 asks for Node.js `>=22.15`
+- For `/trpc`: `@trpc/server` 11.37.2 or later, within 11.x
 
 ## Documentation
 

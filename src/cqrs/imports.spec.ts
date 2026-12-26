@@ -174,3 +174,23 @@ it('should load neither pino nor BullMQ from /rate-limit', () => {
   expect(packages).toContain('ioredis');
   expect(packages.filter((name) => name === 'bullmq' || name.startsWith('pino'))).toStrictEqual([]);
 });
+
+it('should load neither pino, MikroORM, OpenTelemetry, GraphQL, the MCP SDK, BullMQ nor ioredis from /trpc', () => {
+  const packages = packagesImportedBy([new URL('trpc/index.ts', src)]);
+
+  expect(packages).toContain('@trpc/server');
+  expect(
+    packages.filter((name) =>
+      /^(pino|@mikro-orm|@opentelemetry|graphql|@apollo\/|@nestjs\/(apollo|graphql)|@jsisques\/ddd-kit\/(graphql|mcp)|@modelcontextprotocol|bullmq|ioredis)/.test(name),
+    ),
+  ).toStrictEqual([]);
+});
+
+it('should load tRPC only from /trpc', () => {
+  const entries = readdirSync(src, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !['shared', 'trpc'].includes(entry.name))
+    .map((entry) => new URL(`${entry.name}/index.ts`, src));
+  const packages = packagesImportedBy([new URL('index.ts', src), ...entries]);
+
+  expect(packages.filter((name) => name.startsWith('@trpc') || name === '@jsisques/ddd-kit/trpc')).toStrictEqual([]);
+});

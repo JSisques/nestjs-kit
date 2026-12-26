@@ -11,6 +11,7 @@ sources:
   - src/typeorm/**
   - src/mcp/**
   - src/graphql/**
+  - src/trpc/**
   - src/metrics/**
   - src/messaging/**
   - src/auth/**
@@ -57,6 +58,14 @@ All of these are wiring mistakes: fix the code and start again.
 | `RateLimitModule: limit must be an integer > 0`, or `windowMs` | A value that is missing or not a positive integer, often an environment variable that is not set | `src/rate-limit/options.ts` |
 | `@RateLimit: limit must be an integer > 0`, or `windowMs` | The same, in a decorator | `src/rate-limit/options.ts` |
 | `RateLimitModule: redis must be the options of a Redis connection, not a client` | A client instance in `redis` | `src/rate-limit/rate-limit.module.ts` |
+| `TrpcModule: maxBatchSize must be an integer > 0`, or `maxSubscriptions` | A value that is missing or not a positive integer, often an environment variable that is not set | `src/trpc/trpc.module.ts` |
+| `TrpcModule: maxSubscriptionMs must be an integer from 1 to 2147483647` | The same, or a time that `setTimeout` does not take | `src/trpc/trpc.module.ts` |
+| `TrpcModule: import ContextModule in the root module.` | The procedures would have no execution context | `src/trpc/trpc-endpoint.ts` |
+| `TrpcModule: import AuthModule, or set allowAnonymous to serve the procedures to anyone.` | Nothing authenticates the procedures | `src/trpc/trpc-endpoint.ts` |
+| `TrpcModule: no module provides <class>.` | A router of `routers` is in the `providers` of no module | `src/trpc/trpc-endpoint.ts` |
+| `TrpcModule: <class> has a lazy router, whose procedures cannot be checked at startup.` | `lazy()` of tRPC in a router | `src/trpc/trpc-endpoint.ts` |
+| `TrpcModule: build the procedure "<path>" with trpc of @jsisques/nestjs-kit/trpc: any other one runs without authentication.` | A procedure of another `initTRPC` | `src/trpc/trpc-endpoint.ts` |
+| `TrpcModule: remove errors() from the procedure "<path>": it replaces the errors of the kit, which hide the internals.` | A procedure with `.errors()` | `src/trpc/trpc-endpoint.ts` |
 | `HttpErrorsModule: two statuses are declared for <code>: <a> and <b>.` | Two modules disagree on the status of a code | `src/http/error-statuses.ts` |
 | `Status for <code> must be an integer between 400 and 599, got <status>` | An invalid status in `forRoot` or `forFeature` | ddd-kit, `ErrorStatusRegistry` |
 | `HealthAggregator: more than one indicator is named "<name>"` | Two indicators share a `name` | ddd-kit, `HealthAggregator` |
@@ -166,6 +175,24 @@ These come from `/graphql`, with or without `HttpErrorsModule`. Each error has i
 | 200 with `UNAUTHORIZED` or `FORBIDDEN` | The guard of `/auth` rejected that field, which did not run. The mutations after it did not either, if its type does not accept `null` | Sign in again or grant the permission |
 | 200 with the code of an exception, or the name of a status | A resolver or a guard failed | Below 500 the message says why; from 500 on, search the log for `GraphQL request failed` |
 
+## A tRPC call fails
+
+These come from `/trpc`, with or without `HttpErrorsModule`. The error of a call has its `code` and `status` in `data.problem`, and what is refused before tRPC reads the request, such as the 429 of `/rate-limit`, is answered as in any route. Those of a subscription come as an event of a 200.
+
+| `status` and `code` | Cause | What to do |
+|---|---|---|
+| 400 `BAD_REQUEST`, `Batch call exceeds maximum size` | More calls than `maxBatchSize`; none runs | Set `maxItems` in the link of the client |
+| 400 `INVALID_REQUEST` | The schema rejected the input; every issue in `errors` | Fix the client |
+| 401 `UNAUTHORIZED` | No valid credential; the procedure did not run | Sign in again, or use `trpc.publicProcedure` |
+| 403 `FORBIDDEN` | The user lacks a permission | Grant it |
+| 404 `NOT_FOUND`, `No procedure found on path …` | The client and the server do not have the same routers | Deploy both, or fix the path |
+| 405 `METHOD_NOT_SUPPORTED` | A mutation with `GET`, or a query with `POST` | Use the client of tRPC |
+| 415, sometimes as Problem Details | A body that is not JSON | Send JSON; upload files to a REST route |
+| 429, `Too many subscriptions` | The client has `maxSubscriptions` open in this instance | Close one, or raise the limit |
+| 500, `TrpcModule: requirePermissions needs AuthModule.` in the log | The application does not import it | Import `AuthModule` |
+| 503 in a subscription | The instance is shutting down | None: the client connects again |
+| Any other | What the procedure threw | Below 500 the message says why; from 500 on, search the log for `tRPC call failed` |
+
 ## A scrape fails
 
 With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is set: there is no route.
@@ -180,6 +207,7 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Health check failed` | `warn` | One indicator failed one readiness check; `error` and `details` say why (`src/health/health.module.ts`) |
 | `MCP tool failed` | `error` | A tool failed with a status of 500 or more; `tool` and `error` say which and why (`src/mcp/tool-server.ts`) |
 | `GraphQL request failed` | `error` | An error of GraphQL with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/graphql/format-errors.ts`) |
+| `tRPC call failed` | `error` | A call of tRPC with a status of 500 or more; `error`, `path` and `correlationId` say which and why (`src/trpc/trpc-endpoint.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
 | `Redis error` | `warn` | The rate limit lost Redis or a command failed, once per outage. It counts in memory meanwhile; `error` says why (`src/rate-limit/redis-counter.ts`) |

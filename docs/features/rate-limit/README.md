@@ -3,6 +3,7 @@ title: Rate limit
 owner: JSisques
 sources:
   - src/rate-limit/**
+  - src/shared/client-address.ts
   - src/shared/rate-limit.ts
   - src/shared/find-provider.ts
 verified: b1f50fe
@@ -11,7 +12,7 @@ status: current
 
 # Rate limit
 
-`RateLimitModule` limits how many requests a client can send, over REST, GraphQL and MCP, before the application authenticates or runs anything ([ADR-0022](../../decisions/0022-the-rate-limit-runs-before-authentication.md)). For usage and options, see [`/rate-limit` in the README](../../../README.md#rate-limit).
+`RateLimitModule` limits how many requests a client can send, over REST, GraphQL, tRPC and MCP, before the application authenticates or runs anything ([ADR-0022](../../decisions/0022-the-rate-limit-runs-before-authentication.md)). For usage and options, see [`/rate-limit` in the README](../../../README.md#rate-limit).
 
 ## Components (C4 level 3)
 
@@ -19,7 +20,7 @@ status: current
 flowchart LR
     client["Client"]
     adapter["HTTP adapter<br/>(Express or Fastify)"]
-    app["Routes, GraphQL and MCP<br/>of the application"]
+    app["Routes, GraphQL, tRPC and MCP<br/>of the application"]
     redis[("Redis<br/>(optional)")]
     subgraph kit["/rate-limit"]
         module["RateLimitModule"]
@@ -39,7 +40,7 @@ flowchart LR
 |---|---|---|
 | `RateLimitModule` | Validates the options, adds the check to the adapter, finds the rule and the client of each request and rejects it | `src/rate-limit/rate-limit.module.ts` |
 | `@RateLimit`, `@SkipRateLimit` | Set the rule of a method | `src/rate-limit/decorators.ts` |
-| `clientAddress` | Groups IPv6 addresses by /64 and reads IPv4-mapped ones as IPv4 | `src/rate-limit/client-address.ts` |
+| `clientAddress` | Groups IPv6 addresses by /64 and reads IPv4-mapped ones as IPv4 | `src/shared/client-address.ts` |
 | `MemoryCounter` | Fixed windows in memory, up to 100 000 | `src/rate-limit/memory-counter.ts` |
 | `openRedisCounter` | Fixed windows in Redis, with memory as fallback | `src/rate-limit/redis-counter.ts` |
 | `skipRateLimit` | Marks a route of the adapter as never limited | `src/shared/rate-limit.ts` |

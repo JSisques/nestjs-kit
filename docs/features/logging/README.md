@@ -67,7 +67,7 @@ NestJS levels map to pino as follows:
 ## Depends on / used by
 
 - Uses: `pino` (optional peer), `currentExecutionContext` of ddd-kit, and the ids of the trace that [tracing](../tracing/README.md) gives through `src/shared/tracing.ts`.
-- [cqrs](../cqrs/README.md), [http](../http/README.md), [health](../health/README.md), [mcp](../mcp/README.md), [graphql](../graphql/README.md), [metrics](../metrics/README.md) and [messaging](../messaging/README.md) import only the `LOGGER` token, and write with the `ConsoleLogger` of ddd-kit when nothing provides it.
+- [cqrs](../cqrs/README.md), [http](../http/README.md), [health](../health/README.md), [mcp](../mcp/README.md), [graphql](../graphql/README.md), [metrics](../metrics/README.md), [messaging](../messaging/README.md) and [trpc](../trpc/README.md) import only the `LOGGER` token, and write with the `ConsoleLogger` of ddd-kit when nothing provides it.
 
 ## See also
 

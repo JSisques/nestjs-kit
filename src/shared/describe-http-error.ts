@@ -3,7 +3,7 @@ import { ErrorStatusRegistry, toProblemDetails, type IProblemDetails, type IToPr
 import { HttpStatus } from '@nestjs/common';
 
 // Gives an error of NestJS or of the HTTP layer the shape that toProblemDetails reads.
-class HttpStatusError extends ApplicationException {
+export class HttpStatusError extends ApplicationException {
   constructor(code: string, message: string) {
     super(code, message);
   }

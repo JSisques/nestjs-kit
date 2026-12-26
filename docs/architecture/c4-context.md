@@ -29,6 +29,7 @@ flowchart LR
         otel["OpenTelemetry<br/>(optional)"]
         bull["BullMQ and ioredis<br/>(optional)"]
         apollo["NestJS GraphQL and Apollo<br/>(optional)"]
+        trpcserver["tRPC server<br/>(optional)"]
     end
     db[("PostgreSQL")]
     redis[("Redis")]
@@ -36,6 +37,7 @@ flowchart LR
     client -->|"Sends HTTP requests to"| app
     ai(["MCP client"]) -->|"Calls the tools of"| app
     gql(["GraphQL client"]) -->|"Queries"| app
+    trpcclient(["tRPC client"]) -->|"Calls the procedures of"| app
     prometheus(["Prometheus"]) -->|"Reads the metrics of"| app
     app -->|"Sends metrics and traces to"| collector(["Collector or other destinations<br/>(optional)"])
     orchestrator -->|"Probes liveness and readiness of"| app
@@ -51,6 +53,7 @@ flowchart LR
     kit -->|"Shares the counts of the rate limit with"| redis
     bull -->|"Reads and writes"| redis
     kit -->|"Serves GraphQL with"| apollo
+    kit -->|"Serves tRPC with"| trpcserver
     mikro -->|"Reads and writes"| db
     typeorm -->|"Reads and writes"| db
     npm -->|"Delivers the package to"| app
@@ -69,6 +72,7 @@ flowchart LR
 | `bullmq`, `ioredis` | Run the queues of `/messaging`; `ioredis` also shares the counts of `/rate-limit` | Optional peers |
 | Redis | Holds one queue for each subscriber, and the counts of the rate limit | Through the connection options of `/messaging` and `/rate-limit` |
 | `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` | Serve GraphQL and count the complexity for `/graphql`; the application adds the Apollo integration of its adapter | Optional peers |
+| `@trpc/server` | Runs the routers of `/trpc` | Optional peer |
 | Prometheus | Reads `/metrics` with its bearer token | HTTP |
 | Other metric destinations | Receive the metrics, such as an OpenTelemetry collector | The `readers` that the application passes to `/metrics` |
 | Trace destinations | Receive the traces, such as an OpenTelemetry collector or Jaeger | The SDK of OpenTelemetry, which the application starts |
@@ -97,6 +101,7 @@ flowchart TB
     auth["/auth"]
     ratelimit["/rate-limit"]
     tracing["/tracing"]
+    trpc["/trpc"]
     token["LOGGER token<br/>src/logging/logger.token.ts"]
     shared["src/shared<br/>(internal)"]
     logging --> token
@@ -127,8 +132,13 @@ flowchart TB
     ratelimit --> shared
     logging --> shared
     tracing --> shared
+    trpc -->|"Guard"| auth
+    trpc -->|"Principal and request"| context
+    trpc -->|"Statuses"| http
+    trpc --> token
+    trpc --> shared
 ```
 
 The arrows are the only imports between folders. `/context`, `/mikro-orm` and `/typeorm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` takes its port tokens from `src/shared`, which `/mikro-orm` and `/typeorm` also export, so it imports neither. `/health` and `/metrics` skip their routes through `src/shared`, so they do not import `/rate-limit`. `/cqrs`, `/logging`, `/messaging` and the outbox trace through `src/shared/tracing.ts`, which does nothing until `/tracing` installs itself there.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/auth`, `/rate-limit`, `/tracing` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/typeorm` loads TypeORM, and that only `/metrics` and `/tracing` load OpenTelemetry. It also proves the following for every subpath but `/typeorm`, which loads none of them but is not checked: that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/messaging` loads BullMQ, and that only `/messaging` and `/rate-limit` load ioredis. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/auth`, `/rate-limit`, `/tracing`, `/trpc` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/typeorm` loads TypeORM, and that only `/metrics` and `/tracing` load OpenTelemetry. It also proves the following for every subpath but `/typeorm`, which loads none of them but is not checked: that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/trpc` loads tRPC, that only `/messaging` loads BullMQ, and that only `/messaging` and `/rate-limit` load ioredis. The root entry point, `src/index.ts`, exports nothing.

@@ -9,9 +9,9 @@ import { PATH_METADATA } from '@nestjs/common/constants.js';
 import { DiscoveryModule, DiscoveryService, HttpAdapterHost, MetadataScanner, ModuleRef, type AbstractHttpAdapter } from '@nestjs/core';
 
 import { LOGGER } from '../logging/logger.token.js';
+import { clientAddress } from '../shared/client-address.js';
 import { findProvider } from '../shared/find-provider.js';
 import { addRateLimitToRouteConfig, RATE_LIMIT, type RateLimitRule } from '../shared/rate-limit.js';
-import { clientAddress } from './client-address.js';
 import { MemoryCounter, type ICount } from './memory-counter.js';
 import { assertLimit, OPTIONS, type IRateLimitOptions, type IRateLimitRequest } from './options.js';
 import { openRedisCounter } from './redis-counter.js';

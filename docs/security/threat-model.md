@@ -17,6 +17,8 @@ sources:
   - src/shared/rate-limit.ts
   - src/tracing/**
   - src/shared/tracing.ts
+  - src/trpc/**
+  - src/shared/client-address.ts
   - src/shared/authenticate.ts
   - src/shared/bearer-token.ts
   - src/shared/describe-http-error.ts
@@ -34,13 +36,13 @@ status: current
 
 # Threat model
 
-The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own. The other routes and the GraphQL resolvers are open unless the application imports `/auth`, which authenticates and authorizes with what the application provides. The probes of `/health` stay open either way: they are routes of the adapter, which no guard covers. No request is limited unless the application imports `/rate-limit`.
+The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own. The other routes and the GraphQL resolvers are open unless the application imports `/auth`, which authenticates and authorizes with what the application provides. `/trpc` does not start without it unless the application says so. The probes of `/health` stay open either way: they are routes of the adapter, which no guard covers. No request is limited unless the application imports `/rate-limit`.
 
 ```mermaid
 flowchart LR
     client(["Client"])
     subgraph app["Application with the kit"]
-        modules["/context, /http, /health, /mcp, /graphql, /metrics, /auth, /rate-limit"]
+        modules["/context, /http, /health, /mcp, /graphql, /metrics, /auth, /rate-limit, /trpc"]
         logging["/logging"]
         persistence["/mikro-orm, /typeorm"]
         messaging["/messaging"]
@@ -207,3 +209,18 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Information disclosure | The baggage of OpenTelemetry ends in the outbox and in Redis | It is left out of `traceContext` | None |
 | Information disclosure | The traces leave through an open network | None: the kit sends nothing. The exporter of the application does | Use TLS and the credentials of the destination in the exporter |
 | Tampering | A client sends a `traceparent` to join or force a trace | None in the kit: the HTTP instrumentation reads it | Never use a trace id as proof of identity. Drop the header in the proxy if clients must not set it |
+
+## 13. tRPC client → application
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A client calls a procedure without a credential | 401 before the procedure and its input run, on every `trpc.procedure`. The application does not start without `/auth` | `allowAnonymous` without `/auth` turns this off on purpose |
+| Spoofing | A procedure is built with another `initTRPC`, which knows nothing of the guard | The application does not start | None |
+| Spoofing | Another site calls a mutation with the cookie of the user (CSRF) | A mutation needs `POST` with `application/json`, which a form cannot send and which needs a preflight. Forms and binary bodies answer 415 | A CORS configuration that accepts any origin with credentials removes it. A query runs with `GET`: change nothing in it |
+| Elevation of privilege | A user calls a procedure that they may not run | `requirePermissions` asks the `IAuthorizer` before what comes after it, and the permissions of a base procedure are kept | A procedure without it is callable by any authenticated user |
+| Elevation of privilege | A subscription stays open after its token expires or is revoked | It ends after `maxSubscriptionMs`, and the client is authenticated again | Up to that time the client still gets its events: lower it for private data |
+| Denial of service | One request carries hundreds of calls | `maxBatchSize`, required, refuses it before any procedure | `/rate-limit` counts requests: a client can send its limit times `maxBatchSize` calls |
+| Denial of service | A client opens subscriptions without end | `maxSubscriptions`, required, for each user or IP address | It is per instance. A client with many addresses has a count for each in the public procedures |
+| Denial of service | A query returns a generator that never ends | It is stopped when the client leaves | It has no limit of time or number: use a subscription |
+| Information disclosure | An error reveals a query or a host | From 500 on the message is generic, and no stack is sent in any environment | Below 500 the message is sent as it is |
+| Information disclosure | An input ends in the metrics or the traces | The metrics have the template of the route, and the spans the name of the procedure | The input of a query travels in the URL, so a proxy can log it. The span of the HTTP instrumentation can have it too |

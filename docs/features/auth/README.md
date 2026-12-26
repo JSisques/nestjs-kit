@@ -86,7 +86,7 @@ sequenceDiagram
 
 Any other failure of the authenticator or the authorizer goes to the exception filter of the application.
 
-In GraphQL the flow is the same for each field. Those of one request share the call to the `IAuthenticator`, and a 401 or a 403 is an error of the field in a 200.
+In GraphQL the flow is the same for each field. Those of one request share the call to the `IAuthenticator`, and a 401 or a 403 is an error of the field in a 200. A call of [tRPC](../trpc/README.md) does the same through `authorizeRequest`.
 
 ## Design notes
 
@@ -100,7 +100,7 @@ In GraphQL the flow is the same for each field. Those of one request share the c
 ## Depends on / used by
 
 - Uses: ddd-kit (`application`, `transport`) and [context](../context/README.md). It loads no optional library.
-- Used by: the application.
+- Used by: the application, and [trpc](../trpc/README.md), whose procedures call `AuthGuard.authorizeRequest`.
 
 ## See also
 
