@@ -18,6 +18,7 @@ sources:
   - src/tracing/**
   - src/shared/tracing.ts
   - src/trpc/**
+  - src/grpc/**
   - src/shared/client-address.ts
   - src/shared/authenticate.ts
   - src/shared/bearer-token.ts
@@ -30,19 +31,19 @@ sources:
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
-verified: c477b6d
+verified: 88e4191
 status: current
 ---
 
 # Threat model
 
-The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own. The other routes and the GraphQL resolvers are open unless the application imports `/auth`, which authenticates and authorizes with what the application provides. `/trpc` does not start without it unless the application says so. The probes of `/health` stay open either way: they are routes of the adapter, which no guard covers. No request is limited unless the application imports `/rate-limit`.
+The kit runs inside an application, so it covers only what its own modules receive and reveal. `/mcp` authenticates with the `IAuthenticator` of the application, and `/metrics` with a token of its own. The other routes and the GraphQL resolvers are open unless the application imports `/auth`, which authenticates and authorizes with what the application provides. `/trpc` does not start without it unless the application says so. `/grpc` authenticates nobody. The probes of `/health` stay open either way: they are routes of the adapter, which no guard covers. No request is limited unless the application imports `/rate-limit`.
 
 ```mermaid
 flowchart LR
     client(["Client"])
     subgraph app["Application with the kit"]
-        modules["/context, /http, /health, /mcp, /graphql, /metrics, /auth, /rate-limit, /trpc"]
+        modules["/context, /http, /health, /mcp, /graphql, /metrics, /auth, /rate-limit, /trpc, /grpc"]
         logging["/logging"]
         persistence["/mikro-orm, /typeorm"]
         messaging["/messaging"]
@@ -158,7 +159,7 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Spoofing | Another site sends a request with the cookie of the user (CSRF) | None | Set `SameSite`, `HttpOnly` and `Secure` on the cookie, and change nothing in a `GET` |
 | Information disclosure | The answer tells why a credential or a permission failed | The messages of the 401 and the 403 are always the same | None |
 | Denial of service | Many requests with invalid credentials reach the `IAuthenticator` | One call per request, also with many GraphQL fields | Import `/rate-limit`, which limits before authentication |
-| Spoofing | A message reaches a microservice added with `connectMicroservice` | None: NestJS runs no global guard there | Set `inheritAppConfig`, which rejects what is not `@Public()`, or authenticate in the application |
+| Spoofing | A message reaches a microservice added with `connectMicroservice` | None: NestJS runs no global guard there | Set `inheritAppConfig`, which rejects what is not `@Public()`, or authenticate in the application. `connectGrpc` runs the global guards ([section 14](#14-grpc-client--application)) |
 | Elevation of privilege | A route is forgotten | It needs a credential by default | It needs no permission: declare them with `@RequirePermissions` |
 | Elevation of privilege | `@RequirePermissions` without an `IAuthorizer`, or on a `@Public()` route | 500 and 401: the route stays closed | None |
 | Elevation of privilege | A user reads the order of another user | None: permissions do not know about resources | Check the owner in the handler |
@@ -224,3 +225,19 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Denial of service | A query returns a generator that never ends | It is stopped when the client leaves | It has no limit of time or number: use a subscription |
 | Information disclosure | An error reveals a query or a host | From 500 on the message is generic, and no stack is sent in any environment | Below 500 the message is sent as it is |
 | Information disclosure | An input ends in the metrics or the traces | The metrics have the template of the route, and the spans the name of the procedure | The input of a query travels in the URL, so a proxy can log it. The span of the HTTP instrumentation can have it too |
+
+## 14. gRPC client → application
+
+| Threat | Example | Mitigation in place | Gap / action |
+|---|---|---|---|
+| Spoofing | A client calls a method without a credential | The global guards of the application run. With `/auth`, a method that is not `@Public()` does not run | Without a guard every method is open, and a `@Public()` one stays so. The kit has no gRPC authentication until [#85](https://github.com/JSisques/nestjs-kit/issues/85): keep the port off the public network |
+| Spoofing | A client sends metadata to act as another user or tenant | The context takes no user or tenant from metadata; both are `null` (`executionContextFromHeaders` of ddd-kit) | A guard that calls `setPrincipal` must verify what it reads |
+| Tampering | The traffic is read or changed on the way | None by default: the port is plain text | Pass `credentials`, or add TLS in a proxy or a mesh |
+| Tampering | A message does not follow the rules of the application | The `.proto` file gives the types, and `@Payload({ schema })` is checked by the global pipe | Without a schema and a pipe, nothing else checks it |
+| Repudiation | A call leaves no trace | Failures from 500 on are logged once, with their correlation id | No log, metric or span of the call itself until #85 |
+| Information disclosure | An error reveals a query or a host | From 500 on the message is generic, also for an `RpcException` with `INTERNAL`, `UNKNOWN`, `DATA_LOSS` or only a text | Below 500, and in an `RpcException` with another code, the message is sent as it is |
+| Information disclosure | A client lists the services and messages | Reflection is off by default | It needs no credentials: keep `reflection` off in a public environment |
+| Information disclosure | Anyone asks the health of the application | Only a serving status, without the indicators | It needs no credentials, also with `/auth` |
+| Denial of service | Many calls, or many health checks | Health checks that overlap share one run, and one timer serves every `Watch` | No rate limit until #85, and `Check` calls the dependencies. Limit the port at the network |
+| Denial of service | Many open streams, or a client that does not read | `maxPendingResponses` of NestJS fails a call with too many answers waiting. The size limits of grpc-js apply to each message | The kit limits no number of calls: set `grpc.max_concurrent_streams` in `channelOptions`, which limits one connection |
+| Denial of service | A stream that never ends holds the shutdown | It is cut after `gracePeriod` | The HTTP server waits for it too |

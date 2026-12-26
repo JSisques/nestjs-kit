@@ -28,6 +28,7 @@ status: current
 | GraphQL: fields of an object | `GraphqlModule` does not start if one has `@RequirePermissions` and NestJS would not run its guards |
 | `/mcp` | Keeps its own `AUTHENTICATOR` (ADR-0013). Its principal has the credential `mcp`. It checks `@RequirePermissions` itself, with the same `AUTHORIZER` |
 | `/trpc` | Each procedure calls this guard, which authenticates once per request ([ADR-0023](0023-trpc-routers-are-listed-providers-behind-the-auth-guard.md)) |
+| `/grpc` | The guard runs as any global one, and rejects what is not `@Public()` with `INTERNAL`, until [#85](https://github.com/JSisques/nestjs-kit/issues/85) ([ADR-0024](0024-grpc-extends-the-transport-of-nestjs-and-shares-only-guards-and-pipes.md)) |
 
 ## Context
 

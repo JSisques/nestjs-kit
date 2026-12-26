@@ -5,7 +5,7 @@ sources:
   - src/*/index.ts
   - src/*/tokens.ts
   - src/logging/logger.token.ts
-verified: c285564
+verified: 88e4191
 status: current
 ---
 
@@ -50,6 +50,7 @@ status: current
 | Procedure | A query, a mutation or a subscription of a tRPC router | A route, which all of them share | `trpc.procedure` |
 | Batch | Several calls of tRPC in one HTTP request | A batch of domain events in the `EventBus` | `maxBatchSize` |
 | Subscription | A procedure that sends events while the client stays connected | A subscriber of integration events | `maxSubscriptions` |
+| Metadata | The headers and trailers of a gRPC call | The metadata of a domain event | `Metadata` of grpc-js |
 | Scrape | One reading of `/metrics` by Prometheus | A request of a client | `MetricsModule` |
 | Trace | The spans of one operation, also across processes, with the time that each part took | A log, whose entries carry its id | `TracingModule` |
 | Span | One timed part of a trace, such as the run of a handler | An entry of the log | `src/shared/tracing.ts` |

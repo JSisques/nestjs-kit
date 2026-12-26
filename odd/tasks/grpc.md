@@ -38,7 +38,7 @@ Out of scope: a client module, and authentication, limits, metrics and traces (#
 ## Tasks
 
 - [x] T1 (S1-S10, S12-S15) Module, tests, exports, peers, `src/cqrs/imports.spec.ts`. Inline. Risk: items 2 (guards) and 4 (concurrency).
-- [ ] T2 (S11) README, ADR-0024, `docs/features/grpc/`, index, errors, threat model, glossary, c4, roadmap. Inline.
+- [x] T2 (S11) README, ADR-0024, `docs/features/grpc/`, index, errors, threat model, glossary, c4, roadmap. Inline.
 
 ## Log
 
@@ -47,3 +47,4 @@ Out of scope: a client module, and authentication, limits, metrics and traces (#
 - L3 (T1 evidence): `src/grpc` 164 tests, on Express and Fastify, with a real client. The code was written before its tests, so each piece was disabled to see them fail: context interceptor 70, error filter 94, shared guards and pipes 12, drain in `beforeClose` 6, `app.init` 4, `emit` binding 2, `health.close` 2. `pnpm check` passes, 1473 tests.
 - L4: with `AuthModule` and before #85, a method that is not `@Public()` answers `INTERNAL` and is logged, because `AuthGuard` throws a plain `Error` outside HTTP and GraphQL. It does not run. Left for #85, which changes that guard.
 - L5 (defect, found by running an example of the README): `app.get()` of a provider that does not exist ends the process, unless the application sets `abortOnError: false`, as the fixture did. So did an application without `HealthModule` at startup, and any failing call without `HttpErrorsModule` or `LoggingModule`. RED with the default of NestJS, then fixed: the module reads its optional providers from `ModuleRef`. The tests now use the default.
+- L6 (T2 evidence): the client of the README ran against the module with the defaults of NestJS. 275 relative links checked. Found on the way: NestJS completes the requests of a cancelled client stream instead of failing them. It is its behavior, and the README warns about it.

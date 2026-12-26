@@ -5,7 +5,7 @@ sources:
   - src/http/**
   - src/shared/find-provider.ts
   - src/shared/describe-http-error.ts
-verified: c285564
+verified: 88e4191
 status: current
 ---
 
@@ -58,7 +58,7 @@ flowchart TB
 ## Depends on / used by
 
 - Uses: ddd-kit (`application`, `infrastructure`, `transport`), NestJS 12 and the `LOGGER` token of [logging](../logging/README.md). It does not need pino.
-- Used by: the application, and [mcp](../mcp/README.md), [graphql](../graphql/README.md) and [trpc](../trpc/README.md), which read the statuses that `ErrorStatuses` holds.
+- Used by: the application, and [mcp](../mcp/README.md), [graphql](../graphql/README.md), [trpc](../trpc/README.md) and [grpc](../grpc/README.md), which read the statuses that `ErrorStatuses` holds.
 
 ## See also
 

@@ -3,13 +3,13 @@ title: Context
 owner: JSisques
 sources:
   - src/context/**
-verified: c285564
+verified: 88e4191
 status: current
 ---
 
 # Context
 
-`ContextModule` runs every HTTP request inside an execution context with a correlation id. The other modules read that context through ddd-kit; only `/auth`, `/mcp` and `/trpc` import this one, to set and read the principal ([ADR-0006](../../decisions/0006-the-execution-context-has-its-own-subpath.md)). For usage, see [`/context` in the README](../../../README.md#context).
+`ContextModule` runs every HTTP request inside an execution context with a correlation id. The other modules read that context through ddd-kit; only `/auth`, `/mcp`, `/trpc` and `/grpc` import this one, to set and read the principal ([ADR-0006](../../decisions/0006-the-execution-context-has-its-own-subpath.md)). For usage, see [`/context` in the README](../../../README.md#context).
 
 ## Components (C4 level 3)
 
@@ -49,6 +49,7 @@ flowchart LR
 
 - Uses: `@jsisques/ddd-kit/application`, `@jsisques/ddd-kit/transport`, `HttpAdapterHost` of `@nestjs/core`.
 - Its context is read by: [logging](../logging/README.md), [cqrs](../cqrs/README.md), [http](../http/README.md), [graphql](../graphql/README.md), [trpc](../trpc/README.md) and [mcp](../mcp/README.md).
+- [grpc](../grpc/README.md) opens a context of its own for each call, with `RequestMessage` and `runWithPrincipal`, which are internal.
 - `setPrincipal` and `currentPrincipal` are used by: [auth](../auth/README.md), which in GraphQL also takes the headers of the request from `RequestMessage`. [mcp](../mcp/README.md) uses `runWithPrincipal`, which is internal.
 
 ## See also
