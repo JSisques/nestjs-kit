@@ -1,5 +1,9 @@
 import 'reflect-metadata';
 
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+
 import { UnauthenticatedException, type IAuthenticator } from '@jsisques/ddd-kit/transport';
 import {
   Controller,
@@ -101,6 +105,13 @@ const authenticator: IAuthenticator = {
 @Module({ providers: [{ provide: 'AUTHENTICATOR', useValue: authenticator }], exports: ['AUTHENTICATOR'] })
 class IdentityModule {}
 
+// A middleware that authenticates by itself, as those of many applications.
+const authenticateOldWay = (request: IncomingMessage, response: ServerResponse, next: () => void) => {
+  if (request.headers.authorization !== 'Bearer guess') return next();
+  ran.push('middleware');
+  response.writeHead(401).end();
+};
+
 const limits = { limit: 2, windowMs: 60_000 };
 
 const appModule = (options: Partial<IRateLimitOptions> = {}, metadata: ModuleMetadata = {}): Type => {
@@ -111,7 +122,7 @@ const appModule = (options: Partial<IRateLimitOptions> = {}, metadata: ModuleMet
   class AppModule implements NestModule {
     // A middleware of a module is a route for Express.
     configure(consumer: MiddlewareConsumer): void {
-      consumer.apply((_req: unknown, _res: unknown, next: () => void) => next()).forRoutes('{*path}', { path: '{*path}', method: RequestMethod.GET });
+      consumer.apply(authenticateOldWay).forRoutes('{*path}', { path: '{*path}', method: RequestMethod.GET });
     }
   }
   return AppModule;
@@ -297,6 +308,23 @@ describe.each(adapters)('RateLimitModule on %s', (name, adapter) => {
     expect(seenConfig).toBe('kept');
   });
 
+  it('should limit before the middlewares of the modules, inside the execution context', async () => {
+    await start(appModule({}, { imports: [ContextModule] }));
+    const guess = () => get('/orders', { authorization: 'Bearer guess' });
+
+    expect([(await guess()).status, (await guess()).status]).toStrictEqual([401, 401]);
+    const { status, headers } = await guess();
+    expect([status, headers.has('x-correlation-id'), ran]).toStrictEqual([429, true, ['middleware', 'middleware']]);
+  });
+
+  it.runIf(name === 'Fastify')('should keep the onRequest hook of the application', async () => {
+    const hook = vi.fn((_request: unknown, _reply: unknown, done: () => void) => done());
+    await start(appModule(), { configure: (it) => (it.getHttpAdapter() as FastifyAdapter).setOnRequestHook(hook) });
+
+    expect(await statuses('/orders/1', '/orders/1')).toStrictEqual([200, 429]);
+    expect(hook).toHaveBeenCalledTimes(2);
+  });
+
   it('should ignore X-Forwarded-For by default', async () => {
     await start();
 
@@ -425,14 +453,25 @@ describe('RateLimitModule wiring', () => {
 });
 
 describe('MemoryCounter', () => {
-  it('should drop the oldest count once it holds 100 000', () => {
+  it('should drop the oldest counts over 100 000, and no recent one', () => {
     const counter = new MemoryCounter();
-    for (let n = 0; n < 100_000; n += 1) counter.increment(`key-${n}`, 60_000);
-    expect(counter.increment('key-0', 60_000).count).toBe(2);
+    for (let n = 0; n <= 100_000; n += 1) counter.increment(`key-${n}`, 60_000);
 
-    counter.increment('one-more', 60_000);
-
-    expect(counter.increment('key-1', 60_000).count).toBe(2);
     expect(counter.increment('key-0', 60_000).count).toBe(1);
+    expect(counter.increment('key-60000', 60_000).count).toBe(2);
+    expect(counter.increment('key-100000', 60_000).count).toBe(2);
+  });
+
+  it('should not grow while the same clients come back in new windows', () => {
+    setFlagsFromString('--expose_gc');
+    const collect = runInNewContext('gc') as () => void;
+    const counter = new MemoryCounter();
+    const comeBack = (times: number) => {
+      for (let n = 0; n < times; n += 1) counter.increment(`key-${n % 1_000}`, 0);
+      collect();
+      return process.memoryUsage().heapUsed;
+    };
+    const before = comeBack(10_000);
+    expect(comeBack(1_000_000) - before).toBeLessThan(5_000_000);
   });
 });

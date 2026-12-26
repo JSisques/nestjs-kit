@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
 
 import type { ILogger } from '@jsisques/ddd-kit/application';
 import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
@@ -34,12 +35,15 @@ interface IExpressInstance {
   readonly router: { readonly stack: readonly IExpressLayer[] };
 }
 
-interface IFastifyRequest extends IRateLimitRequest {
+interface IFastifyRequest {
+  readonly raw: object;
   readonly routeOptions: { readonly url?: string; readonly config?: { readonly [RATE_LIMIT]?: RateLimitRule } };
 }
 
-interface IFastifyInstance {
-  addHook(name: 'onRequest', hook: (request: IFastifyRequest, reply: unknown, done: (error?: Error) => void) => void): void;
+type FastifyHook = (this: unknown, request: IFastifyRequest, reply: unknown, done: () => void) => unknown;
+interface IFastifyAdapter {
+  readonly onRequestHook?: FastifyHook;
+  setOnRequestHook(hook: FastifyHook): void;
 }
 
 interface IMatchedRoute {
@@ -73,6 +77,21 @@ function expressRoute({ router }: IExpressInstance, { method, path }: IExpressRe
   return {};
 }
 
+/** Finds the route that Fastify matched, which a middleware does not see: it only gets the request of Node.js. */
+function fastifyRoutes(adapter: IFastifyAdapter): (request: object) => IMatchedRoute {
+  const requests = new WeakMap<object, IFastifyRequest>();
+  // The only hook before the middlewares: NestJS adds theirs before it creates the modules.
+  const previous = adapter.onRequestHook;
+  adapter.setOnRequestHook(function (request, reply, done) {
+    requests.set(request.raw, request);
+    return previous ? previous.call(this, request, reply, done) : done();
+  });
+  return (request) => {
+    const { url, config } = requests.get(request)?.routeOptions ?? {};
+    return { path: url, rule: config?.[RATE_LIMIT] };
+  };
+}
+
 /**
  * Limits how many requests a client can send, over REST, GraphQL and MCP, before anything else runs.
  * Import `forRoot` once, in the root module.
@@ -92,11 +111,12 @@ export class RateLimitModule implements OnApplicationShutdown {
       // An application context without HTTP emits too, with no adapter.
       const adapter = host.httpAdapter;
       if (!adapter) return;
-      // After `init`: CORS is then in place, and the body parser and the routes are not.
+      // CORS is in place when the application calls `init`. The body parser, the middlewares of the modules
+      // and the routes are not.
       const init = adapter.init?.bind(adapter);
       adapter.init = async () => {
-        await init?.();
         await this.limit(adapter);
+        await init?.();
       };
     });
   }
@@ -119,18 +139,17 @@ export class RateLimitModule implements OnApplicationShutdown {
     const logger = findProvider<ILogger>(this.moduleRef, LOGGER) ?? new ConsoleLogger();
     this.counter = redis ? await openRedisCounter(redis, logger) : new MemoryCounter();
 
+    let routeOf: (request: IExpressRequest) => IMatchedRoute;
     if (adapter.getType() === 'fastify') {
       this.configureRoutes();
-      adapter.getInstance<IFastifyInstance>().addHook('onRequest', (request, reply, done) => {
-        const { url, config } = request.routeOptions;
-        this.check(adapter, request, reply, { path: url, rule: config?.[RATE_LIMIT] }).then(() => done(), done);
-      });
-      return;
+      routeOf = fastifyRoutes(adapter as unknown as IFastifyAdapter);
+    } else {
+      const express = adapter.getInstance<IExpressInstance>();
+      routeOf = (request) => expressRoute(express, request);
     }
-
-    const express = adapter.getInstance<IExpressInstance>();
-    adapter.use((request: IExpressRequest, response: unknown, next: (error?: unknown) => void) => {
-      this.check(adapter, request, response, expressRoute(express, request)).then(() => next(), next);
+    // A middleware on both. Fastify gives it the request of Node.js, with the `ip` of its own.
+    adapter.use((request: IExpressRequest, response: ServerResponse, next: (error?: unknown) => void) => {
+      this.check(request, response, routeOf(request)).then(() => next(), next);
     });
   }
 
@@ -145,12 +164,7 @@ export class RateLimitModule implements OnApplicationShutdown {
     }
   }
 
-  private async check(
-    adapter: AbstractHttpAdapter,
-    request: IRateLimitRequest,
-    response: unknown,
-    { path, rule }: IMatchedRoute,
-  ): Promise<void> {
+  private async check(request: IRateLimitRequest, response: ServerResponse, { path, rule }: IMatchedRoute): Promise<void> {
     if (rule === false) return;
 
     const { limit, windowMs } = rule ?? this.options;
@@ -162,7 +176,7 @@ export class RateLimitModule implements OnApplicationShutdown {
     const { count, ttlMs } = await this.counter!.increment(hash, windowMs);
     if (count <= limit) return;
 
-    adapter.setHeader(response, 'Retry-After', String(Math.max(1, Math.ceil(ttlMs / 1000))));
+    response.setHeader('Retry-After', String(Math.max(1, Math.ceil(ttlMs / 1000))));
     // Left to the exception filters of the application, so `HttpErrorsModule` writes Problem Details.
     throw new HttpException('Too many requests', 429);
   }

@@ -17,7 +17,7 @@ status: current
 
 | What | Decision |
 |---|---|
-| Where it runs | On the HTTP adapter, after `init`: after CORS, and before the body parser, the guards, Apollo and `/mcp`. A middleware on Express, an `onRequest` hook on Fastify |
+| Where it runs | On the HTTP adapter, at the start of `init`: after CORS, and before the body parser, the middlewares of the modules, the guards, Apollo and `/mcp`. A middleware on both adapters |
 | Rejection | An `HttpException` of 429 with `Retry-After`, answered by the exception filters of the application |
 | Client | The IP address of the adapter, or what `key` of the application returns. One limit, and none after authentication |
 | Count | A fixed window. A decorated route has its own; every other request shares the general one |

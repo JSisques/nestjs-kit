@@ -71,9 +71,9 @@ sequenceDiagram
 
 ## Design notes
 
-- **The check is added after `adapter.init`**, which is wrapped from `HttpAdapterHost.init$`. CORS is then in place, so a browser can read the 429 and preflights are not counted. The body parser, the guards, Apollo and `/mcp` come later. An application context without HTTP has no adapter, and opens no connection.
+- **The check is added at the start of `adapter.init`**, which is wrapped from `HttpAdapterHost.init$`. CORS is then in place, so a browser can read the 429 and preflights are not counted. The body parser, the middlewares of the modules, the guards, Apollo and `/mcp` come later. Only what `app.use()` added before runs first, as `ContextModule`, so a 429 has its `x-correlation-id`. An application context without HTTP has no adapter, and opens no connection.
 - **Express: the route is found in the router.** It is the first route that serves the method, matches the path and has a rule or the metadata of NestJS. A middleware of a module is a route too, and has neither.
-- **Fastify: the rule travels in the route config.** NestJS wraps the handler of a path with parameters and loses its metadata. Before the routes are registered, the rule of each controller method is merged into its route config, so `@RouteConfig` can be in any order.
+- **Fastify: the rule travels in the route config.** NestJS wraps the handler of a path with parameters and loses its metadata. Before the routes are registered, the rule of each controller method is merged into its route config, so `@RouteConfig` can be in any order. A middleware gets the request of Node.js, without the route, so the `onRequest` hook of the adapter keeps the request of Fastify for it. A hook of Fastify would come too late: NestJS adds that of the middlewares before it creates the modules.
 - **The key is a SHA-256** of the rule, the kind of client and the client: its size is bounded, and Redis holds no personal data.
 - **Redis is loaded with a dynamic import**, only with `redis`. One script counts and sets the expiry. No command waits for Redis to be back: there is no offline queue, `commandTimeout` is 500 ms, a connection that answers nothing for as long is dropped (`socketTimeout`), and the start does not wait.
 - **One `Redis error` per outage.** The outage ends when the client is ready again or a command succeeds.

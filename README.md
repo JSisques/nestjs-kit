@@ -1188,7 +1188,7 @@ export class AppModule {}
 The application does not start unless `limit` and `windowMs` are integers above 0.
 
 - **One count per client**, for every route, `/graphql` and `/mcp`. Each request counts once, also a GraphQL request with many fields, and one that matches no route or ends in 401.
-- **The limit comes before authentication**, so an invalid credential does not avoid it. There is no second limit after it.
+- **The limit comes before authentication**, so an invalid credential does not avoid it. There is no second limit after it. Only what `app.use()` adds before the start runs first.
 - **The window is fixed.** It starts with the first request. A client can send up to twice the limit around its end.
 - `/health` and `/metrics` are never limited. Preflights that `app.enableCors()` answers are not counted, and a 429 carries its CORS headers.
 - With `HttpErrorsModule` the 429 is Problem Details. Each application must import it: without it, the answer is that of NestJS.
