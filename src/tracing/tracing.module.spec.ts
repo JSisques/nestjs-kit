@@ -19,6 +19,8 @@ import {
 import { DomainEvent, generateEventMetadata } from '@jsisques/ddd-kit/domain';
 import { InMemoryDeadLetterQueue, InMemoryInbox } from '@jsisques/ddd-kit/infrastructure';
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { ExpressAdapter } from '@nestjs/platform-express';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
@@ -26,9 +28,11 @@ import { CompositePropagator, W3CBaggagePropagator, W3CTraceContextPropagator } 
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider, type ReadableSpan } from '@opentelemetry/sdk-trace';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 
+import { ContextModule } from '../context/index.js';
 import { COMMAND_BUS, CommandHandler, CqrsModule, EVENT_BUS, EventHandler, QUERY_BUS, QueryHandler } from '../cqrs/index.js';
 import { LOGGER, LoggingModule } from '../logging/index.js';
 import { DEAD_LETTER_QUEUE, INBOX, IntegrationEventHandler, MESSAGE_CONSUMER, MessagingModule, OUTBOX } from '../messaging/index.js';
+import { trpc, TrpcModule } from '../trpc/index.js';
 import { TracingModule } from './index.js';
 
 type Entry = Record<string, unknown>;
@@ -367,4 +371,46 @@ it('should mark the consumer span of an invalid payload', async () => {
 
   expect(handled).toStrictEqual([]);
   expect(spans().map((each) => [each.name, each.status.code])).toContainEqual(['OrderShippedHandler', SpanStatusCode.ERROR]);
+});
+
+@Injectable()
+class OrdersRouter {
+  constructor(@Inject(QUERY_BUS) private readonly queries: IQueryBus) {}
+
+  readonly router = trpc.router({
+    get: trpc.publicProcedure.query(() => this.queries.ask(new GetOrder())),
+    fail: trpc.publicProcedure.query(() => this.queries.ask(new GetOrder(true))),
+  });
+}
+
+it('should name the span of a tRPC call with its procedure, and mark that of a failed one', async () => {
+  @Module({
+    imports: [
+      TracingModule,
+      LoggingModule.forRoot({ destination: { write: () => {} } }),
+      ContextModule,
+      CqrsModule.forRoot({ observability: false }),
+      TrpcModule.forRoot({ routers: { orders: OrdersRouter }, maxBatchSize: 3, maxSubscriptions: 1, allowAnonymous: true }),
+    ],
+    providers: [OrdersRouter, GetOrderHandler],
+  })
+  class AppModule {}
+  const app = await NestFactory.create(AppModule, new ExpressAdapter(), { logger: false, abortOnError: false });
+
+  try {
+    await app.listen(0, '127.0.0.1');
+    const response = await fetch(`${await app.getUrl()}/trpc/orders.get,orders.fail,s3cret.path?batch=1`);
+    await response.text();
+  } finally {
+    await app.close();
+  }
+
+  expect(spans().map(({ name }) => name).sort()).toStrictEqual(['GetOrderHandler', 'GetOrderHandler', 'orders.fail', 'orders.get']);
+  expect(parentOf(span('orders.get'))).toBeUndefined();
+  expect(spans().filter((each) => each.name === 'GetOrderHandler').map(parentOf).sort()).toStrictEqual(
+    [idOf(span('orders.get')), idOf(span('orders.fail'))].sort(),
+  );
+  expect(span('orders.get').status.code).toBe(SpanStatusCode.UNSET);
+  expect(span('orders.fail').status).toStrictEqual({ code: SpanStatusCode.ERROR });
+  expect(span('orders.fail').attributes).toStrictEqual({ 'error.type': 'TypeError' });
 });

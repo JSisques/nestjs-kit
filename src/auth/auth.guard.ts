@@ -38,8 +38,8 @@ interface ICredential {
 export class AuthGuard implements CanActivate, OnModuleInit {
   private credentials: readonly ICredential[] = [];
   private authorizer: IAuthorizer | undefined;
-  // GraphQL runs the guard once per field, and all of them carry the credential of one request.
-  private readonly ofGraphql = new WeakMap<RequestMessage, Promise<IPrincipal>>();
+  // GraphQL runs the guard once per field, and tRPC once per call of a batch: all of them carry one credential.
+  private readonly ofRequest = new WeakMap<RequestMessage, Promise<IPrincipal>>();
 
   constructor(
     @Inject(OPTIONS) private readonly options: IAuthOptions,
@@ -67,6 +67,11 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     return true;
   }
 
+  /** For a call outside the guard, such as a procedure of tRPC, in the request that `ContextModule` opened. */
+  async authorizeRequest(request: RequestMessage, permissions: readonly string[]): Promise<void> {
+    await this.authorize(await this.principalOnce(request), permissions);
+  }
+
   private principalOf(context: ExecutionContext): Promise<IPrincipal> {
     const type = context.getType<string>();
     if (type === 'http') {
@@ -76,16 +81,19 @@ export class AuthGuard implements CanActivate, OnModuleInit {
     // Not the request in the context of GraphQL: the application builds it, and could keep that of another user.
     const request = currentHandledMessage();
     if (type !== 'graphql' || !(request instanceof RequestMessage)) throw new Error('AuthModule: only HTTP routes and GraphQL resolvers can be authenticated.');
+    return this.principalOnce(request);
+  }
 
-    let principal = this.ofGraphql.get(request);
+  private principalOnce(request: RequestMessage): Promise<IPrincipal> {
+    let principal = this.ofRequest.get(request);
     if (!principal) {
       principal = this.authenticate(request.headers);
-      this.ofGraphql.set(request, principal);
+      this.ofRequest.set(request, principal);
     }
     return principal;
   }
 
-  // Without `response` it sends no challenge: that of GraphQL is a 200, with the 401 of each field in its errors.
+  // Without `response` it sends no challenge: GraphQL and tRPC answer each field or call with its own error.
   private async authenticate(headers: IncomingHttpHeaders, response?: unknown): Promise<IPrincipal> {
     let cookieDecided = false;
     try {
