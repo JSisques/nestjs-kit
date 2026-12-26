@@ -2,7 +2,7 @@
 title: Architecture Decision Records
 owner: JSisques
 sources: []
-verified: c285564
+verified: 88e4191
 status: current
 ---
 
@@ -35,3 +35,4 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0021](0021-typeorm-writes-through-the-manager-of-the-unit-of-work.md) | TypeORM writes go through the manager of the unit of work | Accepted |
 | [0022](0022-the-rate-limit-runs-before-authentication.md) | One rate limit, before authentication | Accepted |
 | [0023](0023-trpc-routers-are-listed-providers-behind-the-auth-guard.md) | tRPC routers are listed providers, behind the guard of `/auth` | Accepted |
+| [0024](0024-grpc-extends-the-transport-of-nestjs-and-shares-only-guards-and-pipes.md) | gRPC extends the transport of NestJS, and shares only guards and pipes | Accepted |
