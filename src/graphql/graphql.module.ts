@@ -47,6 +47,8 @@ export class GraphqlModule implements OnModuleInit {
             ...options,
             // Apollo sends it whenever NODE_ENV is not production.
             includeStacktraceInErrorResponses: options.includeStacktraceInErrorResponses ?? false,
+            // Apollo waits for the open responses of the whole server, and some end in `beforeApplicationShutdown`.
+            stopOnApplicationShutdown: options.stopOnApplicationShutdown ?? true,
             plugins: [...(options.plugins ?? []), complexityLimit(maxComplexity)],
             formatError: formatErrors(moduleRef),
             // The formatError above maps them; the one of NestJS would run first and hide what was thrown.

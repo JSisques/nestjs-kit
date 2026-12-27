@@ -11,6 +11,7 @@ import {
   Module,
   NotFoundException,
   UseGuards,
+  type BeforeApplicationShutdown,
   type CanActivate,
   type INestApplication,
 } from '@nestjs/common';
@@ -19,7 +20,7 @@ import { Args, Field, Int, ObjectType, Query, Resolver } from '@nestjs/graphql';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { getIntrospectionQuery, GraphQLError, GraphQLScalarType } from 'graphql';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ContextModule } from '../context/index.js';
 import { HttpErrorsModule } from '../http/index.js';
@@ -63,6 +64,7 @@ const Sku = new GraphQLScalarType({
 
 const ran: string[] = [];
 const seen: Criteria[] = [];
+let gate: Promise<void> | undefined;
 const orders = [{ id: '1', name: 'pot' }];
 
 @Injectable()
@@ -124,6 +126,13 @@ class OrdersResolver {
   @Query(() => Boolean, { nullable: true })
   guarded(): boolean {
     ran.push('guarded');
+    return true;
+  }
+
+  @Query(() => Boolean)
+  async slow(): Promise<boolean> {
+    ran.push('slow');
+    await gate;
     return true;
   }
 
@@ -588,5 +597,44 @@ describe.each(adapters)('GraphqlModule on %s', (_name, adapter) => {
 
     expect(answer.body).toStrictEqual({ data: { orders: [{ id: '1' }] } });
     expect(answer.headers.get('x-plugin')).toBe('ran');
+  });
+
+  it.each([
+    ['after the beforeApplicationShutdown hooks by default', {}, ['hook', 'apollo']],
+    ['before them with stopOnApplicationShutdown: false', { stopOnApplicationShutdown: false }, ['apollo', 'hook']],
+    ['after them with stopOnApplicationShutdown: true', { stopOnApplicationShutdown: true }, ['hook', 'apollo']],
+  ])('should stop Apollo %s', async (_case, graphql, expectedOrder) => {
+    const order: string[] = [];
+    const plugin = {
+      serverWillStart: () => Promise.resolve({ drainServer: () => Promise.resolve(void order.push('apollo')) }),
+    };
+    @Module({})
+    class HookModule implements BeforeApplicationShutdown {
+      beforeApplicationShutdown(): void {
+        order.push('hook');
+      }
+    }
+    await start(appModule({ plugins: [plugin], ...graphql }, [HookModule]));
+
+    await app!.close();
+    app = undefined;
+
+    expect(order).toStrictEqual(expectedOrder);
+  });
+
+  it('should answer a request that is running when the shutdown starts', async () => {
+    let release = () => {};
+    gate = new Promise((resolve) => (release = resolve));
+    await start();
+    const answer = ask('{ slow }');
+    await vi.waitFor(() => expect(ran).toStrictEqual(['slow']));
+
+    const closed = app!.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+
+    expect((await answer).body).toStrictEqual({ data: { slow: true } });
+    await closed;
+    app = undefined;
   });
 });
