@@ -24,7 +24,7 @@ status: current
 | `TypeOrmReadRepository` | Finds views by id or `Criteria` | `src/typeorm/typeorm-read-repository.ts`, `src/typeorm/criteria-to-query.ts` |
 | `TypeOrmOutbox`, `TypeOrmInbox`, `TypeOrmDeadLetterQueue` | The ports over their tables | `src/typeorm/typeorm-outbox.ts`, `src/typeorm/typeorm-inbox.ts`, `src/typeorm/typeorm-dead-letter-queue.ts` |
 | `TypeOrmEventStore` | Appends events to streams with a version check, and reads one stream or all of them | `src/typeorm/typeorm-event-store.ts` |
-| `TypeOrmHealthIndicator` | Runs `select 1` for the readiness of [health](../health/README.md), when the `health` option is on | `src/typeorm/typeorm.health-indicator.ts` |
+| `TypeOrmHealthIndicator` | Runs `select 1` for the readiness of [health](../health/README.md), when the `health` option is on | `src/typeorm/typeorm.health-indicator.ts`, `src/shared/sql-health-indicator.ts` (shared with `/mikro-orm`) |
 | `OutboxMessageEntity`, `InboxMessageEntity`, `StoredEventEntity`, `DeadLetterMessageEntity` | The four tables, for the migrations of the application | `src/typeorm/outbox-message.entity.ts`, `src/typeorm/inbox-message.entity.ts`, `src/typeorm/stored-event.entity.ts`, `src/typeorm/dead-letter-message.entity.ts` |
 | `SqlOutbox`, `SqlInbox`, `SqlEventStore`, `SqlDeadLetterQueue` | The SQL of those ports, shared with `/mikro-orm` over `ISqlSession` | `src/shared/sql-outbox.ts`, `src/shared/sql-inbox.ts`, `src/shared/sql-event-store.ts`, `src/shared/sql-dead-letter-queue.ts`, `src/typeorm/typeorm-session.ts` |
 | `writeAggregate` | Stamps, stores, publishes and clears, shared with `/mikro-orm` | `src/shared/write-aggregate.ts` |

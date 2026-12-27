@@ -73,7 +73,7 @@ flowchart TB
 | `MikroOrmInbox` | Claims, completes and releases message ids, and deletes the old processed ones | `src/mikro-orm/mikro-orm-inbox.ts`, `src/shared/sql-inbox.ts` (shared with `/typeorm`) |
 | `MikroOrmEventStore` | Appends events to streams with a version check, and reads one stream or all of them | `src/mikro-orm/mikro-orm-event-store.ts`, `src/shared/sql-event-store.ts` (shared with `/typeorm`) |
 | `MikroOrmDeadLetterQueue` | Keeps the events that were given up, with their last error | `src/mikro-orm/mikro-orm-dead-letter-queue.ts`, `src/shared/sql-dead-letter-queue.ts` (shared with `/typeorm`) |
-| `MikroOrmHealthIndicator` | Runs `select 1` for the readiness of [health](../health/README.md), when the `health` option is on | `src/mikro-orm/mikro-orm.health-indicator.ts` |
+| `MikroOrmHealthIndicator` | Runs `select 1` for the readiness of [health](../health/README.md), when the `health` option is on | `src/mikro-orm/mikro-orm.health-indicator.ts`, `src/shared/sql-health-indicator.ts` (shared with `/typeorm`) |
 | `OutboxMessageEntity`, `InboxMessageEntity`, `StoredEventEntity`, `DeadLetterMessageEntity` | The four tables, for the migrations of the application | `src/mikro-orm/outbox-message.entity.ts`, `src/mikro-orm/inbox-message.entity.ts`, `src/mikro-orm/stored-event.entity.ts`, `src/mikro-orm/dead-letter-message.entity.ts` |
 
 ## Design notes
