@@ -58,6 +58,8 @@ export class JobRunner implements OnModuleInit, OnApplicationBootstrap, OnModule
     if (this.handlers.size === 0) return;
     // BullMQ asks for no limit of retries.
     const { client, report } = openRedis(this.options.connection, { maxRetriesPerRequest: null }, this.logger);
+    // Each job waits for it, and Node.js warns from 11 listeners on.
+    client.setMaxListeners(client.getMaxListeners() + this.handlers.size);
     const duplicate = client.duplicate.bind(client);
     client.duplicate = (override) => {
       const copy = duplicate(override);
@@ -112,14 +114,14 @@ export class JobRunner implements OnModuleInit, OnApplicationBootstrap, OnModule
   private async schedule(client: Redis, { queue: name, schedule }: IQueueJobOptions): Promise<void> {
     if (!schedule) return;
     const { prefix, retry } = this.options;
-    const { maxSilenceMs, ...repeat } = schedule;
+    const { pattern, tz } = schedule;
     const queue = new Queue(name, { connection: client, prefix });
     queue.on('error', (error) => this.connection?.report(error));
     try {
       // Stored in Redis, so a slow run does not overlap in any replica.
       await queue.setGlobalConcurrency(1);
-      await queue.upsertJobScheduler(name, repeat, { name, opts: { ...retry } });
-      if (maxSilenceMs !== undefined) await storeFirstSeen(client, prefix, name);
+      await queue.upsertJobScheduler(name, { pattern, ...(tz !== undefined && { tz }) }, { name, opts: { ...retry } });
+      await storeFirstSeen(client, prefix, name);
     } finally {
       // It only removes its listeners: the connection is shared.
       await queue.close();
@@ -174,7 +176,8 @@ export class JobRunner implements OnModuleInit, OnApplicationBootstrap, OnModule
         throw error;
       }
       // Not awaited: BullMQ completes the job later through the same connection, so Redis gets this first.
-      if (schedule?.maxSilenceMs !== undefined) {
+      // Also without `maxSilenceMs`, so the date is not an old one when it is added.
+      if (schedule) {
         storeGoodRun(client, this.options.prefix, queue).catch((error: unknown) => this.connection?.report(error));
       }
       this.logger.log('info', 'Job completed', fields());

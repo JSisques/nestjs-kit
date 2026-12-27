@@ -12,8 +12,10 @@ import {
   type IStandardSchemaV1,
   type LogLevel,
 } from '@jsisques/ddd-kit/application';
+import { InMemoryJobPublisher } from '@jsisques/ddd-kit/infrastructure';
 import { Controller, Get, Inject, Injectable, Module, Post, Scope, type INestApplication, type Provider, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import { Queue, Worker, type RedisOptions } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -622,6 +624,36 @@ describe('the shutdown', () => {
   });
 });
 
+describe('the connections', () => {
+  it('should close when a test replaces the publisher', async () => {
+    const proxy = await Proxy.start();
+    const testing = await Test.createTestingModule({ imports: [JobsModule.forRoot({ connection: proxy.connection, prefix: 'jobs' })] })
+      .overrideProvider(JOB_PUBLISHER)
+      .useValue(new InMemoryJobPublisher())
+      .compile();
+    await testing.init();
+    await waitFor(() => expect(proxy.open).toBe(1));
+
+    await testing.close();
+
+    await waitFor(() => expect(proxy.open).toBe(0));
+  });
+
+  it('should start many jobs without a warning of Node.js', async () => {
+    const warnings: Error[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning);
+    process.on('warning', onWarning);
+    closers.push(async () => process.off('warning', onWarning));
+    const jobs = Array.from({ length: 15 }, () => jobOf({}));
+
+    const { publish, logger } = await startApp(jobs.map(({ provider }) => provider));
+    await Promise.all(jobs.map(({ queue }) => publish(queue)));
+    await waitFor(() => expect(logger.of('Job completed')).toHaveLength(15));
+
+    expect(warnings).toStrictEqual([]);
+  });
+});
+
 describe('the health', () => {
   it('should listen while Redis is down, and start the jobs when it is back', async () => {
     const proxy = await Proxy.start();
@@ -705,6 +737,20 @@ describe('the health', () => {
 
     await waitFor(async () => expect(await ready()).toBe(503));
   }, 20_000);
+
+  it('should count the good runs of the time that a schedule was not watched', async () => {
+    const queue = queueName();
+    const pattern = EVERY_SECOND;
+    const client = openClient();
+    await client.hset('jobs:schedules', { [`${queue}:since`]: 1, [`${queue}:finished`]: 1 });
+    const unwatched = await startApp([jobOf({ schedule: { pattern } }, undefined, queue).provider]);
+    await waitFor(() => expect(unwatched.logger.of('Job completed')).toHaveLength(1));
+    await unwatched.close();
+
+    const { ready } = await startApp([jobOf({ schedule: { pattern: NEVER_NOW, maxSilenceMs: 60_000 } }, undefined, queue).provider]);
+
+    await waitFor(async () => expect(await ready()).toBe(200), 2_000);
+  });
 
   it('should not watch a schedule without maxSilenceMs', async () => {
     const failing = vi.fn(async () => {

@@ -1,6 +1,6 @@
 import type { ILogger } from '@jsisques/ddd-kit/application';
 import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
-import { Module, type DynamicModule, type Provider } from '@nestjs/common';
+import { Inject, Module, type DynamicModule, type OnApplicationShutdown, type Provider } from '@nestjs/common';
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
 import type { Redis } from 'ioredis';
 
@@ -27,7 +27,9 @@ const toLogger = (moduleRef: ModuleRef): ILogger => ({
  * in the root module, and call `app.enableShutdownHooks()`.
  */
 @Module({})
-export class JobsModule {
+export class JobsModule implements OnApplicationShutdown {
+  constructor(@Inject(REDIS) private readonly client: Pick<Redis, 'disconnect'>) {}
+
   static forRoot(options: IJobsOptions): DynamicModule {
     return JobsModule.build({ provide: OPTIONS, useValue: resolveOptions(options) });
   }
@@ -36,6 +38,11 @@ export class JobsModule {
     const resolve = async (...args: Parameters<typeof useFactory>) => resolveOptions(await useFactory(...args));
     const { imports: own = [], ...module } = JobsModule.build({ provide: OPTIONS, inject, useFactory: resolve });
     return { ...module, imports: [...own, ...imports] };
+  }
+
+  // After the server has closed, so no request is left without it.
+  onApplicationShutdown(): void {
+    this.client.disconnect();
   }
 
   private static build(options: Provider): DynamicModule {

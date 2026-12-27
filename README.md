@@ -787,7 +787,7 @@ export class ReportBuildJob implements IJobHandler {
 
 With several replicas, each run is enqueued once, and a run never overlaps with the next one: a run that is due while another one is active waits for it. A run that was due while no replica was running is skipped: the next one is the following in the pattern.
 
-The schedule stays in Redis. If you delete it from the code, remove it from there too, with `removeJobScheduler(queue)` and `removeGlobalConcurrency()` of a `Queue` of BullMQ.
+The schedule stays in Redis, and is stored when the application starts: if Redis loses its data, restart the application. If you delete it from the code, remove it from there too, with `removeJobScheduler(queue)` and `removeGlobalConcurrency()` of a `Queue` of BullMQ.
 
 ### Publish jobs
 
@@ -807,7 +807,7 @@ export class NoteReports {
 - `prefix` of the contract is that of the application that runs the job. Without it, the job is for this application.
 - `id` is a UUID. While Redis keeps a job with that id, another one is not added.
 - **It never waits for Redis to be back.** Without a connection it fails at once, and with a Redis that does not answer, after 2 seconds. It throws the `JobNotPublishedException` of ddd-kit, which `HttpErrorsModule` answers as 503. The job may have arrived anyway, so try again with the same `id`.
-- The application starts with Redis down, and publishes again when it is back.
+- The application starts with Redis down, and publishes again when it is back. Until the first connection opens, right after the start, it fails too.
 - To change the retries of one job, inject it as `IQueueJobPublisher` and pass them last: `publish(noteReport, job, { attempts: 5 })`.
 
 In tests, replace `JOB_PUBLISHER` with the `InMemoryJobPublisher` of ddd-kit.
@@ -839,6 +839,7 @@ A worker can be healthy while its daily report has not been built for three days
 - An indicator called `schedules` fails when the last run that finished well is older than that. The log entry `Health check failed` names the queue and the date of that run.
 - `maxSilenceMs` has to be longer than the interval plus what a run takes.
 - The date is in Redis, so every replica gives the same answer and a restart does not lose it. A schedule that has never finished well counts from the first time that it was stored.
+- The indicator also fails without a connection to Redis, because it cannot read the date.
 - **It is part of readiness**, which decides on traffic and on deployments: a failing task takes the instance out of service and can stop a deployment, also the one that fixes it. Leave it out of a schedule for which that is worse than the silence. Liveness never includes it, because a restart does not fix a task that fails.
 
 Set `maxmemory-policy` of Redis to `noeviction`: with another one Redis may delete jobs.

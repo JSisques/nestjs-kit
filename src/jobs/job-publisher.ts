@@ -5,7 +5,6 @@ import {
   type IStandardSchemaV1,
   type StandardOutput,
 } from '@jsisques/ddd-kit/application';
-import type { OnApplicationShutdown } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 
@@ -28,7 +27,7 @@ export interface IQueueJobPublisher extends IJobPublisher {
 }
 
 /** Enqueues jobs, and fails when it cannot confirm that one is in its queue. */
-export class JobPublisher implements IQueueJobPublisher, OnApplicationShutdown {
+export class JobPublisher implements IQueueJobPublisher {
   private readonly queues = new Map<string, Queue>();
 
   constructor(
@@ -57,11 +56,6 @@ export class JobPublisher implements IQueueJobPublisher, OnApplicationShutdown {
       void queue?.close().catch(() => {});
       throw new JobNotPublishedException(name, withoutCommand(error));
     }
-  }
-
-  // After the server has closed, so no request is left without it.
-  onApplicationShutdown(): void {
-    this.client.disconnect();
   }
 
   private open(prefix: string, name: string): Queue {

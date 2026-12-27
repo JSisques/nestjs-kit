@@ -67,7 +67,7 @@ sequenceDiagram
             W->>Q: Delayed to try again, or failed without attempts left
         else
             H-->>W: Done
-            opt schedule with maxSilenceMs
+            opt schedule
                 W->>Q: Date of the last good run
             end
             W->>Q: Completed
@@ -82,9 +82,9 @@ sequenceDiagram
 - **What does not need Redis stops the start**, such as a pattern. The rest happens in the background, after `onApplicationBootstrap`.
 - **The global concurrency of a scheduled queue is 1**, stored in Redis, so no replica overlaps a run.
 - **The date of the last good run is sent before BullMQ completes the job**, through the same connection. So Redis never has the completion without the date.
-- **It is the hash `<prefix>:schedules`**, with the fields `<queue>:since` and `<queue>:finished`, in milliseconds. The keys of BullMQ have one more part, so they never collide.
+- **It is the hash `<prefix>:schedules`**, with the fields `<queue>:since` and `<queue>:finished`, in milliseconds. The keys of BullMQ have one more part, so they never collide. It is written for every schedule, so the dates are current when `maxSilenceMs` is added.
 - **`SchedulesHealthIndicator` is null when nothing is watched**, so `/health` does not find it. It is created before the init hooks, which is why a watched handler cannot come from `useFactory`.
-- **The shutdown waits for the handlers apart from BullMQ**, whose `close` also waits for Redis. It runs in `onModuleDestroy`, before the database closes. The publisher closes later, on application shutdown, because the jobs and the requests that are ending may still publish.
+- **The shutdown waits for the handlers apart from BullMQ**, whose `close` also waits for Redis. It runs in `onModuleDestroy`, before the database closes. Its connection closes later, on application shutdown, because the jobs and the requests that are ending may still publish.
 
 ## Depends on / used by
 

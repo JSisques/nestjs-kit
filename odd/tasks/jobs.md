@@ -49,3 +49,5 @@ Quoted from issue #102. "Where the names of the examples differ, the ones of ddd
 - L2 (user, verbatim): "La 0.9.0 d ddd-kit se está publicando". The module needs its ports and `generateUuidV5`.
 - L3 (evidence): the tests were written after the module. The first run had 45 of 47 green; the 2 failures were of the tests. Then `src/jobs` passed 3 times in a row, and `pnpm check` with 1657 tests.
 - L4 (decision): `/messaging` keeps its shutdown without a limit for a silent Redis. The issue says that both "could share the fix", which is not a criterion.
+- L5 (native review, approved): 9 advisory findings. Fixed, each with a test that failed before: the connection stayed open when a test replaced `JOB_PUBLISHER`; Node.js warned of a leak with many jobs; an old date made a schedule that is watched again unhealthy at once, so every schedule now stores its dates. Documented: Redis losing its data, `schedules` failing without Redis, and publishing before the first connection. Left: a start that fails is logged every second.
+- L6: the independent verifier ended without a report. `pnpm check` passes with 1660 tests.
