@@ -37,6 +37,7 @@ status: current
 | Inbox | The ids of received messages, so a repeated one is not processed twice | A queue of incoming messages | `IInbox`, `INBOX` |
 | Dead letter | An event that was given up, kept with its last error so it can be replayed | A failed job of a queue | `IDeadLetterQueue`, `DEAD_LETTER_QUEUE` |
 | Integration event | A versioned event that crosses to other applications | A domain event, which stays in the process | `IntegrationEvent`, `@IntegrationEventHandler` |
+| Job | An order for one worker, from another application or a schedule | An integration event, which every subscriber gets | `IJobContract`, `@QueueJob` |
 | Relay | What sends the pending entries of the outbox | The publisher, which sends one event | `OutboxRelay` |
 | Subscriber | An application that gets the events through a queue of its own | A handler of the `EventBus` | `relay.queues`, `consumer.queue` |
 | Event store | The events of each aggregate, kept as streams from which it is rebuilt | The outbox, whose entries are deleted once sent | `IEventStore`, `EVENT_STORE` |

@@ -36,3 +36,4 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0022](0022-the-rate-limit-runs-before-authentication.md) | One rate limit, before authentication | Accepted |
 | [0023](0023-trpc-routers-are-listed-providers-behind-the-auth-guard.md) | tRPC routers are listed providers, behind the guard of `/auth` | Accepted |
 | [0024](0024-grpc-extends-the-transport-of-nestjs-and-shares-only-guards-and-pipes.md) | gRPC extends the transport of NestJS, and shares only guards and pipes | Accepted |
+| [0025](0025-jobs-fail-fast-and-start-in-the-background.md) | Jobs fail fast when published, and start in the background | Accepted |

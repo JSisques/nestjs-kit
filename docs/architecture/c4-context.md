@@ -72,8 +72,8 @@ flowchart LR
 | `typeorm` | Runs the persistence of `/typeorm`; the application configures it, with `@nestjs/typeorm` | Optional peer |
 | `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
 | `@opentelemetry/api`, `@opentelemetry/sdk-metrics`, `@opentelemetry/exporter-prometheus` | Record and serialize the metrics of `/metrics`; `@opentelemetry/api` also records the traces of `/tracing` | Optional peers |
-| `bullmq`, `ioredis` | Run the queues of `/messaging`; `ioredis` also shares the counts of `/rate-limit` | Optional peers |
-| Redis | Holds one queue for each subscriber, and the counts of the rate limit | Through the connection options of `/messaging` and `/rate-limit` |
+| `bullmq`, `ioredis` | Run the queues of `/messaging` and `/jobs`; `ioredis` also shares the counts of `/rate-limit` | Optional peers |
+| Redis | Holds one queue for each subscriber and for each job, the last good run of the watched schedules, and the counts of the rate limit | Through the connection options of `/messaging`, `/jobs` and `/rate-limit` |
 | `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` | Serve GraphQL and count the complexity for `/graphql`; the application adds the Apollo integration of its adapter | Optional peers |
 | `@trpc/server` | Runs the routers of `/trpc` | Optional peer |
 | `@nestjs/microservices`, `@grpc/grpc-js`, `@grpc/proto-loader` | Run the gRPC server of `/grpc` | Optional peers |
@@ -103,6 +103,7 @@ flowchart TB
     graphql["/graphql"]
     metrics["/metrics"]
     messaging["/messaging"]
+    jobs["/jobs"]
     auth["/auth"]
     ratelimit["/rate-limit"]
     tracing["/tracing"]
@@ -131,6 +132,9 @@ flowchart TB
     mcp --> shared
     messaging --> token
     messaging --> shared
+    jobs --> token
+    jobs --> shared
+    jobs -->|"Indicators"| health
     mcp -->|"Principal"| context
     auth -->|"Principal"| context
     auth --> shared
@@ -152,4 +156,4 @@ flowchart TB
 
 The arrows are the only imports between folders. `/context`, `/mikro-orm` and `/typeorm` import no other module: they meet the rest through ddd-kit and injection tokens. `/messaging` takes its port tokens from `src/shared`, which `/mikro-orm` and `/typeorm` also export, so it imports neither. `/health` and `/metrics` skip their routes through `src/shared`, so they do not import `/rate-limit`. `/grpc` reaches `/rate-limit` and `/metrics` through the tokens of `src/shared/grpc-calls.ts`. `/cqrs`, `/logging`, `/messaging` and the outbox trace through `src/shared/tracing.ts`, which does nothing until `/tracing` installs itself there.
 
-`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/auth`, `/rate-limit`, `/tracing`, `/trpc`, `/grpc` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/typeorm` loads TypeORM, and that only `/metrics` and `/tracing` load OpenTelemetry. It also proves the following for every subpath but `/typeorm`, which loads none of them but is not checked: that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/trpc` loads tRPC, that only `/grpc` loads gRPC and `@nestjs/microservices`, that only `/messaging` loads BullMQ, and that only `/messaging` and `/rate-limit` load ioredis. The root entry point, `src/index.ts`, exports nothing.
+`src/cqrs/imports.spec.ts` proves that `/cqrs`, `/http`, `/health`, `/mikro-orm`, `/mcp`, `/graphql`, `/metrics`, `/messaging`, `/jobs`, `/auth`, `/rate-limit`, `/tracing`, `/trpc`, `/grpc` and `/typeorm` do not load pino, which is optional, that only `/mikro-orm` loads MikroORM, and that only `/typeorm` loads TypeORM, and that only `/metrics` and `/tracing` load OpenTelemetry. It also proves the following for every subpath but `/typeorm`, which loads none of them but is not checked: that only `/mcp` loads the MCP SDK, that only `/graphql` loads GraphQL and Apollo, that only `/trpc` loads tRPC, that only `/grpc` loads gRPC and `@nestjs/microservices`, that only `/messaging` and `/jobs` load BullMQ, and that only they and `/rate-limit` load ioredis. The root entry point, `src/index.ts`, exports nothing.
