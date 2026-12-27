@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/JSisques/nestjs-kit/compare/v0.4.0...v0.4.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **graphql:** stop Apollo after the open tRPC subscriptions have ended ([#99](https://github.com/JSisques/nestjs-kit/issues/99)) ([660634e](https://github.com/JSisques/nestjs-kit/commit/660634edaef59e91b988543a921118b88bbd0c2a))
+
 ## [0.4.0](https://github.com/JSisques/nestjs-kit/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 
