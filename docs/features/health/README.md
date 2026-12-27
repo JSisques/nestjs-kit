@@ -49,7 +49,7 @@ flowchart LR
 ## Depends on / used by
 
 - Uses: ddd-kit (`application`, `infrastructure`, `transport`), `DiscoveryModule` and `HttpAdapterHost` of `@nestjs/core`, and the `LOGGER` token of [logging](../logging/README.md). It does not load pino.
-- Used by: the orchestrator that runs the application, and [grpc](../grpc/README.md).
+- Used by: the orchestrator that runs the application, and [grpc](../grpc/README.md). [mikro-orm](../mikro-orm/README.md), [typeorm](../typeorm/README.md) and [jobs](../jobs/README.md) mark their indicators with `@HealthIndicator`.
 
 ## See also
 

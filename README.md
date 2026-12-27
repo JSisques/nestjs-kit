@@ -256,6 +256,8 @@ export class DatabaseIndicator implements IHealthIndicator {
 }
 ```
 
+The indicator of the database is already written for [`/mikro-orm`](#mikro-orm) and [`/typeorm`](#typeorm): turn it on with their `health` option.
+
 A repeated name stops the start, and so does an indicator that is transient or request-scoped, directly or through a dependency.
 
 | Route | What it answers |
@@ -316,6 +318,28 @@ A `run` inside another joins it through a savepoint: an inner failure discards o
 A statement that fails, such as an insert with a repeated key, aborts the whole PostgreSQL transaction, even when the handler catches the error: the command is then rejected and nothing is stored. To go on after such a failure, put that statement in a nested `run`.
 
 `afterCommit(action)` of `MikroOrmUnitOfWork` runs an action once the outermost `run` has committed, outside its transaction, one by one and in order. The actions of a failed run are dropped. A failing action undoes nothing and does not stop the next ones; `run` then rejects with its error, or with an `AggregateError`. A `run` called inside your own `em.transactional` joins it, and its actions run before that transaction commits. There too, a second `run` while the first runs is rejected, and so is a second `save`, `delete` or `append` at the same time: await each one.
+
+To make [readiness](#health) fail without the database, turn on its indicator, which runs `select 1`. It is off by default, because an application that has its own `database` indicator would not start with two:
+
+```ts
+MikroOrmPersistenceModule.forRoot({ health: true }); // called "database"
+MikroOrmPersistenceModule.forRoot({ health: { name: 'orders-db' } });
+```
+
+For another database, provide `MikroOrmHealthIndicator` over its `MikroORM`, with its own name:
+
+```ts
+@Module({
+  providers: [
+    {
+      provide: 'AUDIT_HEALTH',
+      useFactory: (orm: MikroORM) => new MikroOrmHealthIndicator(orm, 'audit-db'),
+      inject: [getMikroORMToken('audit')],
+    },
+  ],
+})
+export class AuditModule {}
+```
 
 ### Repositories
 
@@ -550,6 +574,14 @@ Use `run`, not `manager.transaction` or `dataSource.transaction`: the unit of wo
 A statement that fails, such as an insert with a repeated key, aborts the whole PostgreSQL transaction, even when the handler catches the error: the command is then rejected and nothing is stored. To go on after such a failure, put that statement in a nested `run`.
 
 `afterCommit(action)` runs an action once the outermost `run` has committed, outside its transaction, one by one and in order. The actions of a failed run are dropped. A failing action undoes nothing and does not stop the next ones; `run` then rejects with its error, or with an `AggregateError`.
+
+To make [readiness](#health) fail without the database, turn on its indicator, as [in `/mikro-orm`](#mikro-orm):
+
+```ts
+TypeOrmPersistenceModule.forRoot({ health: true }); // or { health: { name: 'orders-db' } }
+```
+
+For another database, provide `new TypeOrmHealthIndicator(dataSource, 'audit-db')` with a factory that injects `getDataSourceToken('audit')`.
 
 ### Repositories
 

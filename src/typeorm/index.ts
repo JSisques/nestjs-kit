@@ -5,6 +5,7 @@ export { OutboxMessageEntity } from './outbox-message.entity.js';
 export { StoredEventEntity } from './stored-event.entity.js';
 export { TypeOrmDeadLetterQueue } from './typeorm-dead-letter-queue.js';
 export { TypeOrmEventStore, type EventFactories, type StoredEventData } from './typeorm-event-store.js';
+export { TypeOrmHealthIndicator } from './typeorm.health-indicator.js';
 export { TypeOrmInbox } from './typeorm-inbox.js';
 export { TypeOrmOutbox } from './typeorm-outbox.js';
 export { TypeOrmPersistenceModule, type ITypeOrmPersistenceOptions } from './typeorm.module.js';

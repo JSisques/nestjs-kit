@@ -2,6 +2,7 @@ export { DeadLetterMessageEntity } from './dead-letter-message.entity.js';
 export { InboxMessageEntity } from './inbox-message.entity.js';
 export { MikroOrmDeadLetterQueue } from './mikro-orm-dead-letter-queue.js';
 export { MikroOrmEventStore, type EventFactories, type StoredEventData } from './mikro-orm-event-store.js';
+export { MikroOrmHealthIndicator } from './mikro-orm.health-indicator.js';
 export { MikroOrmInbox } from './mikro-orm-inbox.js';
 export { MikroOrmOutbox } from './mikro-orm-outbox.js';
 export { MikroOrmReadRepository, type IMikroOrmReadRepositoryOptions } from './mikro-orm-read-repository.js';

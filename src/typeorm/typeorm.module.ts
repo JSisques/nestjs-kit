@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { DEAD_LETTER_QUEUE, EVENT_STORE, INBOX, OUTBOX, UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE } from './tokens.js';
 import { TypeOrmDeadLetterQueue } from './typeorm-dead-letter-queue.js';
 import { TypeOrmEventStore, type EventFactories } from './typeorm-event-store.js';
+import { TypeOrmHealthIndicator } from './typeorm.health-indicator.js';
 import { TypeOrmInbox } from './typeorm-inbox.js';
 import { TypeOrmOutbox } from './typeorm-outbox.js';
 import { TypeOrmUnitOfWork } from './typeorm-unit-of-work.js';
@@ -15,6 +16,8 @@ export interface ITypeOrmPersistenceOptions {
   readonly inboxLeaseMs?: number;
   /** How the event store builds each event again, by its `EVENT_NAME`. It stores no other events. None by default. */
   readonly events?: EventFactories;
+  /** Adds the health indicator of the database, called `database` unless `name` changes it. Off by default. */
+  readonly health?: boolean | { readonly name?: string };
 }
 
 /**
@@ -23,7 +26,7 @@ export interface ITypeOrmPersistenceOptions {
  */
 @Module({})
 export class TypeOrmPersistenceModule {
-  static forRoot({ inboxLeaseMs = 300_000, events = {} }: ITypeOrmPersistenceOptions = {}): DynamicModule {
+  static forRoot({ inboxLeaseMs = 300_000, events = {}, health = false }: ITypeOrmPersistenceOptions = {}): DynamicModule {
     if (!Number.isFinite(inboxLeaseMs) || inboxLeaseMs <= 0) {
       throw new TypeError('TypeOrmPersistenceModule: inboxLeaseMs must be a finite number > 0');
     }
@@ -53,6 +56,15 @@ export class TypeOrmPersistenceModule {
           useFactory: (unitOfWork: TypeOrmUnitOfWork) => new TypeOrmDeadLetterQueue(unitOfWork),
           inject: [UNIT_OF_WORK],
         },
+        ...(health
+          ? [
+              {
+                provide: TypeOrmHealthIndicator,
+                useFactory: (dataSource: DataSource) => new TypeOrmHealthIndicator(dataSource, health === true ? undefined : health.name),
+                inject: [DataSource],
+              },
+            ]
+          : []),
       ],
       exports: [UNIT_OF_WORK, UNIT_OF_WORK_MIDDLEWARE, OUTBOX, INBOX, EVENT_STORE, DEAD_LETTER_QUEUE],
     };
