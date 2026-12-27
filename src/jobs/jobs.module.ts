@@ -2,21 +2,16 @@ import type { ILogger } from '@jsisques/ddd-kit/application';
 import { ConsoleLogger } from '@jsisques/ddd-kit/infrastructure';
 import { Inject, Module, type DynamicModule, type OnApplicationShutdown, type Provider } from '@nestjs/common';
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
-import type { Redis } from 'ioredis';
 
-import { LOGGER } from '../../logging/logger.token.js';
-import { findProvider } from '../../shared/find-provider.js';
-import { queueJobOf } from '../queue-job.decorator.js';
-import { JOB_PUBLISHER } from '../tokens.js';
+import { LOGGER } from '../logging/logger.token.js';
+import { findProvider } from '../shared/find-provider.js';
+import type { IJobsBackend } from './backend.js';
 import { JobPublisher } from './job-publisher.js';
 import { JobRunner } from './job-runner.js';
 import { OPTIONS, resolveOptions, type IJobsAsyncOptions, type IJobsOptions, type IResolvedJobsOptions } from './options.js';
-import { openRedis } from './redis.js';
+import { queueJobOf } from './queue-job.decorator.js';
 import { SchedulesHealthIndicator } from './schedules.health-indicator.js';
-import { REDIS } from './tokens.js';
-
-/** The time that Redis has to answer who cannot wait: a publisher or a health check. */
-const ANSWER_TIMEOUT_MS = 2_000;
+import { BACKEND, JOB_PUBLISHER } from './tokens.js';
 
 /** Finds the logger when it writes, because the module that provides it may start later. */
 const toLogger = (moduleRef: ModuleRef): ILogger => ({
@@ -24,12 +19,12 @@ const toLogger = (moduleRef: ModuleRef): ILogger => ({
 });
 
 /**
- * Runs the jobs of the application and enqueues the ones of any other, over BullMQ. Import `forRoot` once,
- * in the root module, and call `app.enableShutdownHooks()`.
+ * Runs the jobs of the application and enqueues the ones of any other, with the backend that it chooses. Import
+ * `forRoot` once, in the root module, and call `app.enableShutdownHooks()`.
  */
 @Module({})
 export class JobsModule implements OnApplicationShutdown {
-  constructor(@Inject(REDIS) private readonly client: Pick<Redis, 'disconnect'>) {}
+  constructor(@Inject(BACKEND) private readonly backend: Pick<IJobsBackend, 'close'>) {}
 
   static forRoot(options: IJobsOptions): DynamicModule {
     return JobsModule.build({ provide: OPTIONS, useValue: resolveOptions(options) });
@@ -43,7 +38,7 @@ export class JobsModule implements OnApplicationShutdown {
 
   // After the server has closed, so no request is left without it.
   onApplicationShutdown(): void {
-    this.client.disconnect();
+    this.backend.close();
   }
 
   private static build(options: Provider): DynamicModule {
@@ -54,51 +49,40 @@ export class JobsModule implements OnApplicationShutdown {
       providers: [
         options,
         {
-          provide: REDIS,
+          provide: BACKEND,
           inject: [OPTIONS, ModuleRef],
-          useFactory: ({ connection }: IResolvedJobsOptions, moduleRef: ModuleRef): Redis =>
-            openRedis(
-              connection,
-              {
-                enableOfflineQueue: false,
-                autoResendUnfulfilledCommands: false,
-                commandTimeout: ANSWER_TIMEOUT_MS,
-                // ioredis keeps each command that timed out for as long as the connection is open.
-                socketTimeout: ANSWER_TIMEOUT_MS,
-              },
-              toLogger(moduleRef),
-            ).client,
+          useFactory: async (resolved: IResolvedJobsOptions, moduleRef: ModuleRef): Promise<IJobsBackend> => {
+            // Only here: an application needs only the libraries of the backend that it chooses.
+            const { RedisJobsBackend } = await import('./bullmq/redis-backend.js');
+            return new RedisJobsBackend(resolved, toLogger(moduleRef));
+          },
         },
         {
           provide: JOB_PUBLISHER,
-          inject: [REDIS, OPTIONS],
-          useFactory: (client: Redis, resolved: IResolvedJobsOptions) => new JobPublisher(client, resolved),
+          inject: [BACKEND, OPTIONS],
+          useFactory: (backend: IJobsBackend, resolved: IResolvedJobsOptions) => new JobPublisher(backend, resolved),
         },
         {
           // Null when no schedule is watched, so `/health` does not find it.
           provide: SchedulesHealthIndicator,
-          inject: [REDIS, OPTIONS, DiscoveryService],
-          useFactory: (client: Redis, { prefix }: IResolvedJobsOptions, discovery: DiscoveryService) => {
+          inject: [BACKEND, DiscoveryService],
+          useFactory: (backend: IJobsBackend, discovery: DiscoveryService) => {
             const watched = new Map<string, number>();
             for (const wrapper of discovery.getProviders()) {
               const job = queueJobOf(wrapper);
               if (job?.schedule?.maxSilenceMs !== undefined) watched.set(job.queue, job.schedule.maxSilenceMs);
             }
-            return watched.size > 0 ? new SchedulesHealthIndicator(client, prefix, watched) : null;
+            return watched.size > 0 ? new SchedulesHealthIndicator(backend, watched) : null;
           },
         },
         {
           provide: JobRunner,
-          inject: [OPTIONS, DiscoveryService, SchedulesHealthIndicator, ModuleRef],
-          useFactory: (
-            resolved: IResolvedJobsOptions,
-            discovery: DiscoveryService,
-            schedules: SchedulesHealthIndicator | null,
-            moduleRef: ModuleRef,
-          ) => new JobRunner(resolved, discovery, schedules, toLogger(moduleRef)),
+          inject: [BACKEND, DiscoveryService, SchedulesHealthIndicator, ModuleRef],
+          useFactory: (backend: IJobsBackend, discovery: DiscoveryService, schedules: SchedulesHealthIndicator | null, moduleRef: ModuleRef) =>
+            new JobRunner(backend, discovery, schedules, toLogger(moduleRef)),
         },
       ],
-      exports: [JOB_PUBLISHER, REDIS],
+      exports: [JOB_PUBLISHER, BACKEND],
     };
   }
 }

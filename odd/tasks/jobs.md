@@ -27,11 +27,11 @@ Quoted from issue #102. "Where the names of the examples differ, the ones of ddd
 - S18: "With `forRootAsync`, like the other modules."
 - S19: "An optional indicator for `/health`: unhealthy at once without a connection."
 - S20: "The app can listen before the jobs start, so that the health checks answer while Redis is down."
-- S21 (L7): `/jobs` keeps what is neutral, `@QueueJob`, `JOB_PUBLISHER` and the types, without importing BullMQ. `/jobs/bullmq` has the module, the connection and the indicators
+- S21 (L7-L9): one module, `/jobs`, that chooses its technology with `backend`. The kit has them ready, and loads only the libraries of the chosen one. Here `redis`; PostgreSQL and a backend of the application, in #108
 
 ## Design
 
-- `JobsModule.forRoot({ connection, prefix, retry?, keep?, shutdownTimeoutMs? })` and `forRootAsync`. Global.
+- `JobsModule.forRoot({ backend, prefix, retry?, keep?, shutdownTimeoutMs? })` and `forRootAsync`. Global.
 - `@QueueJob({ queue, schema?, concurrency?, schedule? })` marks an `IJobHandler`. ddd-kit has no decorator, so it keeps the name of the issue.
 - `JOB_PUBLISHER` is an `IJobPublisher`. The contract may carry the `prefix` of another application, and a third argument changes the retries.
 - Two connections. One never waits: no offline queue and a limit of 2 seconds, for publishing and for the health. The other waits for Redis, for the workers, and only opens when there are jobs.
@@ -43,7 +43,7 @@ Quoted from issue #102. "Where the names of the examples differ, the ones of ddd
 
 - [x] T1 (all but S16) Module and tests. Inline. Commit 3d14ed2. Risk: item 4 (shutdown while jobs run).
 - [x] T2 (S16) README, ADR-0025, feature document, errors, threat model, roadmap. Inline. The commit after T1.
-- [x] T3 (S21) Split into `/jobs` and `/jobs/bullmq`. Inline. The issues are #107 (`/messaging`) and #108 (PostgreSQL).
+- [x] T3 (S21) `backend` and the seam `IJobsBackend`, internal. Inline. Risk: item 4 (the shutdown moves to the backend).
 
 ## Log
 
@@ -54,3 +54,5 @@ Quoted from issue #102. "Where the names of the examples differ, the ones of ddd
 - L5 (native review, approved): 9 advisory findings. Fixed, each with a test that failed before: the connection stayed open when a test replaced `JOB_PUBLISHER`; Node.js warned of a leak with many jobs; an old date made a schedule that is watched again unhealthy at once, so every schedule now stores its dates. Documented: Redis losing its data, `schedules` failing without Redis, and publishing before the first connection. Left: a start that fails is logged every second.
 - L6: the independent verifier ended without a report. `pnpm check` passes with 1660 tests.
 - L7 (user, verbatim): "Me estoy dando cuenta que estamos cerrando siempre que sea redis y en el kit la tecnología deberia ser agnostica, deberíamos poder dar mas opciones o hacerlo extensible que opinas". To the proposal of S21, an issue for `/messaging` and another for a second technology: "si y crea la issue 2 y la 3 para postgresql".
+- L8 (user, verbatim): "Creo que no lo estamos haciendo configurable, la idea es tener un solo jobs/bullmq pero que el canal digamos pueda ser configurable o seleccionable y en el kit motnamos todo ya (pudiendo overwrite en el cliente) por ejemplo seleccionamos en una app el modulo de jobs y que se pueda configurar para redis postgres etc etc es decir el kit ya vendría preconfigurando pudiendo seleccionar la tecnologia o dando la posibilidad de que el cliente lo configure para el suyo entiendes?"
+- L9 (user, verbatim): "Incluso no haría falta lo de jobs/bnullmq se puede meter todo en /jobs no?". It replaces the two subpaths of L7, which were pushed and never merged.

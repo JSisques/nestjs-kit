@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` and `/jobs/bullmq` need `bullmq` and `ioredis`, `/rate-limit` needs `ioredis` only with its `redis` option, `/tracing` needs `@opentelemetry/api`, `/trpc` needs `@trpc/server`, and `/grpc` needs `@nestjs/microservices`, `@grpc/grpc-js` and `@grpc/proto-loader`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, `/messaging` and the `redis` backend of `/jobs` need `bullmq` and `ioredis`, `/rate-limit` needs `ioredis` only with its `redis` option, `/tracing` needs `@opentelemetry/api`, `/trpc` needs `@trpc/server`, and `/grpc` needs `@nestjs/microservices`, `@grpc/grpc-js` and `@grpc/proto-loader`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -42,8 +42,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 | `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, over BullMQ on Redis | Next |
-| `/jobs` | Marks the handlers of background jobs and publishes jobs, without a word about what runs them | Next |
-| `/jobs/bullmq` | Runs those jobs, on request or on a schedule, over BullMQ on Redis | Next |
+| `/jobs` | Runs background jobs, on request or on a schedule, and publishes them, with the backend that the application chooses: BullMQ on Redis | Next |
 | `/auth` | Asks each route, GraphQL resolver and gRPC method for a credential and its permissions, and tells which credential was used | Next |
 | `/rate-limit` | Limits the requests of each client over REST, GraphQL, tRPC, MCP and gRPC, in memory or Redis | Next |
 | `/tracing` | Adds the handlers of commands, queries and events to the OpenTelemetry traces, across the outbox, and their ids to the logs | Next |
@@ -709,19 +708,22 @@ Set `maxmemory-policy` of Redis to `noeviction`: with another one Redis may dele
 
 ## `/jobs`
 
-It runs background jobs, on request or on a schedule, and asks other applications for theirs. There are two subpaths:
+It runs background jobs, on request or on a schedule, and asks other applications for theirs. `backend` chooses what runs them, and the handlers and the callers do not know it. The kit loads the libraries of the chosen one only, so the application installs just those:
 
-- **`/jobs`** is what the handlers and the callers import: `@QueueJob`, `JOB_PUBLISHER` and their types. It does not depend on what runs the jobs.
-- **`/jobs/bullmq`** runs them over [BullMQ](https://bullmq.io) on Redis. Only the root module imports it, and the application installs `bullmq` and `ioredis`.
+| `backend.type` | What it is | It needs |
+|---|---|---|
+| `redis` | [BullMQ](https://bullmq.io) on Redis | `bullmq` and `ioredis` |
+
+The next one is PostgreSQL ([#108](https://github.com/JSisques/nestjs-kit/issues/108)), and with it, a backend of your own.
 
 ```ts
-import { JobsModule } from '@jsisques/nestjs-kit/jobs/bullmq';
+import { JobsModule } from '@jsisques/nestjs-kit/jobs';
 
 @Module({
   imports: [
     JobsModule.forRoot({
-      connection: { url: 'redis://localhost:6379' },
-      prefix: 'worker', // the keys of this application in Redis
+      backend: { type: 'redis', url: 'redis://localhost:6379' },
+      prefix: 'worker', // the namespace of the queues of this application
     }),
   ],
 })
@@ -825,7 +827,7 @@ In tests, replace `JOB_PUBLISHER` with the `InMemoryJobPublisher` of ddd-kit.
 The application listens without waiting for Redis, and the jobs start when it is ready. To make [readiness](#health) fail without Redis, add the indicator, called `jobs`. An application that only publishes does not want it, because the rest of it works without Redis:
 
 ```ts
-import { JobsHealthIndicator } from '@jsisques/nestjs-kit/jobs/bullmq';
+import { JobsHealthIndicator } from '@jsisques/nestjs-kit/jobs';
 
 @Module({ providers: [JobsHealthIndicator] })
 export class WorkerModule {}
@@ -854,8 +856,8 @@ Set `maxmemory-policy` of Redis to `noeviction`: with another one Redis may dele
 
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
-| `connection` | Required | The `RedisOptions` of BullMQ, such as `url`, `host`, `port`, `password` or `tls`. A client instance is rejected, so there is no Redis Cluster |
-| `prefix` | Required | The first part of the keys of this application |
+| `backend` | Required | `type: 'redis'`, with the `RedisOptions` of BullMQ, such as `url`, `host`, `port`, `password` or `tls`. A client instance is rejected, so there is no Redis Cluster |
+| `prefix` | Required | The namespace of the queues of this application: the first part of its keys in Redis |
 | `retry` | `{ attempts: 3, backoff: { type: 'exponential', delay: 1_000 } }` | The retries of the jobs that it schedules or publishes. `type` can be `fixed` |
 | `keep` | `{ completed: 100, failed: 1_000 }` | The finished jobs that each queue keeps |
 | `shutdownTimeoutMs` | `5_000` | How long the shutdown waits for Redis |
@@ -2044,7 +2046,7 @@ There is no gRPC client module.
 - An ESM project
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
 - For `/typeorm`: TypeORM 1.0 or later, within 1.x, its `pg` driver and PostgreSQL. TypeORM 1.1.4 asks for Node.js 24.11 or later within 24.x
-- For `/messaging` and `/jobs/bullmq`: `bullmq` 6.9.0 or later within 6.x, `ioredis` 6.2.0 or later within 6.x, and Redis 6.2 or later with `maxmemory-policy noeviction`
+- For `/messaging` and the `redis` backend of `/jobs`: `bullmq` 6.9.0 or later within 6.x, `ioredis` 6.2.0 or later within 6.x, and Redis 6.2 or later with `maxmemory-policy noeviction`
 - For `/rate-limit` with `redis`: `ioredis` 6.2.0 or later within 6.x, and Redis
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
 - For `/graphql`: `@nestjs/graphql` and `@nestjs/apollo` 14.3 or later, `@apollo/server` 5.5.5 or later, `graphql` 16.11 or later, within 16.x, `graphql-query-complexity` 2.x and, depending on the adapter, `@as-integrations/express5` or `@as-integrations/fastify`

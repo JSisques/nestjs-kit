@@ -113,10 +113,6 @@
       "types": "./dist/jobs/index.d.ts",
       "default": "./dist/jobs/index.js"
     },
-    "./jobs/bullmq": {
-      "types": "./dist/jobs/bullmq/index.d.ts",
-      "default": "./dist/jobs/bullmq/index.js"
-    },
     "./package.json": "./package.json"
   },
   "scripts": {
