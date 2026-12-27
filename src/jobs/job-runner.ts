@@ -58,7 +58,7 @@ export class JobRunner implements OnModuleInit, OnApplicationBootstrap, OnModule
     const { maxSilenceMs } = schedule;
     if (maxSilenceMs === undefined) return;
     if (!(Number.isFinite(maxSilenceMs) && maxSilenceMs > 0)) throw new Error(`${name}: maxSilenceMs must be a finite number > 0`);
-    // The indicator is created before the instances of the factories, so it does not see them.
+    // The indicator is created before the instances of some factories, so it leaves out all of them.
     if (!this.schedules?.watched.has(queue)) throw new Error(`${name}: a job with maxSilenceMs cannot come from useFactory`);
   }
 

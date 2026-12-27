@@ -69,6 +69,8 @@ export class JobsModule implements OnApplicationShutdown {
           useFactory: (backend: IJobsBackend, discovery: DiscoveryService) => {
             const watched = new Map<string, number>();
             for (const wrapper of discovery.getProviders()) {
+              // A factory may not have its instance yet: `JobRunner` refuses it.
+              if (wrapper.inject) continue;
               const job = queueJobOf(wrapper);
               if (job?.schedule?.maxSilenceMs !== undefined) watched.set(job.queue, job.schedule.maxSilenceMs);
             }

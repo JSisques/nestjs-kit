@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   currentExecutionContext,
+  InvalidJobDataException,
   type IJobHandler,
   type IJobRun,
   type ILogger,
@@ -326,6 +327,20 @@ describe('running a job', () => {
     expect(logger.of('Job failed')).toMatchObject([{ fields: { error: { code: 'INVALID_JOB_DATA' } } }]);
   });
 
+  it('should not retry a job whose handler rejects its data', async () => {
+    const job = jobOf({}, async () => {
+      throw new InvalidJobDataException('note', []);
+    });
+    const { publish } = await startApp([job.provider]);
+    const id = randomUUID();
+
+    await publish(job.queue, id);
+    const queue = openQueue(job.queue);
+    await waitFor(async () => expect(await queue.getJobState(id)).toBe('failed'));
+
+    expect(await queue.getFailed()).toMatchObject([{ attemptsMade: 1 }]);
+  });
+
   it('should log a job that stalled, and run it again', async () => {
     const job = jobOf({});
     const queue = openQueue(job.queue);
@@ -413,11 +428,11 @@ describe('the start', () => {
     await expect(start(Transient)).rejects.toThrow('Transient cannot be a job handler: it is transient');
   });
 
-  it('should refuse a watched schedule that the health indicator cannot find', async () => {
+  it.each([0, 300])('should refuse a watched schedule of a factory, also one that takes %i ms', async (ms) => {
     const { provider } = jobOf({ schedule: { pattern: NEVER_NOW, maxSilenceMs: 1_000 } });
 
     const useFactory = async () => {
-      await sleep(300);
+      if (ms) await sleep(ms);
       return new provider() as unknown;
     };
 

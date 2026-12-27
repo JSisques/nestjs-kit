@@ -772,7 +772,7 @@ List it in the `providers` of any module. `IJobHandler` and `IJobRun` come from 
 
 - **A job may run more than once**, so what it writes must be safe to repeat. `id` is a UUID, the same in every delivery and every retry: use it as the id of the row. It is the id of the job when that is a UUID, and otherwise one calculated from the queue and that id.
 - **A job that fails is retried** up to 3 times in all, after 1 and 2 seconds, and then stays among the failed ones of BullMQ.
-- **`schema`** is any Standard Schema, and `data` is its output. Data that does not match fails the job without retries. Without a schema, `data` is not checked.
+- **`schema`** is any Standard Schema, and `data` is its output. Data that does not match fails the job without retries, and so does a handler that throws the `InvalidJobDataException` of ddd-kit. Without a schema, `data` is not checked.
 - **Each run has its own context**, with `id` as its correlation id, and logs `Job completed` or `Job failed` with the queue, the id, the attempt and the duration. A job whose process died is logged as `Job stalled` by the replica that finds it, and runs again.
 
 | Option of `@QueueJob` | Default | What it does |
