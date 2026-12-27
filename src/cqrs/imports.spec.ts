@@ -125,6 +125,17 @@ it('should not load pino from /messaging', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
+it('should load neither pino, MikroORM, TypeORM, OpenTelemetry, GraphQL, the MCP SDK, tRPC nor gRPC from /jobs', () => {
+  const packages = packagesImportedBy([new URL('jobs/index.ts', src)]);
+
+  expect(packages).toEqual(expect.arrayContaining(['bullmq', 'ioredis']));
+  expect(
+    packages.filter((name) =>
+      /^(pino|@mikro-orm|typeorm|@opentelemetry|graphql|@apollo\/|@nestjs\/(apollo|graphql|microservices)|@jsisques\/ddd-kit\/(graphql|mcp|trpc|grpc)|@modelcontextprotocol|@trpc|@grpc)/.test(name),
+    ),
+  ).toStrictEqual([]);
+});
+
 it.each(['index.ts', 'auth/index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'mcp/index.ts', 'metrics/index.ts', 'graphql/index.ts', 'tracing/index.ts'])(
   'should load neither BullMQ nor ioredis from %s',
   (entry) => {
