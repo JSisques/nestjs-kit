@@ -828,6 +828,7 @@ Use it instead of `GraphQLModule.forRoot`. Resolvers, types and guards are those
 |---|---|---|
 | `maxComplexity` | required | The highest complexity of an operation; a finite number above 0 |
 | `includeStacktraceInErrorResponses` | `false` | Sends the stack of each error to the client |
+| `stopOnApplicationShutdown` | `true` | Stops Apollo right before the HTTP server closes. With `false` it stops in `onModuleDestroy`, and an open subscription of [`/trpc`](#subscriptions) delays the shutdown up to 10 seconds |
 | Any other option of `ApolloDriverConfig` | that of `@nestjs/apollo` | Passed as it is, such as `autoSchemaFile`, `path`, `plugins` or `introspection` |
 
 `driver`, `formatError` and `autoTransformHttpErrors` belong to the kit, and `subscriptions` and `installSubscriptionHandlers` are [not covered](#not-covered): with any of them, `forRoot` throws.

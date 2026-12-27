@@ -55,6 +55,7 @@ flowchart LR
 - **`autoTransformHttpErrors` is off.** The `formatError` of the kit maps the `HttpException`, and needs what was thrown as it was.
 - **The providers are looked up per error.** `ErrorStatuses` and `LOGGER` may not exist yet when the options of the driver are built.
 - **No stacktrace by default.** Apollo sends it whenever `NODE_ENV` is not `production`.
+- **Apollo stops after every `beforeApplicationShutdown`** (`stopOnApplicationShutdown`). Its drain closes the HTTP server and waits up to 10 seconds for the open responses, also those of other modules. The subscriptions of [tRPC](../trpc/README.md) end in that hook, so in `onModuleDestroy` it would wait for them in vain.
 - **NestJS logs the error too.** `ProblemDetailsFilter` leaves what is not HTTP to NestJS, which writes an `ExceptionsHandler` entry for every exception of a resolver that is not an `HttpException`, also below 500, before the kit formats it. The kit leaves that as it is.
 - **Tests run one copy of `graphql`.** `vitest.config.ts` points `graphql` to `index.js`: otherwise Vitest would give the sources another build than Node.js gives the libraries.
 

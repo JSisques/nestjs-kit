@@ -30,6 +30,7 @@ import {
   type Provider,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { Query as GraphqlQuery, Resolver } from '@nestjs/graphql';
 import { ExpressAdapter, type NestExpressApplication } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { createTRPCClient, httpBatchLink, httpBatchStreamLink, httpLink, httpSubscriptionLink, TRPCClientError } from '@trpc/client';
@@ -39,6 +40,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import { AUTHORIZER, AuthModule, currentPrincipal } from '../auth/index.js';
 import { ContextModule } from '../context/index.js';
 import { CommandHandler, COMMAND_BUS, CqrsModule, QUERY_BUS, QueryHandler } from '../cqrs/index.js';
+import { GraphqlModule } from '../graphql/index.js';
 import { HttpErrorsModule } from '../http/index.js';
 import { MetricsModule } from '../metrics/index.js';
 import { RateLimitModule } from '../rate-limit/index.js';
@@ -318,6 +320,17 @@ const appModule = ({
 };
 
 const errorStatuses = () => HttpErrorsModule.forRoot({ statuses: { OUT_OF_STOCK: 409 } });
+
+@Resolver()
+class PingResolver {
+  @GraphqlQuery(() => Boolean)
+  ping(): boolean {
+    return true;
+  }
+}
+
+@Module({ providers: [PingResolver] })
+class PingModule {}
 
 interface IEvent {
   readonly event: string;
@@ -1017,8 +1030,14 @@ describe.each(adapters)('TrpcModule on %s', (name, adapter) => {
     expect(scheduled()).toBe(0);
   });
 
-  it('should not let an open subscription block the shutdown, and end it without the return event', async () => {
-    await start();
+  it.each([
+    ['alone', () => appModule()],
+    [
+      'next to GraphqlModule',
+      () => appModule({ imports: [...auth(), PingModule, GraphqlModule.forRoot({ autoSchemaFile: true, maxComplexity: 10 })] }),
+    ],
+  ])('should not let an open subscription block the shutdown, and end it without the return event: %s', async (_case, module) => {
+    await start(module());
     const subscription = await subscribe('events.ticks', endless('open'));
     await subscription.data();
     const rest = subscription.rest();
