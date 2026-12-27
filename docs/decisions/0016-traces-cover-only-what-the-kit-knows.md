@@ -26,6 +26,7 @@ status: current
 | Activation | `TracingModule`, imported once. It installs the tracing of the whole process in `src/shared/tracing.ts`, which the other modules call |
 | Outbox | The context of the trace goes in the JSON of the event, in an optional field `traceContext`, without the baggage |
 | Failures | Status `ERROR` and the name of the error. Never its message or stack |
+| Private data in the other spans | `PrivateDataRemover`, a span processor that the application adds to its SDK |
 
 ## Context
 
@@ -35,6 +36,8 @@ OpenTelemetry has one tracer provider, one context manager and one propagator fo
 
 A new column for the context would need a migration in every application, and the queue would still need a field in the event. The event is stored as JSON, so a new field needs none, and it also reaches the dead letters.
 
+MikroORM writes the values of a query in the text of the SQL, without an option to send them apart, so the instrumentation of `pg` exports them. The kit creates none of those spans, but it offers `/mikro-orm`, and masking SQL is code that each application would copy and could get wrong. So the masking is in the kit, and the spans are still of the instrumentations.
+
 ## Consequences
 
 - An event stored by an earlier version has no `traceContext`. It is delivered as before, and its handler starts a trace.
@@ -42,4 +45,5 @@ A new column for the context would need a migration in every application, and th
 - With two applications in one process, as in some tests, importing `TracingModule` in one traces both.
 - The span of a command covers the unit of work, so it includes the commit. That of a handler of events covers only the handler.
 - The message of an error is only in the log, whose entry has the id of the trace.
+- `PrivateDataRemover` uses `onEnding`, which OpenTelemetry marks as experimental. A test fails if an update of the SDK stops calling it.
 - An outbox that is not of the kit does not keep the trace.

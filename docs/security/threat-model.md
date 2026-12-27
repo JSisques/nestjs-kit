@@ -206,7 +206,8 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
-| Information disclosure | A span reveals a payload, a header or a token | The spans of the kit have only the class of the handler and the name of the error | The spans of other instrumentations are not of the kit: look at what each one records, such as the text of the SQL or the URL |
+| Information disclosure | A span reveals a payload, a header or a token | The spans of the kit have only the class of the handler and the name of the error | The spans of other instrumentations are not of the kit: look at what each one records |
+| Information disclosure | The instrumentation of `pg` or HTTP exports a value of a query: MikroORM writes them in the text of the SQL, a filter goes in the URL, and PostgreSQL quotes them in its errors | `PrivateDataRemover` masks the statement, and removes the query strings and the message of the status | The application has to add it to its SDK. It does not clean the path of the URL, the events or other attributes, and it needs `onEnding`, which is experimental in OpenTelemetry |
 | Information disclosure | The baggage of OpenTelemetry ends in the outbox and in Redis | It is left out of `traceContext` | None |
 | Information disclosure | The traces leave through an open network | None: the kit sends nothing. The exporter of the application does | Use TLS and the credentials of the destination in the exporter |
 | Tampering | A client sends a `traceparent` to join or force a trace | None in the kit: the HTTP instrumentation reads it | Never use a trace id as proof of identity. Drop the header in the proxy if clients must not set it |
@@ -224,7 +225,7 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Denial of service | A client opens subscriptions without end | `maxSubscriptions`, required, for each user or IP address | It is per instance. A client with many addresses has a count for each in the public procedures |
 | Denial of service | A query returns a generator that never ends | It is stopped when the client leaves | It has no limit of time or number: use a subscription |
 | Information disclosure | An error reveals a query or a host | From 500 on the message is generic, and no stack is sent in any environment | Below 500 the message is sent as it is |
-| Information disclosure | An input ends in the metrics or the traces | The metrics have the template of the route, and the spans the name of the procedure | The input of a query travels in the URL, so a proxy can log it. The span of the HTTP instrumentation can have it too |
+| Information disclosure | An input ends in the metrics or the traces | The metrics have the template of the route, and the spans the name of the procedure | The input of a query travels in the URL, so a proxy can log it. The span of the HTTP instrumentation has it too, without `PrivateDataRemover` |
 
 ## 14. gRPC client → application
 
