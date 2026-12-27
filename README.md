@@ -1339,19 +1339,31 @@ The outbox of `/mikro-orm` and `/typeorm` stores the trace in the event, in a fi
 The HTTP requests and the database come from the public instrumentations. Install the SDK, the exporter and the instrumentations:
 
 ```sh
-npm install @opentelemetry/api@~1.10.0 @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto @opentelemetry/instrumentation-http @opentelemetry/instrumentation-pg
+npm install @opentelemetry/api@~1.10.0 @opentelemetry/sdk-node @opentelemetry/sdk-trace @opentelemetry/exporter-trace-otlp-proto @opentelemetry/instrumentation-http @opentelemetry/instrumentation-pg
 ```
 
 ```ts
 // src/tracing.ts
+import { PrivateDataRemover } from '@jsisques/nestjs-kit/tracing';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { BatchSpanProcessor } from '@opentelemetry/sdk-trace';
 
 export const sdk = new NodeSDK({
   serviceName: 'shop',
-  traceExporter: new OTLPTraceExporter({ url: 'http://localhost:4318/v1/traces' }),
+  spanProcessors: [
+    // Without it, the traces have data of the users: see below.
+    new PrivateDataRemover(),
+    new BatchSpanProcessor({
+      // If nothing answers, the shutdown waits for this time. By default it is 10 seconds, when Docker kills the process.
+      exporter: new OTLPTraceExporter({ url: 'http://localhost:4318/v1/traces', timeoutMillis: 3_000 }),
+    }),
+  ],
+  // Only traces: by default the SDK also sends metrics and logs.
+  metricReaders: [],
+  logRecordProcessors: [],
   // Without requireParentSpan, each pass of the outbox relay makes its own trace.
   instrumentations: [new HttpInstrumentation(), new PgInstrumentation({ requireParentSpan: true })],
 });
@@ -1410,7 +1422,24 @@ POST
 - An instrumentation of a package that is itself an ES module, unlike `pg`, also needs the [loader hook](https://github.com/open-telemetry/opentelemetry-js/blob/main/doc/esm-support.md) of OpenTelemetry.
 - The span of a gRPC call comes from [another instrumentation](#grpc-calls), which needs that hook.
 - **BullMQ needs no instrumentation.** The event carries the trace, not the job. `@appsignal/opentelemetry-instrumentation-bullmq` 0.9 does not declare support for BullMQ 6.
-- The other instrumentations decide what they record. That of `pg` records the text of each statement, without its values.
+
+#### Private data in the other spans
+
+The spans of the kit have no private data, but the public instrumentations decide what they record. **With `/mikro-orm`, that of `pg` exports the values of every statement**: MikroORM writes them in the text of the SQL, and has no option to send them apart. TypeORM sends them apart, except some numbers, such as the ids of a page with joins.
+
+`PrivateDataRemover` is a span processor that cleans the spans of the whole process before they are exported, in any place of `spanProcessors`:
+
+| In the span | What it does |
+|---|---|
+| `db.query.text` | Changes the strings, numbers, booleans and comments to `?`: `insert into "note" ("id", "title") values (?, ?)` |
+| `url.query` | Removes it. It has the filters of the lists and the input of the tRPC queries |
+| `url.full`, of the requests that the application sends | Removes the query string |
+| Message of the status of a failed span | Removes it. That of `pg` is the message of PostgreSQL, which can quote a value. The span is still an error |
+
+- It leaves the rest as it is, such as an id in `url.path`, a `null` in a statement, or the events and attributes that the application adds.
+- It masks the SQL of PostgreSQL, which is what the kit supports. Another database can write its strings in another way, and strings between `$$` are not masked.
+- It knows the names of the attributes in the table, which `@opentelemetry/instrumentation-pg` 0.80 and `@opentelemetry/instrumentation-http` 0.303 write. Older versions can use others, such as `db.statement` or `http.url`, which it does not clean.
+- It needs an SDK that calls `onEnding`, which OpenTelemetry marks as experimental: an SDK without it would export the data. It was tried with `@opentelemetry/sdk-trace` 3.2. After you update the SDK, look for a value of a request in your traces.
 
 ### gRPC calls
 

@@ -23,6 +23,7 @@ flowchart LR
     sdk["OpenTelemetry SDK<br/>of the application"]
     subgraph kit["nestjs-kit"]
         module["TracingModule<br/>/tracing"]
+        remover["PrivateDataRemover<br/>/tracing"]
         shared["src/shared/tracing.ts"]
         cqrs["/cqrs"]
         messaging["/messaging"]
@@ -31,6 +32,7 @@ flowchart LR
     end
     module -->|"Installs itself in"| shared
     module -->|"Creates spans through @opentelemetry/api in"| sdk
+    sdk -->|"Passes each span that ends to"| remover
     cqrs -->|"Runs each handler in a span of"| shared
     messaging -->|"Continues the trace of the event with"| shared
     outbox -->|"Takes the context of the trace from"| shared
@@ -41,6 +43,7 @@ flowchart LR
 |---|---|---|
 | `TracingModule` | Installs the tracing of the process | `src/tracing/tracing.module.ts` |
 | Tracing over OpenTelemetry | Creates the spans, writes and reads the context of the trace, and gives its ids | `src/tracing/open-telemetry-tracing.ts` |
+| `PrivateDataRemover` | Span processor that the application adds to its SDK. Removes the private data of the spans of the public instrumentations | `src/tracing/private-data-remover.ts` |
 | `src/shared/tracing.ts` | What the other modules call. Without `TracingModule` it only runs what it is given | `src/shared/tracing.ts` |
 
 ## Flow of an event
@@ -73,7 +76,9 @@ sequenceDiagram
 - **`traceContext` is what the global propagator writes**, so it follows the format that the application chose, W3C by default. A context that cannot be read is ignored: the event is delivered, and its span starts a trace, or goes on in the active one.
 - **The span of a gRPC call is of the public instrumentation.** It wraps the handlers when NestJS registers them, inside the context of the kit, so the spans of the buses hang from it. `src/tracing/tracing.grpc.spec.ts` proves it. In an ES module application it needs the loader hook.
 - **The relay has no span.** It runs apart from the request, and the wait in the outbox is the gap between the command and the consumer.
-- **A span has no data of the application**: only the name of the handler and, if it failed, `error.type`.
+- **A span has no data of the application**: only the name of the handler and, if it failed, `error.type`. This is about the spans of the kit.
+- **The private data of the other spans is removed in `onEnding`**, which runs before the `onEnd` of any processor. The hooks of the instrumentations are not enough: that of `pg` writes the message of PostgreSQL after them. `src/tracing/tracing.mikro-orm.spec.ts` proves that no value reaches the exporter with `/mikro-orm`.
+- **`PrivateDataRemover` declares the part of the span that it uses**, so `/tracing` still needs only `@opentelemetry/api`.
 
 ## Depends on / used by
 
