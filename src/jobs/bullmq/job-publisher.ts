@@ -1,30 +1,14 @@
 import {
   JobNotPublishedException,
-  type IJobContract,
-  type IJobPublisher,
   type IStandardSchemaV1,
   type StandardOutput,
 } from '@jsisques/ddd-kit/application';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 
-import type { IJobRetry, IResolvedJobsOptions } from './options.js';
+import type { IJobRetry, IQueueJobContract, IQueueJobPublisher } from '../queue-job-publisher.js';
+import type { IResolvedJobsOptions } from './options.js';
 import { withoutCommand } from './redis.js';
-
-/** The contract of a job of another application, which has its own prefix. */
-export interface IQueueJobContract<TSchema extends IStandardSchemaV1 = IStandardSchemaV1> extends IJobContract<TSchema> {
-  /** The `prefix` of the application that runs the job. The one of this application by default. */
-  readonly prefix?: string;
-}
-
-export interface IQueueJobPublisher extends IJobPublisher {
-  /** `retry` changes the retries of this job. */
-  publish<TSchema extends IStandardSchemaV1>(
-    contract: IQueueJobContract<TSchema>,
-    job: { readonly id: string; readonly data: StandardOutput<TSchema> },
-    retry?: Partial<IJobRetry>,
-  ): Promise<void>;
-}
 
 /** Enqueues jobs, and fails when it cannot confirm that one is in its queue. */
 export class JobPublisher implements IQueueJobPublisher {

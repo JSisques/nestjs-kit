@@ -27,6 +27,7 @@ Quoted from issue #102. "Where the names of the examples differ, the ones of ddd
 - S18: "With `forRootAsync`, like the other modules."
 - S19: "An optional indicator for `/health`: unhealthy at once without a connection."
 - S20: "The app can listen before the jobs start, so that the health checks answer while Redis is down."
+- S21 (L7): `/jobs` keeps what is neutral, `@QueueJob`, `JOB_PUBLISHER` and the types, without importing BullMQ. `/jobs/bullmq` has the module, the connection and the indicators
 
 ## Design
 
@@ -42,6 +43,7 @@ Quoted from issue #102. "Where the names of the examples differ, the ones of ddd
 
 - [x] T1 (all but S16) Module and tests. Inline. Commit 3d14ed2. Risk: item 4 (shutdown while jobs run).
 - [x] T2 (S16) README, ADR-0025, feature document, errors, threat model, roadmap. Inline. The commit after T1.
+- [x] T3 (S21) Split into `/jobs` and `/jobs/bullmq`. Inline. The issues are #107 (`/messaging`) and #108 (PostgreSQL).
 
 ## Log
 
@@ -51,3 +53,4 @@ Quoted from issue #102. "Where the names of the examples differ, the ones of ddd
 - L4 (decision): `/messaging` keeps its shutdown without a limit for a silent Redis. The issue says that both "could share the fix", which is not a criterion.
 - L5 (native review, approved): 9 advisory findings. Fixed, each with a test that failed before: the connection stayed open when a test replaced `JOB_PUBLISHER`; Node.js warned of a leak with many jobs; an old date made a schedule that is watched again unhealthy at once, so every schedule now stores its dates. Documented: Redis losing its data, `schedules` failing without Redis, and publishing before the first connection. Left: a start that fails is logged every second.
 - L6: the independent verifier ended without a report. `pnpm check` passes with 1660 tests.
+- L7 (user, verbatim): "Me estoy dando cuenta que estamos cerrando siempre que sea redis y en el kit la tecnología deberia ser agnostica, deberíamos poder dar mas opciones o hacerlo extensible que opinas". To the proposal of S21, an issue for `/messaging` and another for a second technology: "si y crea la issue 2 y la 3 para postgresql".

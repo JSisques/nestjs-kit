@@ -21,18 +21,10 @@ import { Queue, Worker, type RedisOptions } from 'bullmq';
 import { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { HealthModule } from '../health/index.js';
-import { HttpErrorsModule } from '../http/index.js';
-import {
-  JOB_PUBLISHER,
-  JobsHealthIndicator,
-  JobsModule,
-  LOGGER,
-  QueueJob,
-  type IJobsOptions,
-  type IQueueJobOptions,
-  type IQueueJobPublisher,
-} from './index.js';
+import { HealthModule } from '../../health/index.js';
+import { HttpErrorsModule } from '../../http/index.js';
+import { JOB_PUBLISHER, QueueJob, type IQueueJobOptions, type IQueueJobPublisher } from '../index.js';
+import { JobsHealthIndicator, JobsModule, LOGGER, type IJobsOptions } from './index.js';
 
 const EVERY_SECOND = '* * * * * *';
 const NEVER_NOW = '0 0 1 1 *';

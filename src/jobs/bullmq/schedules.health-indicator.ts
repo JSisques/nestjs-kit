@@ -1,7 +1,7 @@
 import type { IHealthIndicator, IHealthResult } from '@jsisques/ddd-kit/application';
 import type { Redis } from 'ioredis';
 
-import { HealthIndicator } from '../health/health-indicator.decorator.js';
+import { HealthIndicator } from '../../health/health-indicator.decorator.js';
 
 /** One hash for each application. The keys of BullMQ have the queue and one more part. */
 const keyOf = (prefix: string): string => `${prefix}:schedules`;

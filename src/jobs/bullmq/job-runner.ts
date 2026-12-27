@@ -6,10 +6,11 @@ import type { DiscoveryService } from '@nestjs/core';
 import { Queue, UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 
-import { assertSingleton } from '../shared/assert-singleton.js';
+import { assertSingleton } from '../../shared/assert-singleton.js';
 import { jobUuid } from './job-uuid.js';
 import type { IResolvedJobsOptions } from './options.js';
-import { assertQueueJob, queueJobOf, type IQueueJobOptions } from './queue-job.decorator.js';
+import { queueJobOf, type IQueueJobOptions } from '../queue-job.decorator.js';
+import { assertQueueJob } from './assert-queue-job.js';
 import { openRedis } from './redis.js';
 import { storeFirstSeen, storeGoodRun, type SchedulesHealthIndicator } from './schedules.health-indicator.js';
 

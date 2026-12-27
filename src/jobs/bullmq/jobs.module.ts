@@ -4,15 +4,16 @@ import { Inject, Module, type DynamicModule, type OnApplicationShutdown, type Pr
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
 import type { Redis } from 'ioredis';
 
-import { LOGGER } from '../logging/logger.token.js';
-import { findProvider } from '../shared/find-provider.js';
+import { LOGGER } from '../../logging/logger.token.js';
+import { findProvider } from '../../shared/find-provider.js';
+import { queueJobOf } from '../queue-job.decorator.js';
+import { JOB_PUBLISHER } from '../tokens.js';
 import { JobPublisher } from './job-publisher.js';
 import { JobRunner } from './job-runner.js';
 import { OPTIONS, resolveOptions, type IJobsAsyncOptions, type IJobsOptions, type IResolvedJobsOptions } from './options.js';
-import { queueJobOf } from './queue-job.decorator.js';
 import { openRedis } from './redis.js';
 import { SchedulesHealthIndicator } from './schedules.health-indicator.js';
-import { JOB_PUBLISHER, REDIS } from './tokens.js';
+import { REDIS } from './tokens.js';
 
 /** The time that Redis has to answer who cannot wait: a publisher or a health check. */
 const ANSWER_TIMEOUT_MS = 2_000;

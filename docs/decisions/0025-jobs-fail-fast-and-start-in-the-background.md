@@ -16,7 +16,7 @@ status: current
 
 | What | Decision |
 |---|---|
-| Module | `/jobs`, apart from `/messaging`, on the ports of ddd-kit and the same optional peers, `bullmq` and `ioredis` |
+| Modules | `/jobs`, apart from `/messaging`, has the decorator, the token and the types, and depends on no technology. `/jobs/bullmq` runs the jobs, with the same optional peers as `/messaging`, `bullmq` and `ioredis` |
 | Publishing | Fails at once without a connection, and after 2 seconds without an answer. It never waits for Redis to be back |
 | Start | The application listens without waiting for Redis. Only what can be checked without it stops the start |
 | Id | A UUID: the one of the job, or a version 5 one of the queue and the id of BullMQ |
@@ -32,8 +32,12 @@ The code comes from an application that wrote it by hand. By default, BullMQ wai
 
 `@nestjs/bullmq` solves none of this. `@nestjs/schedule` runs in every replica, without retries.
 
+Each technology has its own subpath, as `/mikro-orm` and `/typeorm` do, and not a `driver` option. With one implementation, the interface of a driver would only copy BullMQ, and what matters differs: Kafka, for example, has no schedules and no retries with a wait.
+
 ## Consequences
 
+- The handlers and the callers never import BullMQ. To change it, the application changes the module that it imports in the root.
+- What another technology could share, such as the context, the id and the logs of a run, stays inside `/jobs/bullmq` until there is a second one.
 - An application needs up to two connections, and one more for each queue that it runs.
 - A caller has to handle `JobNotPublishedException`, or let it be a 503.
 - A job can be published although the caller got an error, so it tries again with the same id.

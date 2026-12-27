@@ -2,7 +2,7 @@ import type { IHealthIndicator, IHealthResult } from '@jsisques/ddd-kit/applicat
 import { Inject } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 
-import { HealthIndicator } from '../health/health-indicator.decorator.js';
+import { HealthIndicator } from '../../health/health-indicator.decorator.js';
 import { REDIS } from './tokens.js';
 
 /** Readiness fails without Redis. List it in the `providers` of an application that runs jobs. */

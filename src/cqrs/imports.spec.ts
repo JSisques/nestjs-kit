@@ -125,8 +125,15 @@ it('should not load pino from /messaging', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
-it('should load neither pino, MikroORM, TypeORM, OpenTelemetry, GraphQL, the MCP SDK, tRPC nor gRPC from /jobs', () => {
+it('should load only NestJS and ddd-kit from /jobs, whatever runs the jobs', () => {
   const packages = packagesImportedBy([new URL('jobs/index.ts', src)]);
+
+  expect(packages).toEqual(expect.arrayContaining(['@nestjs/common']));
+  expect(packages.filter((name) => !/^@(nestjs\/(common|core)|jsisques\/ddd-kit\/application)$/.test(name))).toStrictEqual([]);
+});
+
+it('should load neither pino, MikroORM, TypeORM, OpenTelemetry, GraphQL, the MCP SDK, tRPC nor gRPC from /jobs/bullmq', () => {
+  const packages = packagesImportedBy([new URL('jobs/bullmq/index.ts', src)]);
 
   expect(packages).toEqual(expect.arrayContaining(['bullmq', 'ioredis']));
   expect(

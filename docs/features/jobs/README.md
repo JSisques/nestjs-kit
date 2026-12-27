@@ -11,7 +11,7 @@ status: current
 
 # Jobs
 
-`JobsModule` implements the ports of jobs of ddd-kit over BullMQ: it runs the handlers of the application, on request or on a schedule, and publishes jobs ([ADR-0025](../../decisions/0025-jobs-fail-fast-and-start-in-the-background.md)). For usage and options, see [`/jobs` in the README](../../../README.md#jobs).
+`/jobs` has what the handlers and the callers use, and `/jobs/bullmq` what runs the jobs. `JobsModule` implements the ports of jobs of ddd-kit over BullMQ: it runs the handlers of the application, on request or on a schedule, and publishes jobs ([ADR-0025](../../decisions/0025-jobs-fail-fast-and-start-in-the-background.md)). For usage and options, see [`/jobs` in the README](../../../README.md#jobs).
 
 ## Components (C4 level 3)
 
@@ -19,7 +19,7 @@ status: current
 flowchart LR
     handlers["Job handlers<br/>of the application"]
     callers["Code that asks<br/>for a job"]
-    subgraph kit["/jobs"]
+    subgraph kit["/jobs/bullmq"]
         publisher["JobPublisher<br/>(JOB_PUBLISHER)"]
         runner["JobRunner"]
         workers["One worker of BullMQ<br/>for each queue"]
@@ -39,14 +39,16 @@ flowchart LR
 
 | Component | Responsibility | Code |
 |---|---|---|
-| `JobsModule` | Global module; checks the options and wires the rest | `src/jobs/jobs.module.ts` |
-| `@QueueJob` | Marks a handler, and checks what can be checked without Redis | `src/jobs/queue-job.decorator.ts` |
-| `JobRunner` | Finds the handlers, stores the schedules, runs the workers and closes them | `src/jobs/job-runner.ts` |
-| `JobPublisher` | Adds a job to the queue of any application, or fails in time | `src/jobs/job-publisher.ts` |
-| `jobUuid` | The same UUID for every delivery of a job | `src/jobs/job-uuid.ts` |
-| `openRedis`, `withoutCommand` | Open a connection, log each outage once and keep commands out of the errors | `src/jobs/redis.ts` |
-| `JobsHealthIndicator` | Fails without Redis. The application lists it | `src/jobs/jobs.health-indicator.ts` |
-| `SchedulesHealthIndicator` | Fails when a watched schedule has not finished well for too long | `src/jobs/schedules.health-indicator.ts` |
+| `JobsModule` | Global module; checks the options and wires the rest | `src/jobs/bullmq/jobs.module.ts` |
+| `@QueueJob` | Marks a handler, without knowing what runs it | `src/jobs/queue-job.decorator.ts` |
+| `JOB_PUBLISHER`, `IQueueJobPublisher` | The token and the type of the publisher | `src/jobs/tokens.ts`, `src/jobs/queue-job-publisher.ts` |
+| `assertQueueJob` | Checks what can be checked without Redis | `src/jobs/bullmq/assert-queue-job.ts` |
+| `JobRunner` | Finds the handlers, stores the schedules, runs the workers and closes them | `src/jobs/bullmq/job-runner.ts` |
+| `JobPublisher` | Adds a job to the queue of any application, or fails in time | `src/jobs/bullmq/job-publisher.ts` |
+| `jobUuid` | The same UUID for every delivery of a job | `src/jobs/bullmq/job-uuid.ts` |
+| `openRedis`, `withoutCommand` | Open a connection, log each outage once and keep commands out of the errors | `src/jobs/bullmq/redis.ts` |
+| `JobsHealthIndicator` | Fails without Redis. The application lists it | `src/jobs/bullmq/jobs.health-indicator.ts` |
+| `SchedulesHealthIndicator` | Fails when a watched schedule has not finished well for too long | `src/jobs/bullmq/schedules.health-indicator.ts` |
 
 ## Flow of a run
 
@@ -77,6 +79,7 @@ sequenceDiagram
 
 ## Design notes
 
+- **`/jobs` imports no library of queues**, as `imports.spec.ts` proves. Another technology would be a sibling of `/jobs/bullmq`, with the same decorator and token.
 - **There are two connections.** The one of the publisher and the health checks has no offline queue and a limit of 2 seconds. The one of the workers waits for Redis for as long as it takes, and only opens when there are handlers. BullMQ adds one more for each worker, to wait for jobs.
 - **No queue and no worker is created without a connection.** BullMQ may leave one that is created during an outage without working for ever. A queue whose publication fails is thrown away, and a start that fails is repeated after a second.
 - **What does not need Redis stops the start**, such as a pattern. The rest happens in the background, after `onApplicationBootstrap`.
@@ -88,7 +91,7 @@ sequenceDiagram
 
 ## Depends on / used by
 
-- Uses: ddd-kit (`application`, `domain`, `infrastructure`), `bullmq`, `ioredis`, `DiscoveryService` and `ModuleRef` of `@nestjs/core`, `LOGGER` of [logging](../logging/README.md), `@HealthIndicator` of [health](../health/README.md) and Redis.
+- Uses: `/jobs`, only ddd-kit and NestJS. `/jobs/bullmq`, ddd-kit (`application`, `domain`, `infrastructure`), `bullmq`, `ioredis`, `DiscoveryService` and `ModuleRef` of `@nestjs/core`, `LOGGER` of [logging](../logging/README.md), `@HealthIndicator` of [health](../health/README.md) and Redis.
 - Used by: the application.
 
 ## See also

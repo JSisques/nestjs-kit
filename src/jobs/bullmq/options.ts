@@ -1,13 +1,7 @@
 import type { FactoryProvider, ModuleMetadata } from '@nestjs/common';
 import type { RedisOptions } from 'bullmq';
 
-/** How a failed job is tried again. */
-export interface IJobRetry {
-  /** The runs of a job, with the first one. */
-  readonly attempts: number;
-  /** The wait before each retry, in milliseconds. */
-  readonly backoff: { readonly type: 'exponential' | 'fixed'; readonly delay: number };
-}
+import type { IJobRetry } from '../queue-job-publisher.js';
 
 export interface IJobsOptions {
   /** The options of the Redis connection, not a client: the module opens and closes its connections. */
