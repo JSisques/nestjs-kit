@@ -1437,6 +1437,8 @@ The spans of the kit have no private data, but the public instrumentations decid
 | Message of the status of a failed span | Removes it. That of `pg` is the message of PostgreSQL, which can quote a value. The span is still an error |
 
 - It leaves the rest as it is, such as an id in `url.path`, a `null` in a statement, or the events and attributes that the application adds.
+- It masks the SQL of PostgreSQL, which is what the kit supports. Another database can write its strings in another way, and strings between `$$` are not masked.
+- It knows the names of the attributes in the table, which `@opentelemetry/instrumentation-pg` 0.80 and `@opentelemetry/instrumentation-http` 0.303 write. Older versions can use others, such as `db.statement` or `http.url`, which it does not clean.
 - It needs an SDK that calls `onEnding`, which OpenTelemetry marks as experimental: an SDK without it would export the data. It was tried with `@opentelemetry/sdk-trace` 3.2. After you update the SDK, look for a value of a request in your traces.
 
 ### gRPC calls

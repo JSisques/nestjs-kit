@@ -39,8 +39,9 @@ describe('PrivateDataRemover', () => {
     expect(sql(String.raw`"a" = E'My\\ s3cret`, { attributeValueLengthLimit: 11 })).toBe('"a" = ?');
   });
 
-  it('should mask a value of several megabytes', () => {
-    expect(sql(`"a" = '${'x'.repeat(8_000_000)}' and "b" = E'${'\\\\'.repeat(4_000_000)}'`)).toBe('"a" = ? and "b" = ?');
+  it('should mask a value of many megabytes', () => {
+    const large = 'x'.repeat(32_000_000);
+    expect(sql(`"a" = '${large}' and "b" = E'${large}\\\\${large}' and "c" = E'${'\\\\'.repeat(4_000_000)}'`)).toBe('"a" = ? and "b" = ? and "c" = ?');
   });
 
   it('should remove the query string of the URLs, and keep the rest of the span', () => {

@@ -8,14 +8,33 @@ interface IEndingSpan {
 }
 
 /**
- * The parts of a statement, in the order in which they are tried: a name in quotes or a parameter, which stay, and a
- * string with backslashes, another string, a comment, a number or a boolean, which do not. The limits of the SDK can
- * cut a statement, so a string or a comment can also finish with it.
+ * The parts of a statement, in the order in which they are tried: a name in quotes or a parameter, which stay, and the
+ * start of a string, a comment, a number or a boolean, which do not.
  */
-const STATEMENT_PARTS =
-  /("(?:[^"]|"")*"|\$\d+)|\be'(?:[^'\\]|\\[^]?|'')*(?:'|$)|(?:'[^']*(?:'|$))+|\/\*[^]*?(?:\*\/|$)|--.*|\b(?:\d[\w.]*|true|false)\b/gi;
+const STATEMENT_PARTS = /("[^"]*"|\$\d+)|((?:\be)?')|\/\*[^]*?(?:\*\/|$)|--.*|\b(?:\d[\w.]*|true|false)\b/gi;
 
-const maskValues = (statement: string): string => statement.replace(STATEMENT_PARTS, (_part, kept?: string) => kept ?? '?');
+/** In a loop: one expression for the whole string overflows the stack with a value of many megabytes. */
+const endOfString = (statement: string, start: number, hasEscapes: boolean): number => {
+  const stops = hasEscapes ? /\\[^]?|''|'/g : /''|'/g;
+  stops.lastIndex = start;
+  for (let stop = stops.exec(statement); stop; stop = stops.exec(statement)) if (stop[0] === "'") return stops.lastIndex;
+  // The limits of the SDK can cut a statement in the middle of a value.
+  return statement.length;
+};
+
+const maskValues = (statement: string): string => {
+  const parts = new RegExp(STATEMENT_PARTS);
+  let masked = '';
+  let start = 0;
+  for (let part = parts.exec(statement); part; part = parts.exec(statement)) {
+    const [, kept, quote] = part;
+    if (kept) continue;
+    if (quote) parts.lastIndex = endOfString(statement, parts.lastIndex, quote.length > 1);
+    masked += `${statement.slice(start, part.index)}?`;
+    start = parts.lastIndex;
+  }
+  return masked + statement.slice(start);
+};
 
 /**
  * Removes the private data that the public instrumentations write in the spans: the values in the text of the SQL,
