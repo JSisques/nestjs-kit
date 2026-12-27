@@ -15,6 +15,7 @@ sources:
   - src/grpc/**
   - src/metrics/**
   - src/messaging/**
+  - src/jobs/**
   - src/auth/**
   - src/rate-limit/**
   - src/shared/assert-singleton.ts
@@ -79,6 +80,18 @@ All of these are wiring mistakes: fix the code and start again.
 | `MessagingModule: connection must be the options of a Redis connection, not a client` | A client instance in `connection` | `src/messaging/messaging.module.ts` |
 | `MessagingModule: relay.queues must name at least one queue` | An empty list | `src/messaging/messaging.module.ts` |
 | `MessagingModule: relay.intervalMs must be a finite number > 0` | An invalid `intervalMs` | `src/messaging/messaging.module.ts` |
+| `JobsModule: backend must have the options of a Redis connection, not a client` | A client instance in `backend` | `src/jobs/options.ts` |
+| `JobsModule: backend.url must be a redis:// or rediss:// URL` | Another text in `backend.url`, which the message does not show | `src/jobs/options.ts` |
+| `JobsModule: backend.keyPrefix does not work with BullMQ, use prefix` | A `keyPrefix` | `src/jobs/options.ts` |
+| `JobsModule: backend.type must be "redis"` | Another `type` | `src/jobs/options.ts` |
+| `JobsModule: prefix must not be empty` | An empty `prefix` | `src/jobs/options.ts` |
+| `JobsModule: retry.attempts must be an integer > 0`, `shutdownTimeoutMs must be a finite number >= 0` | An invalid option | `src/jobs/options.ts` |
+| `Two jobs for the queue "<queue>"` | Two handlers of one queue | `src/jobs/job-runner.ts` |
+| `<class> cannot be a job handler: …` | A request-scoped or transient handler | `src/shared/assert-singleton.ts` |
+| `<class>: a job with maxSilenceMs cannot come from useFactory` | The health indicator is created before that handler, so it would not watch it. List the class in `providers` | `src/jobs/job-runner.ts` |
+| `<class>: the name of a queue must not be empty nor have ":"` | An invalid `queue` | `src/jobs/job-runner.ts` |
+| `<class>: concurrency must be an integer > 0`, `maxSilenceMs must be a finite number > 0` | An invalid option | `src/jobs/job-runner.ts` |
+| `<class>: the pattern or the time zone of its schedule is not valid` | An invalid `pattern` or `tz` | `src/jobs/job-runner.ts` |
 | `RateLimitModule: import forRoot once, in the root module.` | Two modules import it, and each would count every request | `src/rate-limit/rate-limit.module.ts` |
 | `RetryPolicy requires …` | An invalid `consumer.retry` | ddd-kit, `RetryPolicy` |
 | `<class> cannot be an integration event handler: …` | A request-scoped or transient handler | `src/shared/assert-singleton.ts` |
@@ -96,6 +109,7 @@ With `HttpErrorsModule.forRoot`, the client gets Problem Details. "Retryable" me
 | `INVALID_REQUEST` | 400 | The schema or `@QueryCriteria` rejected the input | Every issue in `errors` | No |
 | Code of an exception of ddd-kit or of the application | As declared; ddd-kit ships defaults for its own | A rule of the domain or the application failed | Its message below 500, generic from 500 on | Depends on the code |
 | The same, with no declared status | 500 | Neither `forRoot` nor `forFeature` declares its status | Generic detail, with the code | No |
+| `JOB_NOT_PUBLISHED` | 503 | Redis is down or did not answer in 2 seconds; the cause is in the log (`src/jobs/job-publisher.ts`) | Generic detail | Yes, with the same id: the job may have arrived |
 | `HANDLER_NOT_FOUND` | 500 | A command or query without a handler | Generic detail | No |
 | Name of the status, such as `NOT_FOUND` or `PAYLOAD_TOO_LARGE` | That of the exception | An `HttpException`, an unknown route or the body parser | Its message below 500, generic from 500 on | Depends on the status |
 | `INTERNAL_ERROR` | 500 | Anything else | `An unexpected error occurred.` | Unknown |
@@ -230,6 +244,10 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
 | `Redis error` | `warn` | The rate limit lost Redis or a command failed, once per outage. It counts in memory meanwhile; `error` says why (`src/rate-limit/redis-counter.ts`) |
+| `Redis error` | `warn` | `/jobs` lost Redis or could not reach it, once per outage and connection, or another error of BullMQ; `error` says why (`src/jobs/bullmq/redis.ts`) |
+| `Job completed` | `info` | A run finished well; `queue`, `id`, `attempt` and `durationMs` describe it (`src/jobs/job-runner.ts`) |
+| `Job failed` | `error` | The same for a run that failed, with its `error`. It is tried again while it has attempts. Without `attempt`, the job stalled too many times and did not run |
+| `Job stalled` | `warn` | The process that ran the job stopped in the middle, and the job runs again; `queue` and `id` find it |
 | `Outbox relay failed` | `warn` | A pass of the relay failed; the entries stay pending for the next one (`src/messaging/messaging.module.ts`) |
 | `Broken integration event` | `error` | A job is not an event. It stays among the failed jobs of BullMQ; `queue` and `jobId` find it |
 | `Integration event will be delivered again` | `warn` | It could not be processed or dead lettered, or another run holds it; `eventId`, `name` and `error` say which and why |

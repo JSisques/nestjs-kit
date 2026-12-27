@@ -12,6 +12,7 @@ sources:
   - src/graphql/**
   - src/metrics/**
   - src/messaging/**
+  - src/jobs/**
   - src/auth/**
   - src/rate-limit/**
   - src/shared/rate-limit.ts
@@ -46,7 +47,7 @@ flowchart LR
         modules["/context, /http, /health, /mcp, /graphql, /metrics, /auth, /rate-limit, /trpc, /grpc"]
         logging["/logging"]
         persistence["/mikro-orm, /typeorm"]
-        messaging["/messaging"]
+        messaging["/messaging, /jobs"]
     end
     db[("PostgreSQL")]
     redis[("Redis")]
@@ -59,7 +60,7 @@ flowchart LR
     ci -->|"3. Publishes the package to"| npm
     npm -->|"Installed by"| app
     persistence -->|"4. Queries and stored payloads"| db
-    messaging -->|"9. Events"| redis
+    messaging -->|"9. Events and jobs"| redis
 ```
 
 ## 1. Client → application
@@ -170,13 +171,16 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 |---|---|---|---|
 | Spoofing | Whoever writes to Redis sends an event with any tenant and correlation id | None: the consumer trusts its queue | Require a password and TLS in `connection`, and keep Redis off public networks |
 | Tampering | A job carries a payload that does not follow the contract | The envelope is checked, and the payload against the schema of the contract | The schema does not prove who sent it |
+| Tampering | Whoever writes to Redis asks for a job of `/jobs`, with any data | The data is checked when the job has a `schema` | Give every job one, and do not take a job as proof of who asked for it |
 | Tampering | A job reuses the id of a real event, so the real one is dropped | None: the inbox trusts the id | Consume only from trusted sources |
 | Information disclosure | Anyone reads the events in Redis, its dumps or a dashboard | None: jobs are stored in clear | Do not put secrets in payloads |
-| Information disclosure | Failed jobs keep events and error text for good | None: the kit does not delete them | Delete them once they are not needed |
+| Information disclosure | Failed jobs keep their data and error text for good | `/jobs` keeps the last 1000 failed ones of each queue. `/messaging`, all of them | Delete them once they are not needed |
 | Information disclosure | The log holds the error of a handler or of Redis | It goes only to the log | Restrict who can read the log |
+| Information disclosure | An error of `/jobs` shows the URL of Redis, its password or the data of a job | Only the message of an error of Redis is kept (`withoutCommand`), and an invalid `url` is refused without showing it | The message can have the host and the port |
 | Tampering | A job carries the `traceContext` of another trace, and its spans appear there | An invalid one is ignored, and so is any baggage in it | Consume only from trusted sources |
 | Denial of service | Redis deletes jobs when its memory is full | None in the kit: BullMQ only warns | Set `maxmemory-policy noeviction` |
 | Denial of service | A subscriber is down and its queue grows | None | Watch the length of the queues |
+| Denial of service | Requests pile up while Redis is down or silent | `/jobs` refuses to publish at once, or after 2 seconds | None |
 | Denial of service | A job that can never be processed comes back every 5 seconds | A failing handler makes a dead letter instead. A broken envelope fails at once | Watch the log for `Integration event will be delivered again` |
 
 ## 10. Client → rate limit of `/rate-limit`
