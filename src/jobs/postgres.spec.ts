@@ -74,7 +74,7 @@ useTechnology({
       String(finished),
     ]);
   },
-});
+}, 'ioredis');
 
 const { startApp, timed, waitFor, jobOf, queueName, Proxy, PublishController, EVERY_SECOND, closers } = await import('./jobs.suite.fixture.js');
 const { JobsHealthIndicator, JobsModule } = await import('./index.js');
@@ -156,6 +156,17 @@ describe('an application that only publishes to another one', () => {
 
     expect(await queue.getWaitingCount()).toBe(3);
     expect(logger.of('PostgreSQL error')).toHaveLength(1);
+  });
+
+  it('should not go on connecting to its own schema', async () => {
+    const proxy = await Proxy.start();
+    const { logger } = await startApp([], { backend: proxy.connection, prefix: `none_${randomUUID().replaceAll('-', '')}` });
+    await waitFor(() => expect(logger.of('PostgreSQL error')).toHaveLength(1));
+    const { accepted } = proxy;
+
+    await sleep(2_000);
+
+    expect(proxy.accepted).toBe(accepted);
   });
 });
 
@@ -284,4 +295,11 @@ describe('after the shutdown of a silent PostgreSQL', () => {
     const after = process.getActiveResourcesInfo();
     expect(after.filter((type) => count(type, after) > count(type, before))).toStrictEqual([]);
   }, 30_000);
+});
+
+it('should need no ioredis', async () => {
+  // The whole file runs without it.
+  const { createRequire } = await import('node:module');
+
+  expect(() => createRequire(import.meta.resolve('bullmq'))('ioredis')).toThrow(`Cannot find module 'ioredis'`);
 });

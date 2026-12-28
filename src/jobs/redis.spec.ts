@@ -44,7 +44,7 @@ useTechnology({
   setDates: async (queue, since, finished) => {
     await client.hset('jobs:schedules', { [`${queue}:since`]: since, [`${queue}:finished`]: finished });
   },
-});
+}, 'pg');
 
 const { startApp, timed } = await import('./jobs.suite.fixture.js');
 
@@ -67,4 +67,11 @@ describe('the options of Redis', () => {
 
     expect(() => JobsModule.forRoot({ backend, prefix: 'jobs' })).toThrow('not a client');
   });
+});
+
+it('should need no pg', async () => {
+  // The whole file runs without it.
+  const { createRequire } = await import('node:module');
+
+  expect(() => createRequire(import.meta.resolve('bullmq'))('pg')).toThrow(`Cannot find module 'pg'`);
 });

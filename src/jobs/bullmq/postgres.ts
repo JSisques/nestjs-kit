@@ -6,14 +6,18 @@ import { PostgresConnection } from 'bullmq';
 import type { PostgresJobsBackendOptions } from '../options.js';
 import { withoutCommand } from './without-command.js';
 
+/** Not any that speaks of a connection: the error of BullMQ for a schema without migrations does too. */
+const LOST_MESSAGE =
+  /^(Connection terminated|Query read timeout|timeout expired|timeout exceeded when trying to connect|Client (has encountered a connection error|was closed)|There was an error establishing an SSL connection)/;
+
 /**
  * Whether the server could not do it for now: the classes of SQLSTATE for connections, resources and interventions, the
  * code of one that takes no writes, as during a failover, the codes of Node.js, and the errors of `pg` about a
  * connection or a timeout, which have no code.
  */
-const isLost = (error: unknown): boolean => {
+export const isLost = (error: unknown): boolean => {
   const { code, message } = error as { code?: string; message?: string };
-  if (code === undefined) return /connection|timeout/i.test(message ?? '');
+  if (code === undefined) return LOST_MESSAGE.test(message ?? '');
   return /^(08|53|57P|25006)/.test(code) || /^E[A-Z_]+$/.test(code);
 };
 

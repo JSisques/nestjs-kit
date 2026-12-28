@@ -17,6 +17,7 @@ import { InMemoryJobPublisher } from '@jsisques/ddd-kit/infrastructure';
 import { Controller, Get, Inject, Injectable, Module, Post, Scope, type INestApplication, type Provider, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { Worker } from 'bullmq';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HealthModule } from '../health/index.js';
@@ -61,6 +62,8 @@ export class Proxy {
   up = true;
   /** Cuts when the application sends this text, which does not reach the server. */
   cutAt: string | undefined;
+  /** The connections that were opened. */
+  accepted = 0;
 
   private constructor(private readonly server: Server) {}
 
@@ -101,6 +104,7 @@ export class Proxy {
     client.on('error', () => {});
     if (!this.up) return void client.destroy();
     this.sockets.add(client);
+    this.accepted += 1;
     const { host, port } = technology.server();
     const upstream = connect(port, host);
     upstream.on('error', () => client.destroy());
@@ -377,6 +381,18 @@ describe('running a job', () => {
 });
 
 describe('the start', () => {
+  it('should start again a job whose worker failed to be ready', async () => {
+    const failing = vi.spyOn(Worker.prototype, 'waitUntilReady').mockRejectedValueOnce(new Error('boom'));
+    closers.push(async () => failing.mockRestore());
+    const job = jobOf({});
+
+    const { publish, logger } = await startApp([job.provider]);
+    await publish(job.queue);
+
+    await waitFor(() => expect(logger.of('Job completed')).toHaveLength(1));
+    await expect(failing.mock.results[0]!.value).rejects.toThrow('boom');
+  });
+
   const start = (...providers: Provider[]) => startApp(providers).then(() => undefined);
 
   it('should refuse two jobs for the same queue', async () => {
@@ -610,6 +626,19 @@ describe('the shutdown', () => {
 
     expect((await timed(close())).ms).toBeLessThan(1_000);
     await waitFor(() => expect(proxy.open).toBe(0));
+  });
+
+  it('should not wait for a server that was lost while the jobs were idle', async () => {
+    const proxy = await Proxy.start();
+    const job = jobOf({});
+    // With the default timeout, which is longer than the limit below.
+    const { publish, close, logger } = await startApp([job.provider], { backend: proxy.connection });
+    await publish(job.queue);
+    await waitFor(() => expect(logger.of('Job completed')).toHaveLength(1));
+
+    proxy.cut();
+
+    expect((await timed(close())).ms).toBeLessThan(2_000);
   });
 });
 

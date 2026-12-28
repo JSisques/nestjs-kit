@@ -6,7 +6,7 @@ import { PostgresQueueBackend, Queue, Worker, type PostgresConnection } from 'bu
 import type { IJobsBackend, IJobsSettings, IRunnableJob, IScheduleDates } from '../backend.js';
 import type { PostgresJobsBackendOptions } from '../options.js';
 import type { IJobRetry } from '../queue-job-publisher.js';
-import { createReporter, openPostgres, type IPostgresLink, type Reporter } from './postgres.js';
+import { createReporter, isLost, openPostgres, type IPostgresLink, type Reporter } from './postgres.js';
 import { withoutCommand } from './without-command.js';
 import { assertSchedule, JobWorkers, type IJobLink, type IWorkersDriver } from './workers.js';
 
@@ -43,13 +43,13 @@ class ScheduledQueueBackend extends PostgresQueueBackend {
 /** The connection of one job. Its LISTEN client is its own, because only the owner of a connection recovers it. */
 function jobLink(options: PostgresJobsBackendOptions, schema: string, scheduled: boolean, reporter: Reporter) {
   let link: IPostgresLink | undefined;
-  let isReady = false;
   const connection = () => link!.connection;
   const Backend = scheduled ? ScheduledQueueBackend : PostgresQueueBackend;
   return {
     cut: () => link?.cut(),
     ready: async () => {
-      if (isReady) return;
+      // A worker that failed to start has closed it.
+      if (link && !link.connection.isClosing) return;
       link = openPostgres(options, schema, WORKER_TIMEOUT_MS, reporter);
       try {
         await connection().waitUntilReady();
@@ -58,7 +58,6 @@ function jobLink(options: PostgresJobsBackendOptions, schema: string, scheduled:
         link.close();
         throw error;
       }
-      isReady = true;
       reporter.worked();
     },
     createQueue: (name: string) =>
@@ -82,6 +81,8 @@ export class PostgresJobsBackend implements IJobsBackend {
   private readonly queues = new Map<string, Queue>();
   /** The connection of the schema of this application, once it is ready. */
   private own: PostgresConnection | undefined;
+  /** Whether it is being tried in the background. */
+  private isConnecting = true;
   private workers: JobWorkers | undefined;
   private readonly closed = new AbortController();
   /** One for each schema: that another one works does not mean that this one does. */
@@ -114,7 +115,7 @@ export class PostgresJobsBackend implements IJobsBackend {
 
   async check(): Promise<void> {
     // It also fails when the schema has lost its tables.
-    await this.answer(this.assertConnected().pool.query('SELECT 1 FROM migration LIMIT 1'));
+    await this.answer(this.connectionOf(this.prefix).then(({ pool }) => pool.query('SELECT 1 FROM migration LIMIT 1')));
   }
 
   async scheduleDates({ prefix, queue }: { prefix: string; queue: string }): Promise<IScheduleDates> {
@@ -163,6 +164,10 @@ export class PostgresJobsBackend implements IJobsBackend {
     for (const { link } of this.links.values()) link.close();
   }
 
+  /**
+   * Until the outage ends. With another error, such as a schema without migrations, it would go on for ever in an
+   * application that only publishes to others: whoever needs the connection tries it again.
+   */
   private async connectOwn(first: Promise<PostgresConnection>): Promise<void> {
     const { signal } = this.closed;
     for (let attempt = first; ; attempt = this.connect(this.prefix)) {
@@ -172,6 +177,10 @@ export class PostgresJobsBackend implements IJobsBackend {
       } catch (error) {
         if (signal.aborted) return;
         this.reporterOf(this.prefix).report(error);
+        if (!isLost(error)) {
+          this.isConnecting = false;
+          return;
+        }
       }
       // Rejects when `close` aborts it.
       await sleep(RECONNECT_MS, undefined, { signal }).catch(() => {});
@@ -202,9 +211,12 @@ export class PostgresJobsBackend implements IJobsBackend {
     return entry.ready;
   }
 
-  /** The one of this application fails at once until it is ready. Another one is opened when it is needed. */
+  /** The one of this application fails at once while it is tried in the background. Another one is opened when it is needed. */
   private async connectionOf(prefix: string): Promise<PostgresConnection> {
-    return prefix === this.prefix || this.closed.signal.aborted ? this.assertConnected() : this.connect(prefix);
+    const isOwn = prefix === this.prefix;
+    if (this.closed.signal.aborted || (isOwn && !this.own && this.isConnecting)) throw new Error('PostgreSQL is not connected');
+    if (!isOwn) return this.connect(prefix);
+    return (this.own ??= await this.connect(prefix));
   }
 
   private reporterOf(schema: string): Reporter {
@@ -214,11 +226,6 @@ export class PostgresJobsBackend implements IJobsBackend {
       this.reporters.set(schema, reporter);
     }
     return reporter;
-  }
-
-  private assertConnected(): PostgresConnection {
-    if (!this.own || this.closed.signal.aborted) throw new Error('PostgreSQL is not connected');
-    return this.own;
   }
 
   /** Fails in a limited time, also when several queries are needed. */

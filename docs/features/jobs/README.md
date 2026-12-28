@@ -83,7 +83,7 @@ sequenceDiagram
 
 - **Everything that a backend does not need to know is outside of it**: the id, the context, the schema, the logs and the health. A backend only says that it must not retry an `InvalidJobDataException`.
 - **The library of a backend is imported when it is chosen**, inside the provider. `src/jobs/imports.spec.ts` proves that `/jobs` loads without BullMQ and ioredis, and `postgres` without ioredis.
-- **One suite tests both backends**: `redis.spec.ts` and `postgres.spec.ts` choose their technology and load `jobs.suite.fixture.ts`. `own-backend.spec.ts` has one in memory, written with the public types.
+- **One suite tests both backends**: `redis.spec.ts` and `postgres.spec.ts` choose their technology, hide the library of the other one and load `jobs.suite.fixture.ts`. `own-backend.spec.ts` has one in memory, written with the public types.
 
 ### Of both backends of the kit
 
@@ -103,7 +103,7 @@ sequenceDiagram
 
 - **The `prefix` is the schema**, in the `search_path` of each connection. BullMQ ignores its own prefix here.
 - **Publishing has a pool for each schema**, and each job another one with its own `LISTEN` client: BullMQ only recovers that client for the owner of a connection. The limit of a query is 2 seconds to publish and 10 to run.
-- **The pool of its own schema opens with the application**, and publishing in it fails at once until it is ready. That of another schema opens with the first publication, so an application that only publishes to others does not need a schema.
+- **The pool of its own schema opens with the application**, and publishing in it fails at once until it is ready. That of another schema opens with the first publication, so an application that only publishes to others does not need a schema. The first one is tried again in the background only during an outage; without migrations, when a publication or a health check needs it.
 - **A connection that failed to be ready is thrown away**, because BullMQ remembers the failure for ever.
 - **`pool.query` is wrapped**, and gives `ECONNREFUSED` to every error of a lost connection. It is the only one after which BullMQ tries again: with another, a job that finished well would fail, and a schedule would lose its next run. `isLost` says which ones they are.
 - **To cut, the sockets are destroyed and new ones refused**, so the queries in progress reject and BullMQ ends by itself. Closing the connection first would leave them waiting for ever.
