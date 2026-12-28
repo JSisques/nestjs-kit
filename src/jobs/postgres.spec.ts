@@ -34,7 +34,7 @@ const migrate = async (schema: string) => {
   }
 };
 
-const query = (text: string, values: readonly unknown[], schema = 'jobs') => adminOf(schema).pool.query(text, values);
+const query = (text: string, values?: readonly unknown[], schema = 'jobs') => adminOf(schema).pool.query(text, values);
 
 const openQueue = (name: string, prefix: string) => new Queue(name, { connection: connectionOf(prefix) }, createPostgresBackend) as unknown as Queue;
 
@@ -198,6 +198,34 @@ describe('an outage of PostgreSQL', () => {
     expect(runs).toBe(1);
   }, 30_000);
 
+  it('should wait for a server that takes no writes, as one is during a failover', async () => {
+    const setReadOnly = async (value: 'on' | 'off') => {
+      await query(`BEGIN READ WRITE; ALTER DATABASE test SET default_transaction_read_only = ${value}; COMMIT`);
+      // It is for the next sessions.
+      await query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()');
+    };
+    let runs = 0;
+    const job = jobOf({}, async () => {
+      runs += 1;
+      await setReadOnly('on');
+    });
+    const { publish } = await startApp([job.provider], { retry });
+    closers.push(() => setReadOnly('off'));
+    const queue = openQueue(job.queue, 'jobs');
+    queue.on('error', () => {});
+    closers.push(() => queue.close());
+    const id = randomUUID();
+
+    await publish(job.queue, id);
+    await waitFor(() => expect(runs).toBe(1));
+    await sleep(1_500);
+    expect(await waitFor(() => queue.getJobState(id))).toBe('active');
+    await setReadOnly('off');
+
+    await waitFor(async () => expect(await queue.getJobState(id)).toBe('completed'));
+    expect(runs).toBe(1);
+  }, 30_000);
+
   it('should go on with a schedule whose next run could not be stored', async () => {
     const proxy = await Proxy.start();
     let runs = 0;
@@ -213,6 +241,21 @@ describe('an outage of PostgreSQL', () => {
 
     await waitFor(() => expect(runs).toBeGreaterThanOrEqual(before + 3), 15_000);
   }, 40_000);
+});
+
+describe('after the shutdown', () => {
+  it.each(['jobs', 'worker'])('should refuse at once to publish to %s', async (prefix) => {
+    const { jobs, close } = await startApp();
+    const queue = openQueue(queueName(), prefix);
+    closers.push(() => queue.close());
+    await close();
+
+    const { error, ms } = await timed(jobs.publish({ prefix, queue: queue.name, name: 'note', data: anything }, { id: randomUUID(), data: {} }));
+
+    expect(error).toMatchObject({ code: 'JOB_NOT_PUBLISHED', cause: { message: 'PostgreSQL is not connected' } });
+    expect(ms).toBeLessThan(100);
+    expect(await queue.getWaitingCount()).toBe(0);
+  });
 });
 
 describe('after the shutdown of a silent PostgreSQL', () => {

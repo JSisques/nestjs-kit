@@ -932,6 +932,7 @@ await client.end();
 Run them again when you update `bullmq`. Without them the application starts, but its jobs do not, and the log says so. They begin on their own once the migrations have run.
 
 - **Several applications share a database** with a `prefix` each, which is a schema: letters, digits, `_` and `$`, without starting with a digit, and 63 characters at most. To publish to another application, the user of the database needs `USAGE` on its schema and on its sequences, and to read and write its tables.
+- The data of a job is `jsonb`, which cannot have the character `\u0000`: publishing it always fails.
 - An application that only publishes to others does not need a schema of its own. The log says once that it is missing.
 - **Count the connections.** Each job keeps one open, on which it waits for work, and a pool that opens up to `max`, 10 by default, and closes the ones without use. Publishing has another pool for each schema.
 - **Connect to PostgreSQL directly**, or through a pooler in session mode. `LISTEN` and the schema of the connection do not work with one in transaction mode, such as PgBouncer has it.

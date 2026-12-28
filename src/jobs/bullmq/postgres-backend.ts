@@ -204,7 +204,7 @@ export class PostgresJobsBackend implements IJobsBackend {
 
   /** The one of this application fails at once until it is ready. Another one is opened when it is needed. */
   private async connectionOf(prefix: string): Promise<PostgresConnection> {
-    return prefix === this.prefix ? this.assertConnected() : this.connect(prefix);
+    return prefix === this.prefix || this.closed.signal.aborted ? this.assertConnected() : this.connect(prefix);
   }
 
   private reporterOf(schema: string): Reporter {
@@ -217,7 +217,7 @@ export class PostgresJobsBackend implements IJobsBackend {
   }
 
   private assertConnected(): PostgresConnection {
-    if (!this.own) throw new Error('PostgreSQL is not connected');
+    if (!this.own || this.closed.signal.aborted) throw new Error('PostgreSQL is not connected');
     return this.own;
   }
 

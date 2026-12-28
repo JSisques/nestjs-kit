@@ -7,13 +7,14 @@ import type { PostgresJobsBackendOptions } from '../options.js';
 import { withoutCommand } from './without-command.js';
 
 /**
- * Whether the server could not be asked: the classes of SQLSTATE for connections, resources and interventions, the
- * codes of Node.js, and the errors of `pg` about a connection or a timeout, which have no code.
+ * Whether the server could not do it for now: the classes of SQLSTATE for connections, resources and interventions, the
+ * code of one that takes no writes, as during a failover, the codes of Node.js, and the errors of `pg` about a
+ * connection or a timeout, which have no code.
  */
 const isLost = (error: unknown): boolean => {
   const { code, message } = error as { code?: string; message?: string };
   if (code === undefined) return /connection|timeout/i.test(message ?? '');
-  return /^(08|53|57P)/.test(code) || /^E[A-Z_]+$/.test(code);
+  return /^(08|53|57P|25006)/.test(code) || /^E[A-Z_]+$/.test(code);
 };
 
 /**
