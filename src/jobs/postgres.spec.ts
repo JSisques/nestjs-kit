@@ -187,6 +187,57 @@ describe('an outage of PostgreSQL', () => {
     expect(logger.of('PostgreSQL error')).toHaveLength(1);
   });
 
+  // Vitest fails the run for an error that nothing catches, as these did: BullMQ leaves its LISTEN client without a
+  // listener for a moment.
+  describe('when the server ends a connection', () => {
+    const fields = ['SFATAL', 'VFATAL', 'C57P01', 'Mterminating connection due to administrator command'].join('\0') + '\0\0';
+    const length = Buffer.alloc(4);
+    length.writeInt32BE(fields.length + 4);
+    const ended = Buffer.concat([Buffer.from('E'), length, Buffer.from(fields)]);
+
+    it('should not crash if it was just opened', async () => {
+      const proxy = await Proxy.start();
+      const job = jobOf({});
+      const { publish, logger } = await startApp([job.provider], { backend: proxy.connection });
+      await publish(job.queue);
+      await waitFor(() => expect(logger.of('Job completed')).toHaveLength(1));
+
+      // Right after the message that says that it is ready, in the same packet.
+      let count = 0;
+      proxy.onAnswer = (data) => {
+        if (!data.includes('server_version')) return undefined;
+        count += 1;
+        return Buffer.concat([data, ended]);
+      };
+      proxy.drop();
+      await waitFor(() => expect(count).toBeGreaterThan(3));
+      proxy.onAnswer = undefined;
+
+      await publish(job.queue);
+      await waitFor(() => expect(logger.of('Job completed')).toHaveLength(2));
+    }, 20_000);
+
+    it('should not crash if the application was closing it', async () => {
+      const proxy = await Proxy.start();
+      const job = jobOf({});
+      const { publish, logger, close } = await startApp([job.provider], { backend: proxy.connection });
+      await publish(job.queue);
+      await waitFor(() => expect(logger.of('Job completed')).toHaveLength(1));
+      let count = 0;
+      proxy.onSend = (data) => {
+        // Terminate.
+        if (!data.equals(Buffer.from([0x58, 0, 0, 0, 4]))) return undefined;
+        count += 1;
+        return ended;
+      };
+
+      await close();
+
+      await waitFor(() => expect(count).toBeGreaterThan(1));
+      await waitFor(() => expect(proxy.open).toBe(0));
+    });
+  });
+
   it('should not fail a job that finished well while its completion could not be stored', async () => {
     const proxy = await Proxy.start();
     let runs = 0;

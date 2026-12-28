@@ -62,6 +62,9 @@ export class Proxy {
   up = true;
   /** Cuts when the application sends this text, which does not reach the server. */
   cutAt: string | undefined;
+  /** For what the server answers and what the application sends: what they return is the last answer of the connection. */
+  onAnswer: ((data: Buffer) => Buffer | undefined) | undefined;
+  onSend: ((data: Buffer) => Buffer | undefined) | undefined;
   /** The connections that were opened. */
   accepted = 0;
 
@@ -97,6 +100,11 @@ export class Proxy {
 
   cut(): void {
     this.up = false;
+    this.drop();
+  }
+
+  /** Only the connections that are open. */
+  drop(): void {
     for (const socket of this.sockets) socket.destroy();
   }
 
@@ -117,9 +125,17 @@ export class Proxy {
       if (this.cutAt !== undefined && data.includes(this.cutAt)) {
         this.cutAt = undefined;
         this.cut();
-      } else if (!this.silent) upstream.write(data);
+        return;
+      }
+      const last = this.onSend?.(data as Buffer);
+      if (last) client.end(last);
+      else if (!this.silent) upstream.write(data);
     });
-    upstream.on('data', (data) => this.silent || client.write(data));
+    upstream.on('data', (data) => {
+      const last = this.onAnswer?.(data as Buffer);
+      if (last) client.end(last);
+      else if (!this.silent) client.write(data);
+    });
   }
 }
 

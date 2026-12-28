@@ -50,6 +50,8 @@ function jobLink(options: PostgresJobsBackendOptions, schema: string, scheduled:
     ready: async () => {
       // A worker that failed to start has closed it.
       if (link && !link.connection.isClosing) return;
+      // It may wait for an answer, and `cut` only reaches the new one.
+      link?.close();
       link = openPostgres(options, schema, WORKER_TIMEOUT_MS, reporter);
       try {
         await connection().waitUntilReady();

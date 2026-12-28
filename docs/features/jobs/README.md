@@ -106,6 +106,7 @@ sequenceDiagram
 - **The pool of its own schema opens with the application**, and publishing in it fails at once until it is ready. That of another schema opens with the first publication, so an application that only publishes to others does not need a schema. The first one is tried again in the background only during an outage; without migrations, when a publication or a health check needs it.
 - **A connection that failed to be ready is thrown away**, because BullMQ remembers the failure for ever.
 - **`pool.query` is wrapped**, and gives `ECONNREFUSED` to every error of a lost connection. It is the only one after which BullMQ tries again: with another, a job that finished well would fail, and a schedule would lose its next run. `isLost` says which ones they are.
+- **The errors of the LISTEN client that nobody hears are ignored**, through a private field of BullMQ. It has no listener for a moment after it connects and while it closes, and a server that ended the connection then would end the process.
 - **To cut, the sockets are destroyed and new ones refused**, so the queries in progress reject and BullMQ ends by itself. Closing the connection first would leave them waiting for ever.
 - **The dates are the fields `kit:since` and `kit:finished` of the table `meta`** of BullMQ, for each queue. The second one is stored in `moveToCompleted`, before the completion, so an outage repeats both.
 

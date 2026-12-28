@@ -1,3 +1,4 @@
+import type { EventEmitter } from 'node:events';
 import { Socket } from 'node:net';
 
 import type { ILogger } from '@jsisques/ddd-kit/application';
@@ -49,6 +50,25 @@ export interface IPostgresLink {
   close(): void;
 }
 
+/**
+ * BullMQ listens to the errors of its LISTEN client only from a moment after it connects until it starts to close. If the
+ * server ended the connection outside of that, the process would end too. The end of the socket comes later, and
+ * BullMQ then opens another one.
+ */
+function ignoreUnheardErrors(connection: PostgresConnection): void {
+  // It is private, and there is no other way to reach that client before it connects.
+  const internals = connection as unknown as { pgModule?: { Client: new (...args: unknown[]) => EventEmitter } };
+  if (!internals.pgModule) return;
+  const { Client } = internals.pgModule;
+  internals.pgModule = {
+    Client: class extends Client {
+      override emit(event: string, ...args: unknown[]): boolean {
+        return event === 'error' && this.listenerCount('error') === 0 ? false : super.emit(event, ...args);
+      }
+    },
+  };
+}
+
 /** A pool and its LISTEN client, which connect when they are used. */
 export function openPostgres(
   { url, host, port, user, password, database, ssl, max }: PostgresJobsBackendOptions,
@@ -84,6 +104,7 @@ export function openPostgres(
     if (!isCut) reporter.report(error);
   };
   connection.on('error', report);
+  ignoreUnheardErrors(connection);
 
   const { pool } = connection;
   // A client that is checked out has no listener, and BullMQ adds none for its first check: a connection lost
