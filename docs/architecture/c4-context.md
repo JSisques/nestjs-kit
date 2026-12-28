@@ -5,7 +5,7 @@ sources:
   - package.json
   - src/*/index.ts
   - src/cqrs/imports.spec.ts
-verified: 88e4191
+verified: c55a88c
 status: current
 ---
 
@@ -73,6 +73,8 @@ flowchart LR
 | `@modelcontextprotocol/sdk` | Implements the MCP protocol for `/mcp` | Optional peer |
 | `@opentelemetry/api`, `@opentelemetry/sdk-metrics`, `@opentelemetry/exporter-prometheus` | Record and serialize the metrics of `/metrics`; `@opentelemetry/api` also records the traces of `/tracing` | Optional peers |
 | `bullmq`, `ioredis` | Run the queues of `/messaging` and `/jobs`; `ioredis` also shares the counts of `/rate-limit` | Optional peers |
+| `pg` | Connects the `postgres` backend of `/jobs` | Optional peer |
+| PostgreSQL of `/jobs` | With the `postgres` backend, holds one queue for each job and the dates of the schedules, in a schema for each application; the application runs the migrations of BullMQ | Through the connection options of `/jobs` |
 | Redis | Holds one queue for each subscriber and for each job, the last good run of the watched schedules, and the counts of the rate limit | Through the connection options of `/messaging`, `/jobs` and `/rate-limit` |
 | `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` | Serve GraphQL and count the complexity for `/graphql`; the application adds the Apollo integration of its adapter | Optional peers |
 | `@trpc/server` | Runs the routers of `/trpc` | Optional peer |
