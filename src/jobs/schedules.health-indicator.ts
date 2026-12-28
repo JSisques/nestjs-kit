@@ -10,6 +10,7 @@ export class SchedulesHealthIndicator implements IHealthIndicator {
 
   constructor(
     private readonly backend: Pick<IJobsBackend, 'scheduleDates'>,
+    private readonly prefix: string,
     /** The `maxSilenceMs` of each queue. */
     readonly watched: ReadonlyMap<string, number>,
   ) {}
@@ -17,7 +18,7 @@ export class SchedulesHealthIndicator implements IHealthIndicator {
   async check(): Promise<IHealthResult> {
     const silent: { queue: string; lastGoodRun: string | null }[] = [];
     for (const [queue, maxSilenceMs] of this.watched) {
-      const { since, finished } = await this.backend.scheduleDates(queue);
+      const { since, finished } = await this.backend.scheduleDates({ prefix: this.prefix, queue });
       if (Date.now() - (finished ?? since) > maxSilenceMs) {
         silent.push({ queue, lastGoodRun: finished === undefined ? null : new Date(finished).toISOString() });
       }

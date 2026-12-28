@@ -146,6 +146,7 @@
     "graphql-query-complexity": "^2.0.0",
     "grpc-health-check": "^2.1.0",
     "ioredis": "^6.2.0",
+    "pg": "^8.23.1",
     "pino": "^10.0.0",
     "typeorm": "^1.0.0"
   },
@@ -205,6 +206,9 @@
       "optional": true
     },
     "ioredis": {
+      "optional": true
+    },
+    "pg": {
       "optional": true
     },
     "pino": {

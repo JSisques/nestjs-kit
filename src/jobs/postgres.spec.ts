@@ -1,0 +1,244 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import type { IStandardSchemaV1 } from '@jsisques/ddd-kit/application';
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { createPostgresBackend, PostgresConnection, Queue, runMigrations, Worker } from 'bullmq';
+import { describe, expect, it } from 'vitest';
+
+import { PASSWORD, useTechnology, type Backend } from './technology.fixture.js';
+
+let container: StartedPostgreSqlContainer;
+/** To look at the tables, and change them, without the module. */
+const admins = new Map<string, PostgresConnection>();
+
+const urlOf = (host: string, port: number) => `postgres://test:${PASSWORD}@${host}:${port}/test`;
+const url = () => urlOf(container.getHost(), container.getPort());
+const connectionOf = (schema: string) => ({ connectionString: url(), schema });
+
+const adminOf = (schema: string) => {
+  let admin = admins.get(schema);
+  if (!admin) {
+    admin = new PostgresConnection(connectionOf(schema));
+    admins.set(schema, admin);
+  }
+  return admin;
+};
+
+const migrate = async (schema: string) => {
+  const client = await adminOf(schema).pool.connect();
+  try {
+    await runMigrations(client, schema);
+  } finally {
+    client.release();
+  }
+};
+
+const query = (text: string, values: readonly unknown[], schema = 'jobs') => adminOf(schema).pool.query(text, values);
+
+const openQueue = (name: string, prefix: string) => new Queue(name, { connection: connectionOf(prefix) }, createPostgresBackend) as unknown as Queue;
+
+useTechnology({
+  name: 'PostgreSQL',
+  logError: 'PostgreSQL error',
+  scheme: 'postgres://',
+  start: async () => {
+    container = await new PostgreSqlContainer('postgres:18-alpine').withPassword(PASSWORD).start();
+    await migrate('jobs');
+    await migrate('worker');
+  },
+  stop: async () => {
+    await Promise.all([...admins.values()].map((admin) => admin.close()));
+    await container?.stop();
+  },
+  server: () => ({ host: container.getHost(), port: container.getPort() }),
+  direct: () => ({ type: 'postgres', url: url() }),
+  through: (port) => ({ type: 'postgres', url: urlOf('127.0.0.1', port) }),
+  wrongPassword: (backend) => {
+    const { url: right } = backend as { url: string };
+    return { ...backend, url: right.replace(PASSWORD, 'wrong-password') } as Backend;
+  },
+  openQueue,
+  takeAndDie: async (queue, id, tooOften) => {
+    const dead = new Worker(queue, null, { connection: connectionOf('jobs'), lockDuration: 100 }, createPostgresBackend);
+    await dead.getNextJob('dead');
+    await dead.close(true);
+    // Seen as active by an earlier check, as the next one asks for.
+    await query('UPDATE job SET stalled_marked = true, stalled_count = $3 WHERE queue = $1 AND id = $2', [queue, id, tooOften ? 1 : 0]);
+  },
+  hasSince: async (queue) => (await query("SELECT 1 FROM meta WHERE queue = $1 AND field = 'kit:since'", [queue])).rows.length > 0,
+  setDates: async (queue, since, finished) => {
+    await query("INSERT INTO meta (queue, field, value) VALUES ($1, 'kit:since', $2), ($1, 'kit:finished', $3)", [
+      queue,
+      String(since),
+      String(finished),
+    ]);
+  },
+});
+
+const { startApp, timed, waitFor, jobOf, queueName, Proxy, PublishController, EVERY_SECOND, closers } = await import('./jobs.suite.fixture.js');
+const { JobsHealthIndicator, JobsModule } = await import('./index.js');
+
+describe('the options of PostgreSQL', () => {
+  const pool = { type: 'postgres', query: () => {} } as Backend;
+
+  it.each<[string, Partial<Parameters<typeof startApp>[1]>]>([
+    ['backend.url must be', { backend: { type: 'postgres', url: `http://test:${PASSWORD}@postgres:5432/test` } }],
+    ['backend.url must be', { backend: { type: 'postgres', url: PASSWORD } }],
+    ['must not have "options"', { backend: { type: 'postgres', url: `postgres://test:${PASSWORD}@postgres/test?options=-c%20a%3Db` } }],
+    ['not a pool', { backend: pool }],
+    ['prefix must be a name of a schema', { prefix: 'my-app' }],
+    ['prefix must be a name of a schema', { prefix: '1app' }],
+    ['prefix must be a name of a schema', { prefix: 'a'.repeat(64) }],
+  ])('should refuse options, saying "%s"', async (message, options) => {
+    const { error } = await timed(startApp([], options));
+
+    expect(error?.message).toContain(message);
+    expect(error?.message).not.toContain(PASSWORD);
+    // The same with the options of a factory.
+    expect((await timed(startApp([], options, true))).error?.message).toContain(message);
+  });
+
+  it('should take the parts of a connection in place of a URL, and the longest name of a schema', async () => {
+    const prefix = `A_$${'b'.repeat(60)}`;
+    await migrate(prefix);
+    const backend = { type: 'postgres', host: container.getHost(), port: container.getPort(), user: 'test', password: PASSWORD, database: 'test', max: 2 } as const;
+    const { publish } = await startApp([], { backend, prefix });
+    const queue = openQueue(queueName(), prefix);
+    closers.push(() => queue.close());
+
+    await publish(queue.name);
+
+    expect(await queue.getWaitingCount()).toBe(1);
+  });
+
+  it('should refuse a pool with forRoot', () => {
+    expect(() => JobsModule.forRoot({ backend: pool, prefix: 'jobs' })).toThrow('not a pool or a client');
+  });
+});
+
+const anything: IStandardSchemaV1 = { '~standard': { version: 1, vendor: 'test', validate: (value) => ({ value }) } };
+
+describe('a schema without migrations', () => {
+  it('should let the application start, fail readiness and publishing, and work once they have run', async () => {
+    const prefix = `later_${randomUUID().replaceAll('-', '')}`;
+    const job = jobOf({ schedule: { pattern: EVERY_SECOND } });
+    const { jobs, ready, publish, logger } = await startApp([job.provider, jobOf({}).provider, JobsHealthIndicator], { prefix });
+    PublishController.queue = queueName();
+
+    await sleep(2_500);
+    expect(await ready()).toBe(503);
+    const data = { n: 1, parsed: true };
+    await expect(jobs.publish({ queue: PublishController.queue, name: 'note', data: anything }, { id: randomUUID(), data })).rejects.toMatchObject({
+      code: 'JOB_NOT_PUBLISHED',
+    });
+    expect(logger.of('PostgreSQL error')).toHaveLength(1);
+    expect((logger.of('PostgreSQL error')[0]!.fields?.['error'] as Error).message).toContain(prefix);
+
+    await migrate(prefix);
+
+    await waitFor(async () => expect(await ready()).toBe(200));
+    await publish(PublishController.queue);
+    await waitFor(() => expect(logger.of('Job completed').length).toBeGreaterThan(0));
+  }, 30_000);
+});
+
+describe('an application that only publishes to another one', () => {
+  it('should not need its own schema, and say once that it is missing', async () => {
+    const { jobs, logger } = await startApp([], { prefix: `none_${randomUUID().replaceAll('-', '')}` });
+    const queue = openQueue(queueName(), 'worker');
+    closers.push(() => queue.close());
+
+    for (let n = 0; n < 3; n += 1) {
+      await jobs.publish({ prefix: 'worker', queue: queue.name, name: 'note', data: anything }, { id: randomUUID(), data: {} });
+      await sleep(600);
+    }
+
+    expect(await queue.getWaitingCount()).toBe(3);
+    expect(logger.of('PostgreSQL error')).toHaveLength(1);
+  });
+});
+
+describe('an outage of PostgreSQL', () => {
+  const retry = { attempts: 1, backoff: { type: 'fixed', delay: 1 } } as const;
+
+  it('should not crash when the connection is lost during its first check', async () => {
+    const proxy = await Proxy.start();
+    // Vitest fails the run for an error that nothing catches.
+    proxy.cutAt = 'server_version_num';
+    const { publish, logger } = await startApp([], { backend: proxy.connection });
+    await waitFor(() => expect(proxy.up).toBe(false));
+    await sleep(200);
+    proxy.up = true;
+
+    await publish(queueName());
+
+    expect(logger.of('PostgreSQL error')).toHaveLength(1);
+  });
+
+  it('should not fail a job that finished well while its completion could not be stored', async () => {
+    const proxy = await Proxy.start();
+    let runs = 0;
+    const job = jobOf({}, async () => {
+      runs += 1;
+      proxy.cut();
+    });
+    const { publish } = await startApp([job.provider], { backend: proxy.connection, retry });
+    const queue = openQueue(job.queue, 'jobs');
+    closers.push(() => queue.close());
+    const id = randomUUID();
+
+    await publish(job.queue, id);
+    await waitFor(() => expect(runs).toBe(1));
+    await sleep(1_500);
+    expect(await queue.getJobState(id)).toBe('active');
+    proxy.up = true;
+
+    await waitFor(async () => expect(await queue.getJobState(id)).toBe('completed'));
+    expect(runs).toBe(1);
+  }, 30_000);
+
+  it('should go on with a schedule whose next run could not be stored', async () => {
+    const proxy = await Proxy.start();
+    let runs = 0;
+    const job = jobOf({ schedule: { pattern: EVERY_SECOND } }, async () => void (runs += 1));
+    await startApp([job.provider], { backend: proxy.connection, retry });
+    await waitFor(() => expect(runs).toBeGreaterThan(0));
+    // A run that is taken stores the next one.
+    proxy.cutAt = 'update_job_scheduler_next_millis';
+    await waitFor(() => expect(proxy.up).toBe(false));
+    await sleep(2_500);
+    const before = runs;
+    proxy.up = true;
+
+    await waitFor(() => expect(runs).toBeGreaterThanOrEqual(before + 3), 15_000);
+  }, 40_000);
+});
+
+describe('after the shutdown of a silent PostgreSQL', () => {
+  it('should leave nothing that keeps the process alive', async () => {
+    const proxy = await Proxy.start();
+    let release = () => {};
+    // A job that is running has its completion still to be stored, without an answer.
+    const job = jobOf({ schedule: { pattern: EVERY_SECOND } }, () => new Promise((resolve) => (release = resolve)));
+    const idle = jobOf({});
+    const count = (type: string, all: string[]) => all.filter((one) => one === type).length;
+    const before = process.getActiveResourcesInfo();
+    const { close } = await startApp([job.provider, idle.provider], { backend: proxy.connection, shutdownTimeoutMs: 500 });
+    const queue = openQueue(job.queue, 'jobs');
+    await waitFor(async () => expect(await queue.getActiveCount()).toBe(1));
+    await queue.close();
+
+    proxy.silence();
+    const closing = close();
+    await sleep(100);
+    release();
+    await closing;
+
+    await waitFor(() => expect(proxy.open).toBe(0));
+    await sleep(1_000);
+    // What is referenced, which leaves out the timers that do not keep a process alive.
+    const after = process.getActiveResourcesInfo();
+    expect(after.filter((type) => count(type, after) > count(type, before))).toStrictEqual([]);
+  }, 30_000);
+});

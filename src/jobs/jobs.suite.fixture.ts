@@ -17,9 +17,6 @@ import { InMemoryJobPublisher } from '@jsisques/ddd-kit/infrastructure';
 import { Controller, Get, Inject, Injectable, Module, Post, Scope, type INestApplication, type Provider, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
-import { Queue, Worker, type RedisOptions } from 'bullmq';
-import { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HealthModule } from '../health/index.js';
@@ -34,25 +31,19 @@ import {
   type IQueueJobOptions,
   type IQueueJobPublisher,
 } from './index.js';
+import { PASSWORD, technology, type Backend } from './technology.fixture.js';
 
-const EVERY_SECOND = '* * * * * *';
+export const EVERY_SECOND = '* * * * * *';
 const NEVER_NOW = '0 0 1 1 *';
-const PASSWORD = 'the-secret-of-the-tests';
-
-let container: StartedRedisContainer;
-const closers: (() => Promise<unknown>)[] = [];
+export const closers: (() => Promise<unknown>)[] = [];
 let consoleError: ReturnType<typeof vi.spyOn>;
 
-beforeAll(async () => {
-  container = await new RedisContainer('redis:8-alpine').withPassword(PASSWORD).start();
-}, 300_000);
+beforeAll(() => technology.start(), 300_000);
 
-afterAll(async () => {
-  await container?.stop();
-}, 60_000);
+afterAll(() => technology.stop(), 60_000);
 
 beforeEach(() => {
-  // Where ioredis writes the errors that nothing listens to.
+  // Where the libraries write the errors that nothing listens to.
   consoleError = vi.spyOn(console, 'error');
 });
 
@@ -63,14 +54,13 @@ afterEach(async () => {
   consoleError.mockRestore();
 }, 30_000);
 
-const urlOf = (host: string, port: number) => `redis://:${PASSWORD}@${host}:${port}`;
-const direct = (): RedisOptions => ({ url: urlOf(container.getHost(), container.getMappedPort(6379)) });
-
-/** Between the application and Redis, to cut the connection, bring it back or leave it without answers. */
-class Proxy {
+/** Between the application and its server, to cut the connection, bring it back or leave it without answers. */
+export class Proxy {
   private readonly sockets = new Set<Socket>();
   private silent = false;
   up = true;
+  /** Cuts when the application sends this text, which does not reach the server. */
+  cutAt: string | undefined;
 
   private constructor(private readonly server: Server) {}
 
@@ -85,8 +75,8 @@ class Proxy {
     return proxy;
   }
 
-  get connection(): RedisOptions {
-    return { url: urlOf('127.0.0.1', (this.server.address() as AddressInfo).port), retryStrategy: () => 100 };
+  get connection(): Backend {
+    return technology.through((this.server.address() as AddressInfo).port);
   }
 
   get open(): number {
@@ -111,15 +101,21 @@ class Proxy {
     client.on('error', () => {});
     if (!this.up) return void client.destroy();
     this.sockets.add(client);
-    const redis = connect(container.getMappedPort(6379), container.getHost());
-    redis.on('error', () => client.destroy());
+    const { host, port } = technology.server();
+    const upstream = connect(port, host);
+    upstream.on('error', () => client.destroy());
     client.on('close', () => {
       this.sockets.delete(client);
-      redis.destroy();
+      upstream.destroy();
     });
-    redis.on('close', () => client.destroy());
-    client.on('data', (data) => this.silent || redis.write(data));
-    redis.on('data', (data) => this.silent || client.write(data));
+    upstream.on('close', () => client.destroy());
+    client.on('data', (data) => {
+      if (this.cutAt !== undefined && data.includes(this.cutAt)) {
+        this.cutAt = undefined;
+        this.cut();
+      } else if (!this.silent) upstream.write(data);
+    });
+    upstream.on('data', (data) => this.silent || client.write(data));
   }
 }
 
@@ -146,11 +142,11 @@ const note = {
   },
 } as IStandardSchemaV1<unknown, { n: number; parsed: boolean }>;
 
-const queueName = () => `test-${randomUUID()}`;
+export const queueName = () => `test-${randomUUID()}`;
 const contractOf = (queue: string) => ({ queue, name: 'note', data: note });
 
 /** A job for a queue of its own. */
-const jobOf = (options: Omit<IQueueJobOptions, 'queue'>, run: (job: IJobRun) => Promise<void> = async () => {}, queue = queueName()) => {
+export const jobOf = (options: Omit<IQueueJobOptions, 'queue'>, run: (job: IJobRun) => Promise<void> = async () => {}, queue = queueName()) => {
   @QueueJob({ ...options, queue })
   class TestJob implements IJobHandler {
     async run(job: IJobRun): Promise<void> {
@@ -161,7 +157,7 @@ const jobOf = (options: Omit<IQueueJobOptions, 'queue'>, run: (job: IJobRun) => 
 };
 
 @Controller()
-class PublishController {
+export class PublishController {
   static queue = '';
 
   constructor(@Inject(JOB_PUBLISHER) private readonly jobs: IQueueJobPublisher) {}
@@ -177,9 +173,9 @@ class PublishController {
   }
 }
 
-const startApp = async (providers: Provider[] = [], options: Partial<IJobsOptions> = {}, isAsync = false) => {
+export const startApp = async (providers: Provider[] = [], options: Partial<IJobsOptions> = {}, isAsync = false) => {
   const logger = new Entries();
-  const resolved: IJobsOptions = { backend: { type: 'redis', ...direct() }, prefix: 'jobs', ...options };
+  const resolved: IJobsOptions = { backend: technology.direct(), prefix: 'jobs', ...options };
 
   @Module({ providers: [{ provide: LOGGER, useValue: logger }], exports: [LOGGER] })
   class LogModule {}
@@ -211,24 +207,19 @@ const startApp = async (providers: Provider[] = [], options: Partial<IJobsOption
     ready: async () => (await fetch(`${url}/health/ready`)).status,
     /** Publishes once the connection is open. */
     publish: (queue: string, id: string = randomUUID(), retry?: Parameters<IQueueJobPublisher['publish']>[2], data: object = { n: 1 }) =>
-      vi.waitFor(() => jobs.publish(contractOf(queue), { id, data: data as { n: number; parsed: boolean } }, retry)),
+      // More than the default second: the first job of a queue of PostgreSQL creates its sequence, which is slow
+      // when all the tests run at once.
+      vi.waitFor(() => jobs.publish(contractOf(queue), { id, data: data as { n: number; parsed: boolean } }, retry), { timeout: 4_000 }),
   };
 };
 
-const openClient = () => {
-  const client = new Redis(direct().url!);
-  closers.push(async () => client.disconnect());
-  return client;
-};
-
-/** A queue as another application sees it. */
 const openQueue = (name: string, prefix = 'jobs') => {
-  const queue = new Queue(name, { connection: direct(), prefix });
+  const queue = technology.openQueue(name, prefix);
   closers.push(() => queue.close());
   return queue;
 };
 
-const timed = async (action: Promise<unknown>) => {
+export const timed = async (action: Promise<unknown>) => {
   const startedAt = performance.now();
   const error = await action.then(
     () => undefined,
@@ -237,7 +228,7 @@ const timed = async (action: Promise<unknown>) => {
   return { error, ms: performance.now() - startedAt };
 };
 
-const waitFor = <T>(check: () => T | Promise<T>, timeout = 10_000) => vi.waitFor(check, { timeout, interval: 50 });
+export const waitFor = <T>(check: () => T | Promise<T>, timeout = 10_000) => vi.waitFor(check, { timeout, interval: 50 });
 
 describe('running a job', () => {
   it('should give the output of the schema, and log the run with its id as the correlation id', async () => {
@@ -346,11 +337,7 @@ describe('running a job', () => {
     const queue = openQueue(job.queue);
     const id = randomUUID();
     await queue.add('note', {}, { jobId: id });
-    // A replica that takes the job and dies: its lock is gone when the next one looks.
-    const dead = new Worker(job.queue, null, { connection: direct(), prefix: 'jobs', lockDuration: 100 });
-    await dead.getNextJob('dead');
-    await dead.close(true);
-    await openClient().sadd(`jobs:${job.queue}:stalled`, id);
+    await technology.takeAndDie(job.queue, id);
     await sleep(200);
 
     const { logger } = await startApp([job.provider]);
@@ -365,12 +352,7 @@ describe('running a job', () => {
     const queue = openQueue(job.queue);
     const id = randomUUID();
     await queue.add('note', {}, { jobId: id });
-    const dead = new Worker(job.queue, null, { connection: direct(), prefix: 'jobs', lockDuration: 100 });
-    await dead.getNextJob('dead');
-    await dead.close(true);
-    const client = openClient();
-    await client.hset(`jobs:${job.queue}:${id}`, { stc: 1 });
-    await client.sadd(`jobs:${job.queue}:stalled`, id);
+    await technology.takeAndDie(job.queue, id, true);
     await sleep(200);
 
     const { logger } = await startApp([job.provider]);
@@ -440,9 +422,6 @@ describe('the start', () => {
   });
 
   it.each<[string, Partial<IJobsOptions>]>([
-    ['backend.url must be', { backend: { type: 'redis', url: `http://:${PASSWORD}@redis:6379` } }],
-    ['backend.url must be', { backend: { type: 'redis', url: PASSWORD } }],
-    ['use prefix', { backend: { type: 'redis', keyPrefix: 'a' } }],
     ['backend.type must be', { backend: { type: 'other' } as unknown as IJobsOptions['backend'] }],
     ['prefix must not be empty', { prefix: '' }],
     ['retry.attempts', { retry: { attempts: 0, backoff: { type: 'fixed', delay: 1 } } }],
@@ -454,12 +433,6 @@ describe('the start', () => {
     expect(error?.message).not.toContain(PASSWORD);
     // The same with the options of a factory.
     expect((await timed(startApp([], options, true))).error?.message).toContain(message);
-  });
-
-  it('should refuse a client in place of its options', () => {
-    const backend = { type: 'redis', duplicate: () => {} } as IJobsOptions['backend'];
-
-    expect(() => JobsModule.forRoot({ backend, prefix: 'jobs' })).toThrow('not a client');
   });
 
   it('should run the jobs with the options of a factory', async () => {
@@ -528,10 +501,10 @@ describe('publishing', () => {
     expect(await queue.getWaitingCount()).toBe(1);
   });
 
-  it('should start with Redis down, fail at once with 503, and publish when it is back', async () => {
+  it(`should start with ${technology.name} down, fail at once with 503, and publish when it is back`, async () => {
     const proxy = await Proxy.start();
     proxy.cut();
-    const { jobs, request, publish, logger } = await startApp([], { backend: { type: 'redis', ...proxy.connection } });
+    const { jobs, request, publish, logger } = await startApp([], { backend: proxy.connection });
     PublishController.queue = queueName();
 
     const { error, ms } = await timed(jobs.publish(contractOf(PublishController.queue), { id: randomUUID(), data: { n: 1, parsed: true } }));
@@ -542,12 +515,12 @@ describe('publishing', () => {
     proxy.up = true;
     await publish(PublishController.queue);
     expect((await request('/publish', 'POST')).status).toBe(201);
-    expect(logger.of('Redis error').length).toBeLessThanOrEqual(1);
+    expect(logger.of(technology.logError).length).toBeLessThanOrEqual(1);
   });
 
   it('should publish again after an outage, also in a queue that it used before', async () => {
     const proxy = await Proxy.start();
-    const { publish, request } = await startApp([], { backend: { type: 'redis', ...proxy.connection } });
+    const { publish, request } = await startApp([], { backend: proxy.connection });
     const queue = openQueue(queueName());
     PublishController.queue = queue.name;
     await publish(queue.name);
@@ -563,9 +536,9 @@ describe('publishing', () => {
   it.each([
     ['a queue that it used before', true],
     ['a new queue', false],
-  ])('should fail within its limit with a Redis that stops answering, in %s', async (_name, used) => {
+  ])(`should fail within its limit with a ${technology.name} that stops answering, in %s`, async (_name, used) => {
     const proxy = await Proxy.start();
-    const { publish, request } = await startApp([], { backend: { type: 'redis', ...proxy.connection } });
+    const { publish, request } = await startApp([], { backend: proxy.connection });
     const queue = openQueue(queueName());
     PublishController.queue = queue.name;
     await publish(used ? queue.name : queueName());
@@ -579,10 +552,10 @@ describe('publishing', () => {
     await waitFor(async () => expect((await request('/publish', 'POST')).status).toBe(201));
   }, 20_000);
 
-  it('should fail at once with a Redis that accepted the connection and never answered', async () => {
+  it(`should fail at once with a ${technology.name} that accepted the connection and never answered`, async () => {
     const proxy = await Proxy.start();
     proxy.silence();
-    const { request } = await startApp([], { backend: { type: 'redis', ...proxy.connection } });
+    const { request } = await startApp([], { backend: proxy.connection });
 
     const { ms } = await timed(request('/publish', 'POST').then(({ status }) => expect(status).toBe(503)));
 
@@ -592,10 +565,10 @@ describe('publishing', () => {
 
 describe('the shutdown', () => {
   it.each([
-    ['with Redis', () => {}, 'completed'],
-    ['after losing Redis', (proxy: Proxy) => proxy.cut(), 'active'],
-    ['with a Redis that stops answering', (proxy: Proxy) => proxy.silence(), 'active'],
-  ])('should let the running job finish, %s', async (_name, breakRedis, state) => {
+    [`with ${technology.name}`, () => {}, 'completed'],
+    [`after losing ${technology.name}`, (proxy: Proxy) => proxy.cut(), 'active'],
+    [`with a ${technology.name} that stops answering`, (proxy: Proxy) => proxy.silence(), 'active'],
+  ])('should let the running job finish, %s', async (_name, breakServer, state) => {
     const proxy = await Proxy.start();
     let release = () => {};
     let finished = false;
@@ -603,7 +576,7 @@ describe('the shutdown', () => {
       await new Promise<void>((resolve) => (release = resolve));
       finished = true;
     });
-    const { publish, close } = await startApp([job.provider], { backend: { type: 'redis', ...proxy.connection }, shutdownTimeoutMs: 500 });
+    const { publish, close } = await startApp([job.provider], { backend: proxy.connection, shutdownTimeoutMs: 500 });
     const queue = openQueue(job.queue);
     const [id, next] = [randomUUID(), randomUUID()];
     await publish(job.queue, id);
@@ -611,7 +584,7 @@ describe('the shutdown', () => {
     await waitFor(async () => expect(await queue.getJobState(id)).toBe('active'));
     await sleep(100);
 
-    breakRedis(proxy);
+    breakServer(proxy);
     let closed = false;
     const closing = close().then(() => (closed = true));
     // Longer than shutdownTimeoutMs, which does not limit the job.
@@ -630,10 +603,10 @@ describe('the shutdown', () => {
   it.each([
     ['down', (proxy: Proxy) => proxy.cut()],
     ['silent', (proxy: Proxy) => proxy.silence()],
-  ])('should close an application that started with Redis %s', async (_name, breakRedis) => {
+  ])(`should close an application that started with ${technology.name} %s`, async (_name, breakServer) => {
     const proxy = await Proxy.start();
-    breakRedis(proxy);
-    const { close } = await startApp([jobOf({ schedule: { pattern: EVERY_SECOND } }).provider], { backend: { type: 'redis', ...proxy.connection } });
+    breakServer(proxy);
+    const { close } = await startApp([jobOf({ schedule: { pattern: EVERY_SECOND } }).provider], { backend: proxy.connection });
 
     expect((await timed(close())).ms).toBeLessThan(1_000);
     await waitFor(() => expect(proxy.open).toBe(0));
@@ -643,7 +616,7 @@ describe('the shutdown', () => {
 describe('the connections', () => {
   it('should close when a test replaces the publisher', async () => {
     const proxy = await Proxy.start();
-    const testing = await Test.createTestingModule({ imports: [JobsModule.forRoot({ backend: { type: 'redis', ...proxy.connection }, prefix: 'jobs' })] })
+    const testing = await Test.createTestingModule({ imports: [JobsModule.forRoot({ backend: proxy.connection, prefix: 'jobs' })] })
       .overrideProvider(JOB_PUBLISHER)
       .useValue(new InMemoryJobPublisher())
       .compile();
@@ -671,12 +644,12 @@ describe('the connections', () => {
 });
 
 describe('the health', () => {
-  it('should listen while Redis is down, and start the jobs when it is back', async () => {
+  it(`should listen while ${technology.name} is down, and start the jobs when it is back`, async () => {
     const proxy = await Proxy.start();
     proxy.cut();
     const runs = vi.fn(async () => {});
     const job = jobOf({ schedule: { pattern: EVERY_SECOND } }, runs);
-    const { request, ready } = await startApp([job.provider, JobsHealthIndicator], { backend: { type: 'redis', ...proxy.connection } });
+    const { request, ready } = await startApp([job.provider, JobsHealthIndicator], { backend: proxy.connection });
 
     expect((await request('/health/live')).status).toBe(200);
     expect(await ready()).toBe(503);
@@ -689,10 +662,10 @@ describe('the health', () => {
     await waitFor(async () => expect(await ready()).toBe(503));
   }, 20_000);
 
-  it('should not depend on Redis without the indicator', async () => {
+  it(`should not depend on ${technology.name} without the indicator`, async () => {
     const proxy = await Proxy.start();
     proxy.cut();
-    const { ready } = await startApp([], { backend: { type: 'redis', ...proxy.connection } });
+    const { ready } = await startApp([], { backend: proxy.connection });
 
     expect(await ready()).toBe(200);
   });
@@ -743,8 +716,7 @@ describe('the health', () => {
   it('should not start the time again after a restart', async () => {
     const job = jobOf({ schedule: { pattern: NEVER_NOW, maxSilenceMs: 1_500 } });
     const before = await startApp([job.provider]);
-    const client = openClient();
-    await waitFor(async () => expect(await client.hget('jobs:schedules', `${job.queue}:since`)).not.toBeNull());
+    await waitFor(async () => expect(await technology.hasSince(job.queue)).toBe(true));
     await waitFor(async () => expect(await before.ready()).toBe(200));
     await before.close();
     await sleep(1_600);
@@ -757,8 +729,7 @@ describe('the health', () => {
   it('should count the good runs of the time that a schedule was not watched', async () => {
     const queue = queueName();
     const pattern = EVERY_SECOND;
-    const client = openClient();
-    await client.hset('jobs:schedules', { [`${queue}:since`]: 1, [`${queue}:finished`]: 1 });
+    await technology.setDates(queue, 1, 1);
     const unwatched = await startApp([jobOf({ schedule: { pattern } }, undefined, queue).provider]);
     await waitFor(() => expect(unwatched.logger.of('Job completed')).toHaveLength(1));
     await unwatched.close();
@@ -782,13 +753,13 @@ describe('the health', () => {
   });
 });
 
-describe('the URL of Redis', () => {
+describe(`the URL of ${technology.name}`, () => {
   it('should be in no log nor error', async () => {
     const proxy = await Proxy.start();
-    const wrong: RedisOptions = { ...proxy.connection, url: proxy.connection.url!.replace(PASSWORD, 'wrong-password') };
-    const { jobs, logger } = await startApp([jobOf({}).provider], { backend: { type: 'redis', ...wrong } });
+    const wrong = technology.wrongPassword(proxy.connection);
+    const { jobs, logger } = await startApp([jobOf({}).provider], { backend: wrong });
 
-    await waitFor(() => expect(logger.of('Redis error').length).toBeGreaterThan(0));
+    await waitFor(() => expect(logger.of(technology.logError).length).toBeGreaterThan(0));
     const { error } = await timed(jobs.publish(contractOf(queueName()), { id: randomUUID(), data: { n: 1, parsed: true } }));
     proxy.cut();
     await sleep(300);
@@ -796,7 +767,7 @@ describe('the URL of Redis', () => {
     const seen = [error, error?.cause, ...logger.all.flatMap(({ fields }) => Object.values(fields ?? {}))];
     const text = seen.map((value) => (value instanceof Error ? `${value.stack} ${JSON.stringify({ ...value })}` : JSON.stringify(value))).join('\n');
     expect(text).not.toContain('wrong-password');
-    expect(text).not.toContain('redis://');
-    expect(logger.of('Redis error').every(({ fields }) => !('command' in (fields?.['error'] as object)))).toBe(true);
+    expect(text).not.toContain(technology.scheme);
+    expect(logger.of(technology.logError).every(({ fields }) => !('command' in (fields?.['error'] as object)))).toBe(true);
   });
 });
