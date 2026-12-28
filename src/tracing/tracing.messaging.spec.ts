@@ -109,7 +109,7 @@ class OrderPlacedHandler {
 
 const entries: Record<string, unknown>[] = [];
 
-const start = async (messaging: Omit<IMessagingOptions, 'connection'>): Promise<TestingModule> => {
+const start = async (messaging: Omit<IMessagingOptions, 'backend'>): Promise<TestingModule> => {
   const app = await Test.createTestingModule({
     imports: [
       TracingModule,
@@ -122,7 +122,7 @@ const start = async (messaging: Omit<IMessagingOptions, 'connection'>): Promise<
       }),
       TypeOrmPersistenceModule.forRoot(),
       CqrsModule.forRoot(),
-      MessagingModule.forRoot({ connection: { host: redis.getHost(), port: redis.getMappedPort(6379) }, ...messaging }),
+      MessagingModule.forRoot({ backend: { type: 'redis', host: redis.getHost(), port: redis.getMappedPort(6379) }, ...messaging }),
     ],
     providers: [PlaceOrderHandler, GetOrderHandler, OrderPlacedHandler],
   }).compile();

@@ -69,7 +69,7 @@ it('should take an event from the outbox in PostgreSQL to a handler, and its dea
       MikroOrmModule.forRoot(orm),
       MikroOrmPersistenceModule.forRoot(),
       MessagingModule.forRoot({
-        connection: { host: redis.getHost(), port: redis.getMappedPort(6379) },
+        backend: { type: 'redis', host: redis.getHost(), port: redis.getMappedPort(6379) },
         relay: { queues: ['orders'], intervalMs: 20 },
         consumer: { queue: 'orders', retry: { maxAttempts: 2, baseDelayMs: 1, maxDelayMs: 1 } },
       }),

@@ -1,9 +1,12 @@
 import type { IRetryPolicyOptions } from '@jsisques/ddd-kit/infrastructure';
 import type { RedisOptions } from 'bullmq';
 
+/** BullMQ on Redis. It takes the options of the connection, such as `url`, and not a client: the module opens and closes its connections. */
+export type RedisMessagingBackendOptions = RedisOptions & { readonly type: 'redis' };
+
 export interface IMessagingOptions {
-  /** The options of the Redis connection, not a client: the module opens and closes its connections. */
-  readonly connection: RedisOptions;
+  /** What carries the events. The application installs only the libraries of the one that it chooses. */
+  readonly backend: RedisMessagingBackendOptions;
   /** Sends the outbox. */
   readonly relay?: {
     /** One queue per subscriber. Every event goes to all of them. */
@@ -22,3 +25,10 @@ export interface IMessagingOptions {
 }
 
 export const OPTIONS = Symbol('MESSAGING_OPTIONS');
+
+export function assertBackend(backend: RedisMessagingBackendOptions | undefined): void {
+  // The type can come from an environment variable, and code without types may still have the old `connection`.
+  if (backend?.type !== 'redis') throw new TypeError('MessagingModule: backend.type must be "redis"');
+  // A client of the application could not be closed here when Redis is down.
+  if ('duplicate' in backend) throw new TypeError('MessagingModule: backend must have the options of a Redis connection, not a client');
+}

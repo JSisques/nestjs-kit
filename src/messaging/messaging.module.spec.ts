@@ -37,14 +37,14 @@ import {
 } from './index.js';
 
 let container: StartedRedisContainer;
-let connection: IMessagingOptions['connection'];
+let backend: IMessagingOptions['backend'];
 const apps: { close(): Promise<void> }[] = [];
 const queues: Queue[] = [];
 const proxies: Proxy[] = [];
 
 beforeAll(async () => {
   container = await new RedisContainer('redis:8-alpine').start();
-  connection = { host: container.getHost(), port: container.getMappedPort(6379) };
+  backend = { type: 'redis', host: container.getHost(), port: container.getMappedPort(6379) };
 }, 300_000);
 
 afterAll(async () => {
@@ -117,8 +117,9 @@ class Proxy {
     return proxy;
   }
 
-  get connection() {
+  get backend() {
     return {
+      type: 'redis' as const,
       host: '127.0.0.1',
       port: (this.server.address() as AddressInfo).port,
       retryStrategy: () => 100,
@@ -258,7 +259,7 @@ const start = async (
 ) => {
   const all = { ...adapters(), ...given };
   const app = await Test.createTestingModule({
-    imports: [AdaptersModule.with(all), MessagingModule.forRoot({ connection, ...options })],
+    imports: [AdaptersModule.with(all), MessagingModule.forRoot({ backend, ...options })],
     providers: handlers,
   }).compile();
   await app.init();
@@ -279,7 +280,7 @@ const queueName = () => `events-${(queueNumber += 1)}`;
 
 /** A queue of the test, to see and to add jobs. */
 const open = (name: string): Queue => {
-  const queue = new Queue(name, { connection });
+  const queue = new Queue(name, { connection: backend });
   queues.push(queue);
   return queue;
 };
@@ -574,8 +575,8 @@ describe('MessagingModule without Redis', () => {
     const proxy = await Proxy.start();
     const name = queueName();
     const handled = new Handled();
-    const consumer = await start({ connection: proxy.connection, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
-    const producer = await start({ connection: proxy.connection, relay: { queues: [name], intervalMs: 20 } });
+    const consumer = await start({ backend: proxy.backend, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
+    const producer = await start({ backend: proxy.backend, relay: { queues: [name], intervalMs: 20 } });
     await producer.append(event(1));
 
     await sleep(600);
@@ -595,7 +596,7 @@ describe('MessagingModule without Redis', () => {
     const all = adapters();
     await all.append(event(1));
     const { close } = await start(
-      { connection: proxy.connection, relay: { queues: ['a', 'b'] }, consumer: { queue: 'a' } },
+      { backend: proxy.backend, relay: { queues: ['a', 'b'] }, consumer: { queue: 'a' } },
       { ...all, handlers: [handlerOf(new Handled())] },
     );
     await sleep(300);
@@ -609,7 +610,7 @@ describe('MessagingModule without Redis', () => {
   it('should close in bounded time when only one connection of the worker is accepted', async () => {
     const proxy = (await Proxy.start()).restore();
     proxy.limit = 1;
-    const { close } = await start({ connection: proxy.connection, consumer: { queue: queueName() } });
+    const { close } = await start({ backend: proxy.backend, consumer: { queue: queueName() } });
     await sleep(500);
 
     expect(await elapsed(close)).toBeLessThan(2_000);
@@ -623,7 +624,7 @@ describe('MessagingModule without Redis', () => {
     const running = gate();
     handled.work = () => running.closed;
     await open(name).add('order.placed', event(1));
-    const { close } = await start({ connection: proxy.connection, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
+    const { close } = await start({ backend: proxy.backend, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
     await sleep(500);
 
     const closing = elapsed(close);
@@ -638,8 +639,8 @@ describe('MessagingModule without Redis', () => {
     const proxy = (await Proxy.start()).restore();
     const name = queueName();
     const handled = new Handled();
-    const consumer = await start({ connection: proxy.connection, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
-    const producer = await start({ connection: proxy.connection, relay: { queues: [name], intervalMs: 20 } });
+    const consumer = await start({ backend: proxy.backend, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
+    const producer = await start({ backend: proxy.backend, relay: { queues: [name], intervalMs: 20 } });
     await producer.append(event(1));
     await until(() => expect(handled.numbers).toStrictEqual([1]));
 
@@ -660,7 +661,7 @@ describe('MessagingModule without Redis', () => {
     const handled = new Handled();
     const all = adapters();
     const { close } = await start(
-      { connection: proxy.connection, relay: { queues: [name], intervalMs: 20 }, consumer: { queue: name } },
+      { backend: proxy.backend, relay: { queues: [name], intervalMs: 20 }, consumer: { queue: name } },
       { ...all, handlers: [handlerOf(handled)] },
     );
     await all.append(event(1));
@@ -678,7 +679,7 @@ describe('MessagingModule without Redis', () => {
     const proxy = (await Proxy.start()).restore();
     const name = queueName();
     const all = adapters();
-    const { close } = await start({ connection: proxy.connection, relay: { queues: [name], intervalMs: 20 } }, all);
+    const { close } = await start({ backend: proxy.backend, relay: { queues: [name], intervalMs: 20 } }, all);
     await all.append(event(1));
     await until(async () => expect((await jobsOf(open(name))).wait).toBe(1));
 
@@ -705,7 +706,7 @@ describe('MessagingModule without Redis', () => {
     const handled = new Handled();
     const running = gate();
     handled.work = () => running.closed;
-    const { close } = await start({ connection: proxy.connection, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
+    const { close } = await start({ backend: proxy.backend, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
     await open(name).add('order.placed', event(1));
     await until(() => expect(handled.events).toHaveLength(1));
     let closed = false;
@@ -725,7 +726,7 @@ describe('MessagingModule without Redis', () => {
   // The second one, after BullMQ gives up that wait and reconnects on its own.
   it.each([350, 7_000])('should close in bounded time when only the blocking connection is lost, %s ms before', async (ms) => {
     const proxy = (await Proxy.start()).restore();
-    const { close } = await start({ connection: proxy.connection, consumer: { queue: queueName() } });
+    const { close } = await start({ backend: proxy.backend, consumer: { queue: queueName() } });
     await sleep(500);
 
     proxy.cutBlocking();
@@ -750,7 +751,7 @@ describe('MessagingModule without Redis', () => {
     const running = gate();
     handled.work = () => running.closed;
     const { close } = await start(
-      { connection: proxy.connection, consumer: { queue: name, concurrency } },
+      { backend: proxy.backend, consumer: { queue: name, concurrency } },
       { handlers: [handlerOf(handled)] },
     );
     // Idle first, so that it has used its blocking connection.
@@ -783,7 +784,7 @@ describe('MessagingModule without Redis', () => {
     const handled = new Handled();
     const running = gate();
     handled.work = () => running.closed;
-    const { close } = await start({ connection: proxy.connection, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
+    const { close } = await start({ backend: proxy.backend, consumer: { queue: name } }, { handlers: [handlerOf(handled)] });
     // Idle first, so that it has used its blocking connection.
     await sleep(100);
     await open(name).add('order.placed', event(1));
@@ -811,7 +812,7 @@ describe('MessagingModule without Redis', () => {
     const running = gate();
     handled.work = () => running.closed;
     const { close } = await start(
-      { connection: proxy.connection, consumer: { queue: name, concurrency: 2 } },
+      { backend: proxy.backend, consumer: { queue: name, concurrency: 2 } },
       { handlers: [handlerOf(handled)] },
     );
     await open(name).add('order.placed', event(1));
@@ -832,7 +833,7 @@ describe('MessagingModule without Redis', () => {
 });
 
 describe('MessagingModule wiring', () => {
-  const options = () => ({ connection });
+  const options = () => ({ backend });
 
   it.each([
     ['no queues', { relay: { queues: [] } }, /relay.queues/],
@@ -840,9 +841,11 @@ describe('MessagingModule wiring', () => {
     ['an interval that is not a number', { relay: { queues: ['a'], intervalMs: Number.NaN } }, /relay.intervalMs/],
     ['an endless interval', { relay: { queues: ['a'], intervalMs: Number.POSITIVE_INFINITY } }, /relay.intervalMs/],
     ['an invalid retry', { consumer: { queue: 'a', retry: { maxAttempts: 0, baseDelayMs: 1, maxDelayMs: 1 } } }, /maxAttempts/],
-    ['a client as the connection', { connection: { duplicate: () => {} } }, /not a client/],
+    ['a client as the connection', { backend: { type: 'redis', duplicate: () => {} } }, /not a client/],
+    ['an unknown technology', { backend: { type: 'kafka' } }, /backend.type must be "redis"/],
+    ['no technology', { backend: undefined }, /backend.type must be "redis"/],
   ])('should reject %s', (_name, invalid, message) => {
-    expect(() => MessagingModule.forRoot({ ...options(), ...invalid })).toThrow(message);
+    expect(() => MessagingModule.forRoot({ ...options(), ...invalid } as IMessagingOptions)).toThrow(message);
   });
 
   it('should not start with a queue name that BullMQ rejects', async () => {

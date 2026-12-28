@@ -7,13 +7,13 @@ sources:
   - src/shared/find-provider.ts
   - src/shared/messaging-tokens.ts
   - src/shared/tracing.ts
-verified: c285564
+verified: 36928d7
 status: current
 ---
 
 # Messaging
 
-`MessagingModule` runs the `OutboxRelay` and the `MessageConsumerPipeline` of ddd-kit while the application runs, over BullMQ ([ADR-0020](../../decisions/0020-messaging-uses-bullmq.md)). For usage and options, see [`/messaging` in the README](../../../README.md#messaging).
+`MessagingModule` runs the `OutboxRelay` and the `MessageConsumerPipeline` of ddd-kit while the application runs, with the backend that the application chooses: BullMQ on Redis ([ADR-0020](../../decisions/0020-messaging-uses-bullmq.md)). For usage and options, see [`/messaging` in the README](../../../README.md#messaging).
 
 ## Components (C4 level 3)
 
@@ -24,16 +24,16 @@ flowchart LR
     subgraph kit["/messaging"]
         module["MessagingModule"]
         relay["OutboxRelay and publisher"]
-        worker["Worker of BullMQ"]
+        backend["RedisMessagingBackend<br/>(IMessagingBackend)"]
         pipeline["IntegrationEventConsumer<br/>(MESSAGE_CONSUMER)"]
     end
     redis[("Redis")]
     module -->|"Runs"| relay
-    module -->|"Runs"| worker
+    module -->|"Opens, consumes and closes"| backend
     relay -->|"Claims entries through"| ports
-    relay -->|"Adds jobs to the subscriber queues in"| redis
-    worker -->|"Takes jobs from its queue in"| redis
-    worker -->|"Delivers to"| pipeline
+    relay -->|"Sends events with"| backend
+    backend -->|"Adds and takes jobs, with BullMQ, in"| redis
+    backend -->|"Delivers through the module to"| pipeline
     pipeline -->|"Claims ids and records dead letters through"| ports
     pipeline -->|"Calls"| handlers
 ```
@@ -41,10 +41,12 @@ flowchart LR
 | Component | Responsibility | Code |
 |---|---|---|
 | `IntegrationEventConsumer` | The pipeline of ddd-kit, which also rejects an event without a handler, so a replay in the wrong application does not lose it | `src/messaging/integration-event-consumer.ts` |
-| `MessagingModule` | Global module; checks the options, registers the handlers, runs the relay and the worker and closes them | `src/messaging/messaging.module.ts` |
+| `MessagingModule` | Global module; checks the options, registers the handlers, runs the relay, handles what the backend delivers, and closes both | `src/messaging/messaging.module.ts` |
+| `IMessagingBackend` | The seam: opens a queue to send events, consumes one, and closes | `src/messaging/backend.ts` |
+| `RedisMessagingBackend` | Does it with BullMQ on Redis | `src/messaging/bullmq/redis-backend.ts` |
 | `@IntegrationEventHandler` | Marks a handler with its contracts | `src/messaging/integration-event-handler.decorator.ts` |
 | `toEvent` | Rebuilds the event of a job, or rejects a broken envelope | `src/messaging/to-event.ts` |
-| `watch` | Logs the errors of a queue or a worker and keeps its client | `src/messaging/watch.ts` |
+| `watch` | Logs the errors of a queue or a worker and keeps its client | `src/messaging/bullmq/watch.ts` |
 
 ## Flow of an event
 
@@ -78,6 +80,8 @@ sequenceDiagram
 
 ## Design notes
 
+- **The library of a backend is imported when it is chosen**, inside the provider. `src/messaging/imports.spec.ts` proves that `/messaging` loads without BullMQ and ioredis.
+- **The connections and their shutdown are of the backend.** The module stops the relay, closes the backend, and then waits for the relay to free its entries.
 - **The raw event goes through the pipeline**, and the handler checks and parses the payload. So a dead letter keeps what arrived, and can be replayed once the contract or the handler is fixed.
 - **The handler runs in a span** that continues the trace of `traceContext`, when [tracing](../tracing/README.md) is imported. That field stays in the raw event, so a dead letter keeps it and its replay continues the trace, but the handler does not get it.
 - **Events without a handler skip the pipeline**, so they do not fill the inbox.
@@ -90,7 +94,7 @@ sequenceDiagram
 
 ## Depends on / used by
 
-- Uses: ddd-kit (`application`, `infrastructure`), `bullmq`, `DiscoveryService` and `ModuleRef` of `@nestjs/core`, `LOGGER` of [logging](../logging/README.md), the port tokens of `src/shared`, which [mikro-orm](../mikro-orm/README.md) and [typeorm](../typeorm/README.md) provide, without loading either ORM, and Redis.
+- Uses: ddd-kit (`application`, `infrastructure`), `bullmq` with `redis`, `DiscoveryService` and `ModuleRef` of `@nestjs/core`, `LOGGER` of [logging](../logging/README.md), the port tokens of `src/shared`, which [mikro-orm](../mikro-orm/README.md) and [typeorm](../typeorm/README.md) provide, without loading either ORM, and Redis.
 - Used by: the application.
 
 ## See also

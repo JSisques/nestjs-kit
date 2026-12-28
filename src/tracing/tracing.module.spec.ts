@@ -192,7 +192,7 @@ const start = async () => {
       LoggingModule.forRoot({ destination: { write: (line: string) => void entries.push(JSON.parse(line) as Entry) } }),
       CqrsModule.forRoot({ commandMiddlewares: [CommitMiddleware] }),
       PersistenceModule,
-      MessagingModule.forRoot({ connection: {} }),
+      MessagingModule.forRoot({ backend: { type: 'redis' } }),
     ],
     providers: [CommitMiddleware, PlaceOrderHandler, GetOrderHandler, AuditHandler, NotifyHandler, OrderShippedHandler],
   }).compile();
