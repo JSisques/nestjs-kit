@@ -13,10 +13,12 @@ Quoted from issue #9 and the owner's answers:
 - S4: "It needs a durable outbox, so it goes after the TypeORM module." → `/mikro-orm` already has one, so it does not wait for #5.
 - S5: who provides the durable dead letter queue → "Tabla en /mikro-orm": "El kit añade una implementación en PostgreSQL con su entidad, como el outbox y el inbox. La aplicación crea la migración."
 - S6 (#44): "Move the peer range to `^0.5.0`, ideally before publishing 0.2.0." "The kit installs next to ddd-kit 0.5.0 without a peer warning". "The tests run against ddd-kit 0.5.0".
+- S7 (#107): "An application chooses the technology with `backend`, and its handlers do not change". "Importing `/messaging` loads neither `bullmq` nor `ioredis` until `redis` is chosen, and a test proves it". "The tests of `/messaging` pass with no change but the option". "The README, the ADR-0020 and the feature document explain the option"
+- S8 (#107): "An application that uses `connection` still works, or the release is marked as breaking and says what to change" → the owner chose to remove it now, and not to mark the release as breaking (L13). The README says what to change.
 
 ## Design
 
-- `MessagingModule.forRoot({ connection, relay?: { queues, intervalMs? }, consumer?: { queue, concurrency?, retry? } })`. A process may run one, both or none.
+- `MessagingModule.forRoot({ backend, relay?: { queues, intervalMs? }, consumer?: { queue, concurrency?, retry? } })`. A process may run one, both or none.
 - Every event goes to every queue of `relay.queues`, one per subscriber. A consumer skips the events that it has no handler for.
 - `@IntegrationEventHandler(contract, ...)` marks a handler and registers its contracts; the payload it gets is the output of the schema.
 - The job is the envelope of the event as JSON. Its payload is checked inside the pipeline, so an invalid one becomes a dead letter that can be replayed. Only a broken envelope goes to the failed jobs of BullMQ.
@@ -33,6 +35,7 @@ Quoted from issue #9 and the owner's answers:
 - [x] T1 (S5) `MikroOrmDeadLetterQueue`, its entity, token, tests and docs. Inline.
 - [x] T2 (S1-S4, S5 tokens) `/messaging`, tests, README, ADR-0020, architecture docs. Inline. Risk: item 4 (shutdown while messages run).
 - [x] T3 (S6) ddd-kit 0.5. `main` already had the range and `prune` (#46, #47), so this branch only proves S6 with the new modules.
+- [x] T4 (S7, S8) `backend` and the seam `IMessagingBackend`, internal. Branch `feat/messaging-backend`. Inline. Risk: item 4 (the shutdown moves to the backend).
 
 ## Log
 
@@ -45,3 +48,7 @@ Quoted from issue #9 and the owner's answers:
 - L7 (verification): the first verifier stopped on a rate limit; the second one found S2 to S6 met and one blocker in S1. Fixed, each with a test that failed before: a replay in an application without the handler lost the event (`deliver` now rejects); `record` failed on errors with odd fields, so the event came back for ever; `app.close()` hung when only the main connection of the worker was accepted. Also: the queues open before the worker, so an invalid name stops the start before any job runs; the relay ends before the database closes, so it frees its entries. Left as it is and documented: a Redis that is connected and never answers has no limit of time.
 - L8 (user, verbatim): "Cuando la pr pase el ci mergea y limpia". Before, the owner chose to open the pull request without the native review, whose reviewer timed out.
 - L9 (CI): two causes. The close hung when a publication was sent and ioredis had already tried to reconnect: it never settles that command, and L7 had made the close wait for the relay. RED: a test that closes after a reconnection attempt. GREEN: the close rejects the publication itself. And the client of the test containers does not load on Node.js below 22.19, so the tests of `src/messaging` are left out there; the built module was checked by hand on 20.19 and 22.13.
+- L10 (user, verbatim): "Tenemos que hacer la 107". Asked what happens to `connection`: "Quitarlo ya", and not the deprecated short form that the issue proposed.
+- L11 (T4): RED with the new option, then GREEN. The shutdown waits for the publications in progress and not for the whole relay, because the backend does not know the relay, which sends nothing once it stops.
+- L12 (T4, native review approved, and an independent verifier: S7 and S8 met): two advisory findings fixed, each with a test that failed before. The close hung when one queue rejected a publication and another never settled it. A real client was rejected with the error of the type.
+- L13 (user, verbatim): "no lo marqus como breaking". The title of the pull request has no `!` and its text no footer.

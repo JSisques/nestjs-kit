@@ -77,7 +77,8 @@ All of these are wiring mistakes: fix the code and start again.
 | `HealthAggregator requires timeoutMs to be a number > 0` | An invalid `timeoutMs` | ddd-kit, `HealthAggregator` |
 | `MikroOrmPersistenceModule: inboxLeaseMs must be a finite number > 0` | An invalid `inboxLeaseMs` | `src/mikro-orm/mikro-orm.module.ts` |
 | `TypeOrmPersistenceModule: inboxLeaseMs must be a finite number > 0` | An invalid `inboxLeaseMs` | `src/typeorm/typeorm.module.ts` |
-| `MessagingModule: connection must be the options of a Redis connection, not a client` | A client instance in `connection` | `src/messaging/messaging.module.ts` |
+| `MessagingModule: backend.type must be "redis"` | Another type, or none, as with the old `connection` | `src/messaging/options.ts` |
+| `MessagingModule: backend must have the options of a Redis connection, not a client` | A client instance in `backend` | `src/messaging/options.ts` |
 | `MessagingModule: relay.queues must name at least one queue` | An empty list | `src/messaging/messaging.module.ts` |
 | `MessagingModule: relay.intervalMs must be a finite number > 0` | An invalid `intervalMs` | `src/messaging/messaging.module.ts` |
 | `JobsModule: backend must have the options of a Redis connection, not a client` | A client instance in `backend` | `src/jobs/options.ts` |
@@ -242,7 +243,7 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `tRPC call failed` | `error` | A call of tRPC with a status of 500 or more, except one that its client cancelled and a subscription refused during the shutdown; `error`, `path` and `correlationId` say which and why (`src/trpc/trpc-endpoint.ts`) |
 | `gRPC call failed` | `error` | A call failed with a status of 500 or more; `error`, `code`, `method` and `correlationId` say which and why (`src/grpc/log-failure.ts`) |
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
-| `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/watch.ts`) |
+| `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/bullmq/watch.ts`) |
 | `Redis error` | `warn` | The rate limit lost Redis or a command failed, once per outage. It counts in memory meanwhile; `error` says why (`src/rate-limit/redis-counter.ts`) |
 | `Redis error` | `warn` | `/jobs` lost Redis or could not reach it, once per outage and connection, or another error of BullMQ; `error` says why (`src/jobs/bullmq/redis.ts`) |
 | `Job completed` | `info` | A run finished well; `queue`, `id`, `attempt` and `durationMs` describe it (`src/jobs/job-runner.ts`) |
