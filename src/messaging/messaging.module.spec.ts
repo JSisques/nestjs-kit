@@ -700,6 +700,22 @@ describe('MessagingModule without Redis', () => {
     expect(all.logger.of('Outbox relay failed')).toStrictEqual([]);
   });
 
+  it('should close when one queue rejected a publication and another never answered it', async () => {
+    const [failing, silent] = [queueName(), queueName()];
+    const add = vi.spyOn(Queue.prototype, 'add').mockImplementation(function (this: Queue) {
+      return this.name === failing ? Promise.reject(new Error('failed')) : new Promise(() => {});
+    });
+    const all = adapters();
+    await all.append(event(1));
+    const { close } = await start({ relay: { queues: [failing, silent], intervalMs: 20 } }, all);
+    await until(() => expect(add).toHaveBeenCalledTimes(4));
+
+    expect(await elapsed(close)).toBeLessThan(2_000);
+
+    add.mockRestore();
+    expect(await all.outbox.readPending()).toHaveLength(1);
+  });
+
   it.each(['before', 'during'])('should wait for a running handler when the connection is lost %s the close', async (when) => {
     const proxy = (await Proxy.start()).restore();
     const name = queueName();
@@ -841,11 +857,11 @@ describe('MessagingModule wiring', () => {
     ['an interval that is not a number', { relay: { queues: ['a'], intervalMs: Number.NaN } }, /relay.intervalMs/],
     ['an endless interval', { relay: { queues: ['a'], intervalMs: Number.POSITIVE_INFINITY } }, /relay.intervalMs/],
     ['an invalid retry', { consumer: { queue: 'a', retry: { maxAttempts: 0, baseDelayMs: 1, maxDelayMs: 1 } } }, /maxAttempts/],
-    ['a client as the connection', { backend: { type: 'redis', duplicate: () => {} } }, /not a client/],
+    ['a client as the connection', { backend: { duplicate: () => {} } }, /not a client/],
     ['an unknown technology', { backend: { type: 'kafka' } }, /backend.type must be "redis"/],
     ['no technology', { backend: undefined }, /backend.type must be "redis"/],
   ])('should reject %s', (_name, invalid, message) => {
-    expect(() => MessagingModule.forRoot({ ...options(), ...invalid } as IMessagingOptions)).toThrow(message);
+    expect(() => MessagingModule.forRoot({ ...options(), ...invalid } as unknown as IMessagingOptions)).toThrow(message);
   });
 
   it('should not start with a queue name that BullMQ rejects', async () => {

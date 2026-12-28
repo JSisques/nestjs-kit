@@ -27,8 +27,8 @@ export interface IMessagingOptions {
 export const OPTIONS = Symbol('MESSAGING_OPTIONS');
 
 export function assertBackend(backend: RedisMessagingBackendOptions | undefined): void {
+  // A client of the application could not be closed here when Redis is down.
+  if (backend && 'duplicate' in backend) throw new TypeError('MessagingModule: backend must have the options of a Redis connection, not a client');
   // The type can come from an environment variable, and code without types may still have the old `connection`.
   if (backend?.type !== 'redis') throw new TypeError('MessagingModule: backend.type must be "redis"');
-  // A client of the application could not be closed here when Redis is down.
-  if ('duplicate' in backend) throw new TypeError('MessagingModule: backend must have the options of a Redis connection, not a client');
 }

@@ -132,9 +132,9 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
   onApplicationBootstrap(): void {
     const { relay, consumer } = this.options;
     // First of all, so an invalid name stops the start before anything runs.
-    const senders = relay?.queues.map((queue) => this.backend.open(queue)) ?? [];
+    const send = relay && this.backend.open(relay.queues);
     if (consumer) this.backend.consume(consumer.queue, consumer.concurrency ?? 1, (delivery) => this.handle(consumer.queue, delivery));
-    if (relay) this.relaying = this.relay(senders, relay.intervalMs);
+    if (send) this.relaying = this.relay(send, relay.intervalMs);
   }
 
   // Not later: the database closes on application shutdown, and both sides still use it here.
@@ -166,14 +166,14 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
     }
   }
 
-  private async relay(senders: readonly ((event: IntegrationEvent) => Promise<void>)[], intervalMs = 1000): Promise<void> {
+  private async relay(send: (event: IntegrationEvent) => Promise<void>, intervalMs = 1000): Promise<void> {
     const logger = toLogger(this.moduleRef);
     const { signal } = this.stop;
     const publisher: IMessagePublisher = {
       publish: async (event) => {
         // Ends a long backlog: `relay()` goes on until nothing is pending.
         if (signal.aborted) throw new Error('MessagingModule is closing');
-        await Promise.all(senders.map((send) => send(event)));
+        await send(event);
       },
     };
     const retry = new RetryPolicy({ ...RETRY, shouldRetry: () => !signal.aborted });

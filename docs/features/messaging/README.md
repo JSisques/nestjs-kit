@@ -42,7 +42,7 @@ flowchart LR
 |---|---|---|
 | `IntegrationEventConsumer` | The pipeline of ddd-kit, which also rejects an event without a handler, so a replay in the wrong application does not lose it | `src/messaging/integration-event-consumer.ts` |
 | `MessagingModule` | Global module; checks the options, registers the handlers, runs the relay, handles what the backend delivers, and closes both | `src/messaging/messaging.module.ts` |
-| `IMessagingBackend` | The seam: opens a queue to send events, consumes one, and closes | `src/messaging/backend.ts` |
+| `IMessagingBackend` | The seam: opens the queues to send events, consumes one, and closes | `src/messaging/backend.ts` |
 | `RedisMessagingBackend` | Does it with BullMQ on Redis | `src/messaging/bullmq/redis-backend.ts` |
 | `@IntegrationEventHandler` | Marks a handler with its contracts | `src/messaging/integration-event-handler.decorator.ts` |
 | `toEvent` | Rebuilds the event of a job, or rejects a broken envelope | `src/messaging/to-event.ts` |

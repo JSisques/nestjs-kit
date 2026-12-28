@@ -15,10 +15,10 @@ export class BrokenMessageError extends Error {
 /** What carries the events between the applications. Internal until a second one proves it. */
 export interface IMessagingBackend {
   /**
-   * Opens the queue of a subscriber, and gives the function that sends an event to it. A name that is not
-   * valid throws. Without a connection, the function waits for one until `close`.
+   * Opens the queues of the subscribers, and gives the function that sends an event to all of them. A name
+   * that is not valid throws. Without a connection, the function waits for one until `close`.
    */
-  open(queue: string): (event: IntegrationEvent) => Promise<void>;
+  open(queues: readonly string[]): (event: IntegrationEvent) => Promise<void>;
   /**
    * Handles the messages of a queue, once there is a connection. When `handle` rejects, the message is
    * delivered again later, without a limit, unless it is a `BrokenMessageError`. That one is set apart.

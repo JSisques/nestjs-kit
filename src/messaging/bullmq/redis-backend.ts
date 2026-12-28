@@ -43,10 +43,12 @@ export class RedisMessagingBackend implements IMessagingBackend {
     private readonly logger: ILogger,
   ) {}
 
-  open(name: string): (event: IntegrationEvent) => Promise<void> {
-    const queue = new Queue(name, { connection: this.connection, defaultJobOptions: JOB });
-    this.queues.push({ queue, client: watch(queue, queue.getBackend().client, this.logger) });
-    return (event) => this.send(queue, event);
+  open(names: readonly string[]): (event: IntegrationEvent) => Promise<void> {
+    for (const name of names) {
+      const queue = new Queue(name, { connection: this.connection, defaultJobOptions: JOB });
+      this.queues.push({ queue, client: watch(queue, queue.getBackend().client, this.logger) });
+    }
+    return (event) => this.send(event);
   }
 
   consume(queue: string, concurrency: number, handle: (delivery: IMessageDelivery) => Promise<void>): void {
@@ -91,11 +93,12 @@ export class RedisMessagingBackend implements IMessagingBackend {
     for (const abandon of this.sending.values()) abandon(new Error('MessagingModule is closing'));
   }
 
-  private send(queue: Queue, event: IntegrationEvent): Promise<void> {
+  private send(event: IntegrationEvent): Promise<void> {
     let abandon!: (reason: Error) => void;
     const sending = new Promise<void>((resolve, reject) => {
       abandon = reject;
-      queue.add(event.name, event).then(() => resolve(), reject);
+      // One that fails ends the publication: `close` must not wait for the others, which may never settle.
+      Promise.all(this.queues.map(({ queue }) => queue.add(event.name, event))).then(() => resolve(), reject);
     });
     this.sending.set(sending, abandon);
     return sending.finally(() => this.sending.delete(sending));
