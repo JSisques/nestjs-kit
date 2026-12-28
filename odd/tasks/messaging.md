@@ -14,7 +14,7 @@ Quoted from issue #9 and the owner's answers:
 - S5: who provides the durable dead letter queue → "Tabla en /mikro-orm": "El kit añade una implementación en PostgreSQL con su entidad, como el outbox y el inbox. La aplicación crea la migración."
 - S6 (#44): "Move the peer range to `^0.5.0`, ideally before publishing 0.2.0." "The kit installs next to ddd-kit 0.5.0 without a peer warning". "The tests run against ddd-kit 0.5.0".
 - S7 (#107): "An application chooses the technology with `backend`, and its handlers do not change". "Importing `/messaging` loads neither `bullmq` nor `ioredis` until `redis` is chosen, and a test proves it". "The tests of `/messaging` pass with no change but the option". "The README, the ADR-0020 and the feature document explain the option"
-- S8 (#107): "An application that uses `connection` still works, or the release is marked as breaking and says what to change" → the owner chose to remove it now, as a breaking change.
+- S8 (#107): "An application that uses `connection` still works, or the release is marked as breaking and says what to change" → the owner chose to remove it now, and not to mark the release as breaking (L13). The README says what to change.
 
 ## Design
 
@@ -51,3 +51,4 @@ Quoted from issue #9 and the owner's answers:
 - L10 (user, verbatim): "Tenemos que hacer la 107". Asked what happens to `connection`: "Quitarlo ya", and not the deprecated short form that the issue proposed.
 - L11 (T4): RED with the new option, then GREEN. The shutdown waits for the publications in progress and not for the whole relay, because the backend does not know the relay, which sends nothing once it stops.
 - L12 (T4, native review approved, and an independent verifier: S7 and S8 met): two advisory findings fixed, each with a test that failed before. The close hung when one queue rejected a publication and another never settled it. A real client was rejected with the error of the type.
+- L13 (user, verbatim): "no lo marqus como breaking". The title of the pull request has no `!` and its text no footer.
