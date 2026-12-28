@@ -217,6 +217,25 @@ describe('an outage of PostgreSQL', () => {
       await waitFor(() => expect(logger.of('Job completed')).toHaveLength(2));
     }, 20_000);
 
+    it('should go on taking jobs if it had just begun to listen', async () => {
+      const proxy = await Proxy.start();
+      let count = 0;
+      proxy.onAnswer = (data) => {
+        if (count === 2 || !data.includes('LISTEN\0')) return undefined;
+        count += 1;
+        // After a wait that failed, BullMQ makes the next one of an hour.
+        return count === 1 ? ended : Buffer.concat([data, ended]);
+      };
+      const job = jobOf({});
+      const { publish, logger } = await startApp([job.provider], { backend: proxy.connection });
+      await waitFor(() => expect(count).toBe(2));
+      await sleep(1_000);
+
+      await publish(job.queue);
+
+      await waitFor(() => expect(logger.of('Job completed')).toHaveLength(1), 3_000);
+    }, 20_000);
+
     it('should not crash if the application was closing it', async () => {
       const proxy = await Proxy.start();
       const job = jobOf({});

@@ -51,11 +51,14 @@ export interface IPostgresLink {
 }
 
 /**
- * BullMQ listens to the errors of its LISTEN client only from a moment after it connects until it starts to close. If the
- * server ended the connection outside of that, the process would end too. The end of the socket comes later, and
- * BullMQ then opens another one.
+ * Gives the errors of the LISTEN client of BullMQ a moment later, once what came with them has been handled:
+ *
+ * - BullMQ has no listener for them just after it connects nor while it closes, and an error that nobody hears ends the
+ *   process. In the second case it is dropped.
+ * - One that came with the answer to LISTEN was handled before it. BullMQ then believed that it was listening, and did
+ *   not take jobs for up to an hour.
  */
-function ignoreUnheardErrors(connection: PostgresConnection): void {
+function delayListenErrors(connection: PostgresConnection): void {
   // It is private, and there is no other way to reach that client before it connects.
   const internals = connection as unknown as { pgModule?: { Client: new (...args: unknown[]) => EventEmitter } };
   if (!internals.pgModule) return;
@@ -63,7 +66,11 @@ function ignoreUnheardErrors(connection: PostgresConnection): void {
   internals.pgModule = {
     Client: class extends Client {
       override emit(event: string, ...args: unknown[]): boolean {
-        return event === 'error' && this.listenerCount('error') === 0 ? false : super.emit(event, ...args);
+        if (event !== 'error') return super.emit(event, ...args);
+        setImmediate(() => {
+          if (this.listenerCount('error') > 0) super.emit(event, ...args);
+        });
+        return true;
       }
     },
   };
@@ -104,7 +111,7 @@ export function openPostgres(
     if (!isCut) reporter.report(error);
   };
   connection.on('error', report);
-  ignoreUnheardErrors(connection);
+  delayListenErrors(connection);
 
   const { pool } = connection;
   // A client that is checked out has no listener, and BullMQ adds none for its first check: a connection lost
