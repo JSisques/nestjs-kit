@@ -22,6 +22,15 @@ export function assertSchedule({ schedule }: IRunnableJob): void {
   throw new Error('the pattern or the time zone of its schedule is not valid');
 }
 
+/** Where BullMQ keeps the trace of a job. */
+export const telemetryOf = (traceContext: string | undefined) => (traceContext === undefined ? {} : { telemetry: { metadata: traceContext } });
+
+/** For the failed job. Only the paths: the messages of a schema can have values. */
+function reasonOf({ message, issues }: InvalidJobDataException): string {
+  const fields = issues.flatMap(({ path }) => (path?.length ? [path.map((part) => String(typeof part === 'object' ? part.key : part)).join('.')] : []));
+  return fields.length > 0 ? `${message}: ${fields.join(', ')}` : message;
+}
+
 /** What is used of a queue of any backend. */
 export interface IJobQueue {
   on(event: 'error', listener: (error: Error) => void): unknown;
@@ -159,12 +168,12 @@ export class JobWorkers {
     void worker.run().catch((error: unknown) => this.report(error));
   }
 
-  private async run(link: IJobLink, job: IRunnableJob, { id, name, data, attemptsMade }: Job): Promise<void> {
+  private async run(link: IJobLink, job: IRunnableJob, { id, name, data, attemptsMade, opts }: Job): Promise<void> {
     try {
-      await job.run({ id: id!, name, data, attempt: attemptsMade + 1 });
+      await job.run({ id: id!, name, data, attempt: attemptsMade + 1, traceContext: opts.telemetry?.metadata });
     } catch (error) {
       // A retry would not fix the data.
-      throw error instanceof InvalidJobDataException ? new UnrecoverableError(error.message) : error;
+      throw error instanceof InvalidJobDataException ? new UnrecoverableError(reasonOf(error)) : error;
     }
     // Also without `maxSilenceMs`, so the date is not an old one when it is added.
     // Not awaited, so BullMQ completes the job right away.

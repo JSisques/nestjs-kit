@@ -11,6 +11,8 @@ export interface IJobDelivery {
   readonly data: unknown;
   /** 1 in the first run. */
   readonly attempt: number;
+  /** The one that `publish` got, to continue its trace. Without it, the run starts another one. */
+  readonly traceContext?: string | undefined;
 }
 
 /** The handler of a queue, with everything that does not depend on the backend. */
@@ -59,8 +61,13 @@ export interface IJobsBackend {
    * Resolves once the job is stored. It fails at once without a connection, and in a limited time without an answer:
    * a request waits for it. A job with an id that it still keeps in that queue is not added again.
    * `prefix` can be the one of another application.
+   * `traceContext` has to be in each delivery of the job. It is not private.
    */
-  publish(target: { prefix: string; queue: string; name: string }, job: { id: string; data: unknown }, retry: IJobRetry): Promise<void>;
+  publish(
+    target: { prefix: string; queue: string; name: string },
+    job: { id: string; data: unknown; traceContext?: string | undefined },
+    retry: IJobRetry,
+  ): Promise<void>;
   /** For the readiness of the application: rejects, as soon as `publish` does, when it does not work. */
   check(): Promise<void>;
   /** For a schedule with `maxSilenceMs`. Every replica gets the same dates, and a restart does not lose them. */

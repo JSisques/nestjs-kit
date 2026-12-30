@@ -338,6 +338,22 @@ describe('running a job', () => {
     expect(logger.of('Job failed')).toMatchObject([{ fields: { error: { code: 'INVALID_JOB_DATA' } } }]);
   });
 
+  it('should name the fields that do not match in the failed job, without their values', async () => {
+    const issues = [{ message: 'private', path: ['lines', { key: 0 }, 'n'] }, { message: 'private', path: ['title'] }, { message: 'private' }];
+    const schema = { '~standard': { version: 1, vendor: 'test', validate: () => ({ issues }) } } as IStandardSchemaV1;
+    const job = jobOf({ schema });
+    const { publish } = await startApp([job.provider]);
+    const id = randomUUID();
+
+    await publish(job.queue, id);
+    const queue = openQueue(job.queue);
+    await waitFor(async () => expect(await queue.getJobState(id)).toBe('failed'));
+
+    expect(await queue.getFailed()).toMatchObject([
+      { attemptsMade: 1, failedReason: 'The data of the job note does not match its contract: lines.0.n, title' },
+    ]);
+  });
+
   it('should not retry a job whose handler rejects its data', async () => {
     const job = jobOf({}, async () => {
       throw new InvalidJobDataException('note', []);

@@ -4,7 +4,7 @@ import type { ILogger } from '@jsisques/ddd-kit/application';
 import { PostgresQueueBackend, Queue, Worker, type PostgresConnection } from 'bullmq';
 
 import type { IJobsBackend, IJobsSettings, IRunnableJob, IScheduleDates } from './backend.js';
-import { assertSchedule, JobWorkers, type IJobLink, type IWorkersDriver } from './bullmq-workers.js';
+import { assertSchedule, JobWorkers, telemetryOf, type IJobLink, type IWorkersDriver } from './bullmq-workers.js';
 import type { PostgresJobsBackendOptions } from './options.js';
 import type { IJobRetry } from './queue-job-publisher.js';
 import { createReporter, isLost, openPostgres, type IPostgresLink, type Reporter } from './postgres.js';
@@ -118,12 +118,12 @@ export class PostgresJobsBackend implements IJobsBackend {
 
   async publish(
     { prefix, queue, name }: { prefix: string; queue: string; name: string },
-    { id, data }: { id: string; data: unknown },
+    { id, data, traceContext }: { id: string; data: unknown; traceContext?: string | undefined },
     retry: IJobRetry,
   ): Promise<void> {
     const add = async () => {
       const connection = await this.connectionOf(prefix);
-      await this.queueOf(connection, prefix, queue).add(name, data, { ...retry, jobId: id });
+      await this.queueOf(connection, prefix, queue).add(name, data, { ...retry, jobId: id, ...telemetryOf(traceContext) });
     };
     await this.answer(add());
   }

@@ -3,6 +3,7 @@ import type { OnApplicationBootstrap, OnModuleDestroy, OnModuleInit } from '@nes
 import type { DiscoveryService } from '@nestjs/core';
 
 import { assertSingleton } from '../shared/assert-singleton.js';
+import { runInSpan } from '../shared/tracing.js';
 import type { IJobDelivery, IJobsBackend, IJobsSettings, IRunnableJob } from './backend.js';
 import { jobUuid } from './job-uuid.js';
 import { queueJobOf, type IQueueJobOptions } from './queue-job.decorator.js';
@@ -70,7 +71,7 @@ export class JobRunner implements OnModuleInit, OnApplicationBootstrap, OnModule
       queue,
       concurrency,
       schedule,
-      run: (delivery) => this.run(options, handler, delivery),
+      run: (delivery) => runInSpan(queue, () => this.run(options, handler, delivery), { traceContext: parseTrace(delivery.traceContext) }),
       onStalled: (id) => this.settings.logger.log('warn', 'Job stalled', { queue, id: jobUuid(queue, id) }),
       onAbandoned: (id, error) => this.settings.logger.log('error', 'Job failed', { queue, id: jobUuid(queue, id), error }),
     };
@@ -90,6 +91,15 @@ export class JobRunner implements OnModuleInit, OnApplicationBootstrap, OnModule
       }
       this.settings.logger.log('info', 'Job completed', fields());
     });
+  }
+}
+
+/** Anything can be in a queue, and the job must run anyway. */
+function parseTrace(traceContext = 'null'): unknown {
+  try {
+    return JSON.parse(traceContext);
+  } catch {
+    return undefined;
   }
 }
 

@@ -3,7 +3,7 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 
 import type { IJobsBackend, IJobsSettings, IRunnableJob, IScheduleDates } from './backend.js';
-import { assertSchedule, JobWorkers, type IWorkersDriver } from './bullmq-workers.js';
+import { assertSchedule, JobWorkers, telemetryOf, type IWorkersDriver } from './bullmq-workers.js';
 import type { RedisJobsBackendOptions } from './options.js';
 import type { IJobRetry } from './queue-job-publisher.js';
 import { openRedis } from './redis.js';
@@ -47,7 +47,7 @@ export class RedisJobsBackend implements IJobsBackend {
 
   async publish(
     { prefix, queue: queueName, name }: { prefix: string; queue: string; name: string },
-    { id, data }: { id: string; data: unknown },
+    { id, data, traceContext }: { id: string; data: unknown; traceContext?: string | undefined },
     retry: IJobRetry,
   ): Promise<void> {
     // Without a connection, BullMQ waits until there is one.
@@ -57,7 +57,7 @@ export class RedisJobsBackend implements IJobsBackend {
     try {
       queue = this.queues.get(key) ?? this.openQueue(prefix, queueName);
       this.queues.set(key, queue);
-      await queue.add(name, data, { ...retry, jobId: id });
+      await queue.add(name, data, { ...retry, jobId: id, ...telemetryOf(traceContext) });
     } catch (error) {
       // A queue that lost Redis while it was created never works again.
       if (queue && this.queues.get(key) === queue) this.queues.delete(key);
