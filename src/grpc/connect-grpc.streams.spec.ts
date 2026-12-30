@@ -6,7 +6,7 @@ import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 
 import { Metadata, status as GrpcStatus, type CallOptions, type ClientDuplexStream, type ClientReadableStream, type ServerDuplexStream } from '@grpc/grpc-js';
 import { currentHandledMessage } from '@jsisques/ddd-kit/application';
-import { Controller, Module, type CanActivate } from '@nestjs/common';
+import { Controller, Module, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { GrpcMethod, GrpcStreamCall, GrpcStreamMethod } from '@nestjs/microservices';
 import { protoPath as healthProto } from 'grpc-health-check';
@@ -16,12 +16,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContextModule, setPrincipal } from '../context/index.js';
 import type { RequestMessage } from '../context/request-message.js';
 import { HealthModule } from '../health/index.js';
-import { adapters, clientOf, create, logged, LoggerModule, notesClient, seen, type INote, type ISeen, type IStarted } from './testing.fixture.js';
+import { adapters, clientOf, create, deferred, logged, LoggerModule, notesClient, seen, type INote, type ISeen, type IStarted } from './testing.fixture.js';
 
 const { OK, CANCELLED, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED } = GrpcStatus;
 
 /** The handlers that ran. */
 const ran: string[] = [];
+/** Holds the calls in the guard, which leaves them here. */
+let gate: Promise<void> | undefined;
+const guarded: { cancelled: boolean }[] = [];
 
 @Controller()
 class NotesController {
@@ -59,8 +62,9 @@ class NotesController {
 
 /** Authenticates as `/auth` does: the user and tenant of `x-user`, or nobody. */
 class UserGuard implements CanActivate {
-  async canActivate(): Promise<boolean> {
-    await Promise.resolve();
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    guarded.push(context.getArgs<{ cancelled: boolean }[]>().at(-1)!);
+    await gate;
     const user = (currentHandledMessage() as RequestMessage).headers['x-user'] as string | undefined;
     const [userId, tenantId] = user?.split('@') ?? [];
     if (userId && tenantId) setPrincipal({ userId, tenantId });
@@ -121,6 +125,8 @@ describe.each(adapters)('connectGrpc with maxStreams on %s', (_name, adapter) =>
 
   beforeEach(() => {
     ran.length = 0;
+    gate = undefined;
+    guarded.length = 0;
     logged.length = 0;
     clients = [];
   });
@@ -181,6 +187,24 @@ describe.each(adapters)('connectGrpc with maxStreams on %s', (_name, adapter) =>
 
     expect((await first.done).status.code).toBe(DEADLINE_EXCEEDED);
     await vi.waitFor(async () => expect((await api.serverStream({ kind: 'end' }).done).status.code).toBe(OK));
+  });
+
+  it.each(Object.entries(kinds))('should not hold a place for a %s that the client cancels while a guard runs', async (_kind, stream) => {
+    await start(1);
+    const api = connection();
+    const { promise, resolve } = deferred();
+    gate = promise;
+    const { call } = stream(api);
+    await vi.waitFor(() => expect(guarded).toHaveLength(1));
+    call.cancel();
+    await vi.waitFor(() => expect(guarded[0]!.cancelled).toBe(true));
+
+    resolve();
+    // Time for the cancelled call to leave the guard.
+    await new Promise((done) => setTimeout(done, 50));
+
+    expect((await api.serverStream({ kind: 'end' }).done).status.code).toBe(OK);
+    expect(ran).toStrictEqual(['serverStream']);
   });
 
   it('should free the place when the connection is lost', async () => {

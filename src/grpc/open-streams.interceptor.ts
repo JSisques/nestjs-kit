@@ -5,7 +5,7 @@ import type { Observable } from 'rxjs';
 import { currentPrincipal } from '../context/request-message.js';
 import { clientAddress } from '../shared/client-address.js';
 
-type Stream = Pick<ServerWritableStream<unknown, unknown>, 'getPath' | 'getPeer' | 'once'>;
+type Stream = Pick<ServerWritableStream<unknown, unknown>, 'cancelled' | 'getPath' | 'getPeer' | 'once'>;
 
 /**
  * Limits the streams that each client has open in this instance.
@@ -31,6 +31,8 @@ export class OpenStreamsInterceptor implements NestInterceptor {
   }
 
   private open(stream: Stream): void {
+    // The client left while a guard ran: `cancelled` will not fire again.
+    if (stream.cancelled) return;
     const principal = currentPrincipal();
     // The peer is the address and its port, which is another one in each connection.
     const client = JSON.stringify(
