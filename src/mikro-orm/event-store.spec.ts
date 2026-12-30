@@ -6,7 +6,6 @@ import {
   generateEventMetadata,
   UuidValueObject,
   VersionConflictException,
-  type IEventMetadata,
   type IEventStore,
 } from '@jsisques/ddd-kit/domain';
 import { EventSourcedRepository } from '@jsisques/ddd-kit/infrastructure';
@@ -26,28 +25,24 @@ import {
   type IMikroOrmPersistenceOptions,
 } from './index.js';
 
-class NoteAdded extends DomainEvent {
-  static readonly EVENT_NAME = 'NOTE_ADDED';
-
-  constructor(
-    metadata: IEventMetadata,
-    readonly note: unknown,
-    readonly dueAt: Date,
-  ) {
-    super(metadata);
-  }
+interface INoteData {
+  readonly note: unknown;
+  readonly dueAt: Date;
 }
 
-class NoteForgotten extends DomainEvent {
-  static readonly EVENT_NAME = 'NOTE_FORGOTTEN';
+class NoteAdded extends DomainEvent<INoteData> {
+  static readonly EVENT_NAME = 'NOTE_ADDED';
+}
 
-  constructor(metadata: IEventMetadata) {
-    super(metadata);
-  }
+class NoteForgotten extends DomainEvent<undefined> {
+  static readonly EVENT_NAME = 'NOTE_FORGOTTEN';
 }
 
 const eventsOfTheApplication: IMikroOrmPersistenceOptions['events'] = {
-  NOTE_ADDED: (stored) => new NoteAdded(stored, stored.note, new Date(stored.dueAt as string)),
+  NOTE_ADDED: (stored) => {
+    const { note, dueAt } = stored.data as { note: unknown; dueAt: string };
+    return new NoteAdded(stored, { note, dueAt: new Date(dueAt) });
+  },
 };
 
 const Item = defineEntity({ name: 'Item', properties: { id: p.string().primary() } });
@@ -102,8 +97,7 @@ const start = async (overrides?: Overrides, events = eventsOfTheApplication) => 
 const added = (version: number, note: unknown = version) =>
   new NoteAdded(
     generateEventMetadata({ occurredAt: new Date(1_000 * version), aggregateId: 'a', aggregateType: 'Note', aggregateVersion: version }),
-    note,
-    new Date(5_000),
+    { note, dueAt: new Date(5_000) },
   );
 
 const versions = (events: readonly DomainEvent[]) => events.map(({ aggregateVersion }) => aggregateVersion);
@@ -140,7 +134,7 @@ describe('append and read', () => {
     const [read] = await store.read('s', 0);
     expect(read).toBeInstanceOf(NoteAdded);
     expect(read).toStrictEqual(event);
-    expect(Object.keys((read as NoteAdded).note as object)).toStrictEqual(['z', 'a']);
+    expect(Object.keys((read as NoteAdded).data.note as object)).toStrictEqual(['z', 'a']);
   });
 
   it('should read one stream from a version, inclusive, and an unknown stream as empty', async () => {
@@ -188,7 +182,7 @@ describe('append and read', () => {
   it('should reject an event that the application did not declare, and store nothing', async () => {
     const { store } = await start();
     const { aggregateId, aggregateType, occurredAt } = added(2);
-    const forgotten = new NoteForgotten(generateEventMetadata({ occurredAt, aggregateId, aggregateType, aggregateVersion: 2 }));
+    const forgotten = new NoteForgotten(generateEventMetadata({ occurredAt, aggregateId, aggregateType, aggregateVersion: 2 }), undefined);
 
     await expect(store.append('s', [added(1), forgotten], 0)).rejects.toThrow(/NOTE_FORGOTTEN/);
 
@@ -207,14 +201,10 @@ describe('append and read', () => {
   });
 
   it('should reject an event whose class declares no EVENT_NAME, and store nothing', async () => {
-    class Nameless extends DomainEvent {
-      constructor(metadata: IEventMetadata) {
-        super(metadata);
-      }
-    }
+    class Nameless extends DomainEvent<undefined> {}
     const { store } = await start();
 
-    await expect(store.append('s', [new Nameless(added(1))], 0)).rejects.toThrow('Nameless declares no static EVENT_NAME');
+    await expect(store.append('s', [new Nameless(added(1), undefined)], 0)).rejects.toThrow('Nameless declares no static EVENT_NAME');
 
     expect(await store.readAll(0)).toStrictEqual([]);
   });
@@ -225,13 +215,11 @@ describe('append and read', () => {
       readonly notes: unknown[] = [];
 
       add(note: string): void {
-        const aggregateId = this.id.toPrimitives();
-        const metadata = { occurredAt: new Date(), aggregateId, aggregateType: 'Notes', aggregateVersion: this.version + 1 };
-        this.apply(new NoteAdded(generateEventMetadata(metadata), note, new Date()));
+        this.apply(NoteAdded, { note, dueAt: new Date() });
       }
 
       protected handleChange(event: DomainEvent): void {
-        if (event instanceof NoteAdded) this.notes.push(event.note);
+        if (event instanceof NoteAdded) this.notes.push(event.data.note);
       }
     }
     const { store } = await start();
@@ -264,7 +252,7 @@ describe('readAll', () => {
 
     const all = await store.readAll(0);
 
-    expect(all.map(({ event }) => (event as NoteAdded).note)).toStrictEqual(['b1', 'b2', 'a1', ...range(3, 13).map((n) => `b${n}`)]);
+    expect(all.map(({ event }) => (event as NoteAdded).data.note)).toStrictEqual(['b1', 'b2', 'a1', ...range(3, 13).map((n) => `b${n}`)]);
     expect(all.every(({ event }) => event instanceof NoteAdded)).toBe(true);
     const first = all[0]?.position ?? 0;
     expect(first).toBeGreaterThan(0);
@@ -284,7 +272,7 @@ describe('readAll', () => {
     await Promise.all([slow.done, fast]);
     const after = await store.readAll(before.at(-1)?.position ?? 0);
 
-    expect([...before, ...after].map(({ event }) => (event as NoteAdded).note).sort()).toStrictEqual(['fast', 'slow']);
+    expect([...before, ...after].map(({ event }) => (event as NoteAdded).data.note).sort()).toStrictEqual(['fast', 'slow']);
   });
 
   it('should give a reader that polls every event once, with more appends than the pool has connections', async () => {
@@ -306,7 +294,7 @@ describe('readAll', () => {
     let position = 0;
     const poll = async () => {
       for (const stored of await reader.readAll(position)) {
-        seen.push((stored.event as NoteAdded).note as number);
+        seen.push((stored.event as NoteAdded).data.note as number);
         position = stored.position;
       }
     };
@@ -342,7 +330,7 @@ describe('simultaneous appends', () => {
     await first.done;
 
     expect(await second).toBeInstanceOf(VersionConflictException);
-    expect((await store.read('s', 0)).map((event) => (event as NoteAdded).note)).toStrictEqual(['first']);
+    expect((await store.read('s', 0)).map((event) => (event as NoteAdded).data.note)).toStrictEqual(['first']);
   });
 });
 
@@ -391,7 +379,7 @@ describe('inside a unit of work', () => {
     const failure = results.find((result) => result.status === 'rejected')?.reason as unknown;
     expect(failure).toBeInstanceOf(VersionConflictException);
     expect(failure).toMatchObject({ storedVersion: 1, attemptedVersion: 0 });
-    expect((await store.read('s', 0)).map((event) => (event as NoteAdded).note)).toStrictEqual(['x']);
+    expect((await store.read('s', 0)).map((event) => (event as NoteAdded).data.note)).toStrictEqual(['x']);
   });
 
   it('should store one of two parallel appends inside em.transactional, and reject the other', async () => {
@@ -402,7 +390,7 @@ describe('inside a unit of work', () => {
     );
 
     expect(results.map(({ status }) => status)).toStrictEqual(['fulfilled', 'rejected']);
-    expect((await store.read('s', 0)).map((event) => (event as NoteAdded).note)).toStrictEqual(['x']);
+    expect((await store.read('s', 0)).map((event) => (event as NoteAdded).data.note)).toStrictEqual(['x']);
   });
 
   it('should roll the append back with the em.transactional of the application', async () => {

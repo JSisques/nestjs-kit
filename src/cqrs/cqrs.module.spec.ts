@@ -76,11 +76,7 @@ class GetOrder extends Query<number> {
   }
 }
 
-abstract class OrderEvent extends DomainEvent {
-  constructor() {
-    super(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'o-1', aggregateType: 'Order', aggregateVersion: 1 }));
-  }
-}
+abstract class OrderEvent extends DomainEvent<undefined> {}
 
 class OrderCreated extends OrderEvent {
   static readonly EVENT_NAME = 'order.created';
@@ -91,6 +87,9 @@ class OrderPaid extends OrderEvent {
   static readonly EVENT_NAME = 'order.paid';
   readonly paid = true;
 }
+
+const orderEvent = (Event: typeof OrderCreated | typeof OrderPaid) =>
+  new Event(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'o-1', aggregateType: 'Order', aggregateVersion: 1 }), undefined);
 
 @Injectable()
 class Repository {
@@ -139,7 +138,7 @@ class OrdersModule {}
 const exercise = async ({ commands, queries, events }: Awaited<ReturnType<typeof start>>) => {
   await commands.dispatch(new CreateOrder('o-1'));
   await queries.ask(new GetOrder(1));
-  await events.publish([new OrderCreated()]);
+  await events.publish([orderEvent(OrderCreated)]);
 };
 
 describe('CqrsModule handlers', () => {
@@ -149,7 +148,7 @@ describe('CqrsModule handlers', () => {
     await expect(commands.dispatch(new CreateOrder('o-1'))).resolves.toBe('repo:o-1');
     await expect(queries.ask(new GetOrder(1))).resolves.toBe(5);
     journal.length = 0;
-    await events.publish([new OrderCreated(), new OrderPaid()]);
+    await events.publish([orderEvent(OrderCreated), orderEvent(OrderPaid)]);
 
     expect([...journal].sort()).toStrictEqual(['audit OrderCreated repo', 'audit OrderPaid repo', 'notify']);
     expect(journal.at(-1)).toBe('audit OrderPaid repo');
@@ -187,7 +186,7 @@ describe('CqrsModule handlers', () => {
       { observability: false },
     );
 
-    await events.publish([new OrderCreated()]);
+    await events.publish([orderEvent(OrderCreated)]);
 
     expect(journal).toStrictEqual(['notify']);
     await expect(commands.dispatch(new CreateOrder('o-2'))).resolves.toBe('repo:o-2');
@@ -308,7 +307,7 @@ describe('CqrsModule middlewares and observability', () => {
     expect(journal).toStrictEqual(['q1 in', 'q2 in', 'get', 'q2 out', 'q1 out', 'log GetOrder success']);
 
     journal.length = 0;
-    await buses.events.publish([new OrderPaid(), new OrderPaid()]);
+    await buses.events.publish([orderEvent(OrderPaid), orderEvent(OrderPaid)]);
     expect(journal).toStrictEqual([
       'e2 in',
       'e1 in',

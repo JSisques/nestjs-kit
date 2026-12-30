@@ -13,7 +13,6 @@ import {
   Criteria,
   DomainEvent,
   FilterFieldRegistry,
-  generateEventMetadata,
   StringValueObject,
   VersionConflictException,
   type IFilter,
@@ -52,15 +51,8 @@ interface ILine {
   order?: IOrderModel;
 }
 
-class OrderChanged extends DomainEvent {
+class OrderChanged extends DomainEvent<{ readonly change: string }> {
   static readonly EVENT_NAME = 'order.changed';
-
-  constructor(
-    orderId: string,
-    readonly change: string,
-  ) {
-    super(generateEventMetadata({ occurredAt: new Date(), aggregateId: orderId, aggregateType: 'Order', aggregateVersion: 1 }));
-  }
 }
 
 class Order extends AggregateRoot<OrderId> {
@@ -78,7 +70,7 @@ class Order extends AggregateRoot<OrderId> {
   change(code: string, lines = this.lines): this {
     this.code = code;
     this.lines = lines;
-    this.record(new OrderChanged(this.id.toPrimitives(), code));
+    this.record(OrderChanged, { change: code });
     return this;
   }
 }
@@ -343,7 +335,7 @@ class OrderChangedHandler implements IEventHandler<OrderChanged> {
     if (failPublish) throw new Error('publish failed');
     const stored = await observer.manager.findOneBy(OrderEntity, { id: event.aggregateId });
     published.push({
-      change: event.change,
+      change: event.data.change,
       stored: stored?.code,
       correlationId: event.correlationId,
       handledCorrelationId: currentExecutionContext()?.correlationId,

@@ -363,6 +363,20 @@ export class OrderRepository extends MikroOrmWriteRepository<OrderId, Order, Ord
 - A property that the mapper leaves out keeps its stored value; `null` clears it. A value object stored as an embeddable is replaced whole.
 - Outside a command, each `save` and `delete` has its own transaction.
 
+The aggregate records its events with their class and their data, and ddd-kit fills in the envelope:
+
+```ts
+export class OrderPlaced extends DomainEvent<{ readonly product: string; readonly dueAt: Date }> {
+  static readonly EVENT_NAME = 'ORDER_PLACED';
+}
+
+export class Order extends AggregateRoot<OrderId> {
+  place(product: string, dueAt: Date): void {
+    this.record(OrderPlaced, { product, dueAt });
+  }
+}
+```
+
 Extend `MikroOrmReadRepository` for each view, and give it the function that builds the view from the row:
 
 ```ts
@@ -489,14 +503,23 @@ Events are stored as JSON, so declare how to build each one again, by its `EVENT
 ```ts
 MikroOrmPersistenceModule.forRoot({
   events: {
-    ORDER_PLACED: (stored) => new OrderPlaced(stored, stored.product as string, new Date(stored.dueAt as string)),
+    ORDER_PLACED: (stored) => {
+      const { product, dueAt } = stored.data as { product: string; dueAt: string };
+      return new OrderPlaced(stored, { product, dueAt: new Date(dueAt) });
+    },
   },
 });
 ```
 
-`stored` has the envelope of the event, with `occurredAt` as a `Date`, and its own fields as JSON gives them back. An event that is not declared is rejected by `append`, and also when it is read: keep declaring every event that is stored. When the fields of an event change, read its `schemaVersion` there.
+`stored` has the envelope of the event, with `occurredAt` as a `Date`, and its `data` as JSON gives it back. Give `stored` to the constructor, so that the event keeps the `eventId`, the `occurredAt` and the version with which it was stored. An event that is not declared is rejected by `append`, and also when it is read: keep declaring every event that is stored. When the fields of an event change, read its `schemaVersion` there.
 
-Inject it with `EVENT_STORE`, and give it to the `EventSourcedRepository` of ddd-kit:
+The events stored with ddd-kit 0.9 or earlier have no `data`: their fields are next to the envelope. If you have some, read both shapes:
+
+```ts
+const { product, dueAt } = (stored.data ?? stored) as { product: string; dueAt: string };
+```
+
+Inject it with `EVENT_STORE`, and give it to the `EventSourcedRepository` of ddd-kit. Its aggregates extend `EventSourcedAggregateRoot` and call `apply(OrderPlaced, data)` instead of `record`:
 
 ```ts
 @Injectable()
@@ -2171,6 +2194,7 @@ There is no gRPC client module.
 ## Requirements
 
 - NestJS 12.7 or later
+- `@jsisques/ddd-kit` 0.10.0 or later, within 0.10.x
 - Node.js `^20.19.0 || ^22.13.0 || >=24`
 - An ESM project
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`

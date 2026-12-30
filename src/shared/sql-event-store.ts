@@ -9,7 +9,7 @@ import type { IUnitOfWork } from '@jsisques/ddd-kit/application';
 
 import type { ISqlSession } from './sql-session.js';
 
-/** An event as it was stored: its envelope, and its own fields as JSON gives them back. */
+/** An event as it was stored: its envelope, and its `data` as JSON gives it back. Before ddd-kit 0.10, its fields next to the envelope. */
 export type StoredEventData = IEventMetadata & Readonly<Record<string, unknown>>;
 
 /** By `EVENT_NAME`, the function that builds each event again from what was stored. */

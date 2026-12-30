@@ -94,13 +94,12 @@ class GetOrder extends Query<number> {
   }
 }
 
-class OrderPlaced extends DomainEvent {
+class OrderPlaced extends DomainEvent<{ readonly fails: boolean }> {
   static readonly EVENT_NAME = 'order.placed';
-
-  constructor(readonly fails = false) {
-    super(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'o-1', aggregateType: 'Order', aggregateVersion: 1 }));
-  }
 }
+
+const orderPlaced = (fails = false) =>
+  new OrderPlaced(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'o-1', aggregateType: 'Order', aggregateVersion: 1 }), { fails });
 
 const failure = new TypeError('boom');
 
@@ -116,7 +115,7 @@ class PlaceOrderHandler implements ICommandHandler<PlaceOrder> {
     if (secret) throw new Error(secret);
     this.logger.log('info', 'placing');
     await this.queries.ask(new GetOrder());
-    await this.events.publish([new OrderPlaced()]);
+    await this.events.publish([orderPlaced()]);
   }
 }
 
@@ -132,7 +131,7 @@ class GetOrderHandler implements IQueryHandler<GetOrder> {
 class AuditHandler implements IEventHandler<OrderPlaced> {
   constructor(@Inject(LOGGER) private readonly logger: ILogger) {}
 
-  async handle({ fails }: OrderPlaced): Promise<void> {
+  async handle({ data: { fails } }: OrderPlaced): Promise<void> {
     this.logger.log('info', 'audit');
     if (fails) throw failure;
   }
@@ -244,7 +243,7 @@ it.each([
   const run = {
     command: () => commands.dispatch(new PlaceOrder('boom')),
     query: () => queries.ask(new GetOrder(true)),
-    event: () => events.publish([new OrderPlaced(true)]),
+    event: () => events.publish([orderPlaced(true)]),
   }[kind as 'command' | 'query' | 'event'];
 
   const error: unknown = await run().catch((caught: unknown) => caught);
