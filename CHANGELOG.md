@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/JSisques/nestjs-kit/compare/v0.5.0...v0.6.0) (2026-12-30)
+
+
+### Features
+
+* **tracing:** continue the traces in the jobs ([#115](https://github.com/JSisques/nestjs-kit/issues/115)) ([d1fb25e](https://github.com/JSisques/nestjs-kit/commit/d1fb25e5cfb615a5a400d0f6c75e07dd0f7747b3))
+
 ## [0.5.0](https://github.com/JSisques/nestjs-kit/compare/v0.4.1...v0.5.0) (2026-12-30)
 
 
