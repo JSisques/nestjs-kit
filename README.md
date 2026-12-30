@@ -934,7 +934,7 @@ Run them again when you update `bullmq`. Without them the application starts, bu
 - **Several applications share a database** with a `prefix` each, which is a schema: letters, digits, `_` and `$`, without starting with a digit, and 63 characters at most. To publish to another application, the user of the database needs `USAGE` on its schema and on its sequences, and to read and write its tables.
 - The data of a job is `jsonb`, which cannot have the character `\u0000`: publishing it always fails.
 - An application that only publishes to others does not need a schema of its own. The log says once that it is missing.
-- **Count the connections.** Each job keeps one open, on which it waits for work, and a pool that opens up to `max`, 10 by default, and closes the ones without use. Publishing has another pool for each schema.
+- **Count the connections**, of all the replicas. Each job keeps one open, on which it waits for work, and has a pool that opens up to `max`, 10 by default. Without work that is about 3 for each job, and PostgreSQL has 100 by default: when they run out, some jobs do not run. With many jobs set `max: 1`, which leaves 2 for each. Publishing has another pool for each schema.
 - **Connect to PostgreSQL directly**, or through a pooler in session mode. `LISTEN` and the schema of the connection do not work with one in transaction mode, such as PgBouncer has it.
 - A job is not part of the transaction of your data, although it is the same database: see [a job or an integration event](#a-job-or-an-integration-event).
 
