@@ -21,7 +21,7 @@ status: current
 | Transport | `KitGrpcServer` extends `ServerGrpc` of NestJS. `connectGrpc` adds it to the HTTP application, on a port of its own |
 | Context | A server interceptor of grpc-js opens it and runs every event of the call inside, so it is there before the guards. It adds `x-correlation-id` to the answer, or to the trailers of a call that fails before one |
 | Limits and metrics | In the same interceptor: it runs before the message is read and sees the final status. `/rate-limit` and `/metrics` give it what to call, by tokens of `src/shared`, so `/grpc` loads neither ioredis nor OpenTelemetry |
-| Streams | Up to 100 open calls per connection, unless `channelOptions` says otherwise. grpc-js has no limit |
+| Streams | Up to 100 open calls per connection, unless `channelOptions` says otherwise. grpc-js has no limit. `maxStreams`, optional, counts those that each user, or each IP address without one, has open in one instance. It has no default, which would break who already uses `connectGrpc` ([#117](https://github.com/JSisques/nestjs-kit/issues/117)) |
 | Global enhancers | The guards and pipes of the application apply, read from its `ApplicationConfig` on each use. Its filters and interceptors do not |
 | Errors | One global filter on the microservice, with the codes of ddd-kit. The interceptor hides and logs the failures that never reach it, such as a `null` answer |
 | Health | Handlers of the kit over the service definition of `grpc-health-check`. `Check` runs the readiness of `HealthModule`, and `Watch` polls while someone watches. No `HealthModule`, no health service |

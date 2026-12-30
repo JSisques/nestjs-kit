@@ -68,6 +68,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `TrpcModule: <class> has a lazy router, whose procedures cannot be checked at startup.` | `lazy()` of tRPC in a router | `src/trpc/trpc-endpoint.ts` |
 | `TrpcModule: build the procedure "<path>" with trpc of @jsisques/nestjs-kit/trpc: any other one runs without authentication.` | A procedure of another `initTRPC` | `src/trpc/trpc-endpoint.ts` |
 | `TrpcModule: remove errors() from the procedure "<path>": it replaces the errors of the kit, which hide the internals.` | A procedure with `.errors()` | `src/trpc/trpc-endpoint.ts` |
+| `connectGrpc: maxStreams must be an integer > 0` | A value that is not a positive integer, often an environment variable that is not set | `src/grpc/open-streams.interceptor.ts` |
 | `The invalid .proto definition (file at "<path>" not found)` | `connectGrpc` got a `.proto` file that is missing, often not copied by the build, or that does not load | NestJS, from `startAllMicroservices()` |
 | `The invalid gRPC package (package "<name>" not found)` | No `.proto` file has that `package` | NestJS, from `startAllMicroservices()` |
 | `Cannot find package 'grpc-health-check'`, or `'@grpc/reflection'` | `HealthModule` or `reflection` is used with `connectGrpc` and the library is not installed | Node.js, from `startAllMicroservices()` |
@@ -226,7 +227,7 @@ These come from `/grpc`, with or without `HttpErrorsModule`. The trailers carry 
 | `INVALID_ARGUMENT` | 400 or 422: the schema rejected the message, or an exception with that status; the violations in a `BadRequest` | Fix the client |
 | `UNAUTHENTICATED`, `PERMISSION_DENIED` | 401 or 403, such as a guard that returns `false`. With `AuthModule`, a bearer token that is missing or not valid, or a permission. A cookie does not count | Send what the guard asks for |
 | `NOT_FOUND`, `ABORTED`, `FAILED_PRECONDITION` | 404, 409 or any other status below 500 | Below 500 the message says why. `ABORTED` can be tried again |
-| `RESOURCE_EXHAUSTED` | 429, such as that of `RateLimitModule`, with the seconds to wait in the trailer `retry-after`; a message over the size limit, or more than `maxPendingResponses` waiting for a slow client | Read the message, and wait if there is a `retry-after` |
+| `RESOURCE_EXHAUSTED` | 429, such as that of `RateLimitModule`, with the seconds to wait in the trailer `retry-after`; `Too many streams`, when the client has `maxStreams` open in this instance; a message over the size limit, or more than `maxPendingResponses` waiting for a slow client | Read the message, and wait if there is a `retry-after`. With too many streams, close one or raise the limit |
 | `UNIMPLEMENTED` | 501, a method without a handler, health without `HealthModule`, or reflection that is off | Fix the client or the application |
 | `UNAVAILABLE`, `DEADLINE_EXCEEDED` | 503 or 504, a server that is closing, or the deadline of the client | Try again |
 | `INTERNAL` | Anything else, also a handler that answers `null`. | Search the log for `gRPC call failed` |

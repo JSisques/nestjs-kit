@@ -3,6 +3,7 @@ import { ApplicationConfig, ModuleRef } from '@nestjs/core';
 
 import { GrpcErrorsFilter } from './grpc-errors.filter.js';
 import { KitGrpcServer } from './kit-grpc-server.js';
+import { OpenStreamsInterceptor } from './open-streams.interceptor.js';
 import type { IGrpcOptions } from './options.js';
 
 /**
@@ -10,11 +11,13 @@ import type { IGrpcOptions } from './options.js';
  * The global guards and pipes of the application apply. Its global filters and interceptors do not: add those that
  * know gRPC to the microservice that this returns.
  */
-export function connectGrpc(app: INestApplication, options: IGrpcOptions): INestMicroservice {
+export function connectGrpc(app: INestApplication, { maxStreams, ...options }: IGrpcOptions): INestMicroservice {
   const server = new KitGrpcServer(app, options);
+  const openStreams = maxStreams === undefined ? [] : [new OpenStreamsInterceptor(maxStreams, server.streamPaths)];
   const microservice = app.connectMicroservice({ strategy: server }, { deferInitialization: true });
   shareGuardsAndPipes(app.get(ApplicationConfig), microservice);
   microservice.useGlobalFilters(new GrpcErrorsFilter(app.get(ModuleRef)));
+  microservice.useGlobalInterceptors(...openStreams);
 
   // Not the shutdown of NestJS, which closes a microservice after it has destroyed the modules that its calls use.
   const adapter = app.getHttpAdapter();
