@@ -3,8 +3,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { InvalidJobDataException } from '@jsisques/ddd-kit/application';
 import { defaultRepeatStrategy, UnrecoverableError, type Job, type Queue, type WorkerOptions } from 'bullmq';
 
-import type { IJobsSettings, IRunnableJob } from '../backend.js';
-import type { IQueueJobSchedule } from '../queue-job.decorator.js';
+import type { IJobsSettings, IRunnableJob } from './backend.js';
+import type { IQueueJobSchedule } from './queue-job.decorator.js';
 
 /** The wait before a job whose start failed is started again. */
 const START_RETRY_MS = 1_000;

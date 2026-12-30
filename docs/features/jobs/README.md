@@ -41,10 +41,10 @@ flowchart LR
 |---|---|---|
 | `JobsModule` | Global module; checks the options, loads the chosen backend and wires the rest | `src/jobs/jobs.module.ts` |
 | `IJobsBackend` | What a technology has to do: publish, run, schedule, keep the dates and close. Public, so an application can write one | `src/jobs/backend.ts` |
-| `RedisJobsBackend`, `PostgresJobsBackend` | Do it with BullMQ on each: publish, keep the dates and open the connections | `src/jobs/bullmq/redis-backend.ts`, `src/jobs/bullmq/postgres-backend.ts` |
-| `JobWorkers` | What both share: starts the jobs, runs them and shuts them down | `src/jobs/bullmq/workers.ts` |
-| `openRedis`, `openPostgres` | Open a connection and log each outage once | `src/jobs/bullmq/redis.ts`, `src/jobs/bullmq/postgres.ts` |
-| `withoutCommand` | Keeps commands and data out of the errors | `src/jobs/bullmq/without-command.ts` |
+| `RedisJobsBackend`, `PostgresJobsBackend` | Do it with BullMQ on each: publish, keep the dates and open the connections | `src/jobs/redis-backend.ts`, `src/jobs/postgres-backend.ts` |
+| `JobWorkers` | What both share: starts the jobs, runs them and shuts them down | `src/jobs/bullmq-workers.ts` |
+| `openRedis`, `openPostgres` | Open a connection and log each outage once | `src/jobs/redis.ts`, `src/jobs/postgres.ts` |
+| `withoutCommand` | Keeps commands and data out of the errors | `src/jobs/without-command.ts` |
 | `@QueueJob` | Marks a handler | `src/jobs/queue-job.decorator.ts` |
 | `JobRunner` | Finds and checks the handlers, and gives each run its id, context, data and logs | `src/jobs/job-runner.ts` |
 | `JobPublisher` | Fills the prefix and the retries, and turns a failure into `JobNotPublishedException` | `src/jobs/job-publisher.ts` |

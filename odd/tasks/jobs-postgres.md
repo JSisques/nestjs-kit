@@ -37,11 +37,11 @@ Quoted from issue #108.
 - `scheduleDates({ prefix, queue })`, for the same reason.
 - The rest does not change. The backends of the kit take only their own options and the logger in the constructor.
 
-### What both backends share (`src/jobs/bullmq/workers.ts`)
+### What both backends share (`src/jobs/bullmq-workers.ts`)
 
 The part of `RedisJobsBackend` about running: the retry of the start, `schedule`, `work`, `run`, `stop`. Each backend gives what differs: how to connect for a job, how to create the `Queue` and the `Worker`, how to store the dates, whether it is worth waiting for it in the shutdown, and how to cut the connections. `redis.ts` stays the only file that imports ioredis, and nothing that `postgres` loads imports it. `withoutCommand` moves to a file of its own.
 
-### PostgreSQL (`src/jobs/bullmq/postgres.ts` and `postgres-backend.ts`)
+### PostgreSQL (`src/jobs/postgres.ts` and `postgres-backend.ts`)
 
 What was read in BullMQ 6.9.0 and pg 8.23.1:
 
@@ -79,3 +79,5 @@ Behaviour:
 - L7 (user, verbatim): "arregla los 5 avisos". They are the advisory findings of the native review. R4-001: a schema without migrations was tried every 500 ms for ever; now only when it is needed. R3-002 and R4-002: a worker that failed to be ready left its job without starting for ever; reproduced and fixed. R3-001: a lost server already closed at once; now a test says so. R3-003: each spec file runs without the library of the other backend.
 - L8 (independent verifier of L7, no blockers; CI): the lowest peers failed once with an uncaught `57P01`. It was of the module and not of the test: BullMQ leaves its LISTEN client without an error listener just after it connects and while it closes. Reproduced in both moments and fixed. Also, a worker that failed closes its connection before the next one opens. With a silent server, which nothing can tell from a slow one, the shutdown still waits for `shutdownTimeoutMs`.
 - L9 (independent verifier of L8): a connection that ended along with the answer to `LISTEN` left its job without running for up to an hour, also before L8. Reproduced with a test and fixed: the errors of that client are given a moment later, which also replaces the fix of L8 for the one that opens.
+- L10 (independent verifier of L9): after an outage a worker could wait for up to an hour with a job in its queue, or without the next run of its schedule, when nothing new was published. Seen in 3 of 4 storms with few connections in the server, and reproduced with a test. The wait is now of 10 seconds, the one that BullMQ has with Redis. It may be the storm that never ended.
+- L11 (user, verbatim): "Esto no lo ibamos a quitar de bullmq? Es decir der la ruta src/jobs/bullmq/postgres-backend.ts para tenerla como src/jobs/postgres-backend.ts no lo decidimos en la issue anterior?", and then "Muve jobs en esta y crea la issue para lo de messaging". The files of `src/jobs/bullmq/` go up to `src/jobs/`, and `workers.ts` is `bullmq-workers.ts`. `/messaging` is #112.

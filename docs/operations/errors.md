@@ -96,7 +96,7 @@ All of these are wiring mistakes: fix the code and start again.
 | `<class>: a job with maxSilenceMs cannot come from useFactory` | The health indicator is created before that handler, so it would not watch it. List the class in `providers` | `src/jobs/job-runner.ts` |
 | `<class>: the name of a queue must not be empty nor have ":"` | An invalid `queue` | `src/jobs/job-runner.ts` |
 | `<class>: concurrency must be an integer > 0`, `maxSilenceMs must be a finite number > 0` | An invalid option | `src/jobs/job-runner.ts` |
-| `<class>: the pattern or the time zone of its schedule is not valid` | An invalid `pattern` or `tz` | `src/jobs/bullmq/workers.ts` |
+| `<class>: the pattern or the time zone of its schedule is not valid` | An invalid `pattern` or `tz` | `src/jobs/bullmq-workers.ts` |
 | `<class>: <reason>` | The backend of the application cannot run that job | `assertJob` of that backend |
 | `RateLimitModule: import forRoot once, in the root module.` | Two modules import it, and each would count every request | `src/rate-limit/rate-limit.module.ts` |
 | `RetryPolicy requires …` | An invalid `consumer.retry` | ddd-kit, `RetryPolicy` |
@@ -250,8 +250,8 @@ With `readers` and no `token`, `/metrics` answers 404 unless `allowAnonymous` is
 | `Metric readers could not be shut down` | `warn` | A reader or its exporter rejected its shutdown while the application closed; `error` says why, for the first one that failed (`src/metrics/metrics.module.ts`) |
 | `Redis error` | `warn` | A queue or a worker lost Redis or could not reach it, once per outage, or another error of BullMQ; `queue` and `error` say which and why (`src/messaging/bullmq/watch.ts`) |
 | `Redis error` | `warn` | The rate limit lost Redis or a command failed, once per outage. It counts in memory meanwhile; `error` says why (`src/rate-limit/redis-counter.ts`) |
-| `Redis error` | `warn` | `/jobs` lost Redis or could not reach it, once per outage and connection, or another error of BullMQ; `error` says why (`src/jobs/bullmq/redis.ts`) |
-| `PostgreSQL error` | `warn` | `/jobs` lost PostgreSQL or could not reach it, once per outage and schema, or another error of BullMQ, once until something works; `error` says why (`src/jobs/bullmq/postgres.ts`). `schema "<prefix>" is not initialized` means that the migrations have not run |
+| `Redis error` | `warn` | `/jobs` lost Redis or could not reach it, once per outage and connection, or another error of BullMQ; `error` says why (`src/jobs/redis.ts`) |
+| `PostgreSQL error` | `warn` | `/jobs` lost PostgreSQL or could not reach it, once per outage and schema, or another error of BullMQ, once until something works; `error` says why (`src/jobs/postgres.ts`). `schema "<prefix>" is not initialized` means that the migrations have not run |
 | `Job completed` | `info` | A run finished well; `queue`, `id`, `attempt` and `durationMs` describe it (`src/jobs/job-runner.ts`) |
 | `Job failed` | `error` | The same for a run that failed, with its `error`. It is tried again while it has attempts. Without `attempt`, the job stalled too many times and did not run |
 | `Job stalled` | `warn` | The process that ran the job stopped in the middle, and the job runs again; `queue` and `id` find it |

@@ -4,7 +4,7 @@ import { Socket } from 'node:net';
 import type { ILogger } from '@jsisques/ddd-kit/application';
 import { PostgresConnection } from 'bullmq';
 
-import type { PostgresJobsBackendOptions } from '../options.js';
+import type { PostgresJobsBackendOptions } from './options.js';
 import { withoutCommand } from './without-command.js';
 
 /** Not any that speaks of a connection: the error of BullMQ for a schema without migrations does too. */

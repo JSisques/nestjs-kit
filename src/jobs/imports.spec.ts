@@ -23,7 +23,7 @@ it.each([
 it('should not load ioredis with postgres', async () => {
   vi.doUnmock('bullmq');
 
-  await import('./bullmq/postgres-backend.js');
+  await import('./postgres-backend.js');
 
   expect(ioredis).not.toHaveBeenCalled();
 });

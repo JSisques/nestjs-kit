@@ -2,12 +2,12 @@ import type { ILogger } from '@jsisques/ddd-kit/application';
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 
-import type { IJobsBackend, IJobsSettings, IRunnableJob, IScheduleDates } from '../backend.js';
-import type { RedisJobsBackendOptions } from '../options.js';
-import type { IJobRetry } from '../queue-job-publisher.js';
+import type { IJobsBackend, IJobsSettings, IRunnableJob, IScheduleDates } from './backend.js';
+import { assertSchedule, JobWorkers, type IWorkersDriver } from './bullmq-workers.js';
+import type { RedisJobsBackendOptions } from './options.js';
+import type { IJobRetry } from './queue-job-publisher.js';
 import { openRedis } from './redis.js';
 import { withoutCommand } from './without-command.js';
-import { assertSchedule, JobWorkers, type IWorkersDriver } from './workers.js';
 
 /** The time that Redis has to answer who cannot wait: a publisher or a health check. */
 const ANSWER_TIMEOUT_MS = 2_000;

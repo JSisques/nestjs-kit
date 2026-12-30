@@ -3,12 +3,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { ILogger } from '@jsisques/ddd-kit/application';
 import { PostgresQueueBackend, Queue, Worker, type PostgresConnection } from 'bullmq';
 
-import type { IJobsBackend, IJobsSettings, IRunnableJob, IScheduleDates } from '../backend.js';
-import type { PostgresJobsBackendOptions } from '../options.js';
-import type { IJobRetry } from '../queue-job-publisher.js';
+import type { IJobsBackend, IJobsSettings, IRunnableJob, IScheduleDates } from './backend.js';
+import { assertSchedule, JobWorkers, type IJobLink, type IWorkersDriver } from './bullmq-workers.js';
+import type { PostgresJobsBackendOptions } from './options.js';
+import type { IJobRetry } from './queue-job-publisher.js';
 import { createReporter, isLost, openPostgres, type IPostgresLink, type Reporter } from './postgres.js';
 import { withoutCommand } from './without-command.js';
-import { assertSchedule, JobWorkers, type IJobLink, type IWorkersDriver } from './workers.js';
 
 /** The time that PostgreSQL has to answer who cannot wait: a publisher or a health check. */
 const ANSWER_TIMEOUT_MS = 2_000;

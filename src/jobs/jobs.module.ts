@@ -55,10 +55,10 @@ export class JobsModule implements OnApplicationShutdown {
             if (isBackend(backend)) return backend;
             // Only here: an application needs only the libraries of the backend that it chooses.
             if (backend.type === 'postgres') {
-              const { PostgresJobsBackend } = await import('./bullmq/postgres-backend.js');
+              const { PostgresJobsBackend } = await import('./postgres-backend.js');
               return new PostgresJobsBackend(backend, prefix, toLogger(moduleRef));
             }
-            const { RedisJobsBackend } = await import('./bullmq/redis-backend.js');
+            const { RedisJobsBackend } = await import('./redis-backend.js');
             return new RedisJobsBackend(backend, toLogger(moduleRef));
           },
         },
