@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/JSisques/nestjs-kit/compare/v0.6.0...v0.7.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* it needs `@jsisques/ddd-kit` 0.10.0. Update both together and follow the steps of its README. If you use an event store, build its events with `new OrderPlaced(stored, stored.data)`; the events stored before have their fields next to the envelope and no `data`, and the README has how to read both.
+
+### Features
+
+* follow the new events and IWriteRepository of ddd-kit 0.10 ([#121](https://github.com/JSisques/nestjs-kit/issues/121)) ([8890624](https://github.com/JSisques/nestjs-kit/commit/8890624c10dc5a24473d6bef779b27bf263fca2c))
+* **grpc:** limit the open streams of each client with maxStreams ([#118](https://github.com/JSisques/nestjs-kit/issues/118)) ([5c6cb7e](https://github.com/JSisques/nestjs-kit/commit/5c6cb7efd265d5f7c7a39d7aa0eef9e4649f2f42))
+
 ## [0.6.0](https://github.com/JSisques/nestjs-kit/compare/v0.5.0...v0.6.0) (2026-12-30)
 
 
