@@ -45,7 +45,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/jobs` | Runs background jobs, on request or on a schedule, and publishes them, with the backend that the application chooses: BullMQ on Redis or PostgreSQL, or its own | Next |
 | `/auth` | Asks each route, GraphQL resolver and gRPC method for a credential and its permissions, and tells which credential was used | Next |
 | `/rate-limit` | Limits the requests of each client over REST, GraphQL, tRPC, MCP and gRPC, in memory or Redis | Next |
-| `/tracing` | Adds the handlers of commands, queries and events to the OpenTelemetry traces, across the outbox, and their ids to the logs | Next |
+| `/tracing` | Adds the handlers of commands, queries and events and the jobs to the OpenTelemetry traces, across the outbox and the queues, and their ids to the logs | Next |
 | `/trpc` | Serves tRPC routers that are providers, with the errors, the authentication and the limits of the kit | Next |
 | `/grpc` | Serves the gRPC methods of controllers with the context, the errors, the health, the authentication and the limits of the kit | Next |
 
@@ -821,7 +821,9 @@ List it in the `providers` of any module. `IJobHandler` and `IJobRun` come from 
 - **A job may run more than once**, so what it writes must be safe to repeat. `id` is a UUID, the same in every delivery and every retry: use it as the id of the row. It is the id of the job when that is a UUID, and otherwise one calculated from the queue and that id.
 - **A job that fails is retried** up to 3 times in all, after 1 and 2 seconds, and then stays among the failed ones of BullMQ.
 - **`schema`** is any Standard Schema, and `data` is its output. Data that does not match fails the job without retries, and so does a handler that throws the `InvalidJobDataException` of ddd-kit. Without a schema, `data` is not checked.
+- The failed job in BullMQ names the fields that do not match, without their values.
 - **Each run has its own context**, with `id` as its correlation id, and logs `Job completed` or `Job failed` with the queue, the id, the attempt and the duration. A job whose process died is logged as `Job stalled` by the replica that finds it, and runs again.
+- **With [`/tracing`](#tracing)**, each run has a span with the name of its queue, in the trace of who published the job.
 
 | Option of `@QueueJob` | Default | What it does |
 |---|---|---|
@@ -951,7 +953,7 @@ export class MyBackend implements IJobsBackend {
   }
 
   start(jobs: readonly IRunnableJob[], { prefix, retry }: IJobsSettings): void {
-    // For each job, take the ones of its queue and call job.run({ id, name, data, attempt })
+    // For each job, take the ones of its queue and call job.run({ id, name, data, attempt, traceContext })
   }
 
   // publish, check, scheduleDates, stop and close
@@ -1604,11 +1606,14 @@ It has no options. Without an SDK it records and sends nothing.
 | Command or query | One span named as its handler, such as `PlaceOrderHandler`. It includes the middlewares, so also the commit of the unit of work |
 | Domain event | One span for each handler |
 | Integration event | One span for each attempt of its handler, in the trace of the command that appended the event to the outbox, also after a retry or the replay of a dead letter |
+| [Job](#jobs) | One span for each run, named as its queue, in the trace of who published it, also after a retry. The run of a schedule starts a trace |
 | Log entry of `/logging` | `trace_id` and `span_id` of the span in which it was written |
 
 A handler that fails marks its span as an error, with the name of the error in `error.type`. **The spans of the kit have no payloads, headers, tokens or error messages**: read the message in the log, which has the `trace_id`.
 
 The outbox of `/mikro-orm` and `/typeorm` stores the trace in the event, in a field `traceContext`. It needs no migration, and events stored before are delivered as always. Another `IOutbox` does not store it.
+
+A job of `/jobs` has it in the `telemetry.metadata` option of BullMQ, as JSON. Whoever adds jobs without the kit can write a `traceparent` there: `{"traceparent":"00-…"}`. A [backend of your own](#a-backend-of-your-own) gets it as `traceContext`, and has to give it back.
 
 ### A complete example with OTLP
 
@@ -1697,7 +1702,7 @@ POST
 - This example was run as ES modules on Node.js 22, 24 and 26, with Express and Fastify.
 - An instrumentation of a package that is itself an ES module, unlike `pg`, also needs the [loader hook](https://github.com/open-telemetry/opentelemetry-js/blob/main/doc/esm-support.md) of OpenTelemetry.
 - The span of a gRPC call comes from [another instrumentation](#grpc-calls), which needs that hook.
-- **BullMQ needs no instrumentation.** The event carries the trace, not the job. `@appsignal/opentelemetry-instrumentation-bullmq` 0.9 does not declare support for BullMQ 6.
+- **BullMQ needs no instrumentation.** The event carries the trace, and a job has it in its options. `@appsignal/opentelemetry-instrumentation-bullmq` 0.9 does not declare support for BullMQ 6.
 
 #### Private data in the other spans
 

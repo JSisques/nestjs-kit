@@ -1,17 +1,14 @@
-import type { IntegrationEvent } from '@jsisques/ddd-kit/application';
 import { context, isSpanContextValid, propagation, SpanKind, SpanStatusCode, trace, type Context } from '@opentelemetry/api';
 
 import type { ITracing } from '../shared/tracing.js';
 
-type TracedEvent = IntegrationEvent & { readonly traceContext?: unknown };
-
-// The event comes from a queue, so anything can be in its trace context, and it must still be delivered.
-const parentOf = ({ traceContext }: TracedEvent): Context => {
+// The message comes from a queue, so anything can be in its trace context, and it must still be delivered.
+const parentOf = ({ traceContext }: { readonly traceContext?: unknown }): Context => {
   const active = context.active();
   if (typeof traceContext !== 'object' || traceContext === null) return active;
   try {
     const parent = propagation.extract(active, traceContext);
-    // Only the trace: the outbox stores no baggage, so whoever wrote to the queue put it there.
+    // Only the trace: the kit stores no baggage, so whoever wrote to the queue put it there.
     const baggage = propagation.getBaggage(active);
     return baggage ? propagation.setBaggage(parent, baggage) : propagation.deleteBaggage(parent);
   } catch {
@@ -21,11 +18,11 @@ const parentOf = ({ traceContext }: TracedEvent): Context => {
 };
 
 export const openTelemetryTracing: ITracing = {
-  runInSpan(name, fn, event) {
+  runInSpan(name, fn, message) {
     return trace.getTracer('@jsisques/nestjs-kit').startActiveSpan(
       name,
-      { kind: event ? SpanKind.CONSUMER : SpanKind.INTERNAL },
-      event ? parentOf(event) : context.active(),
+      { kind: message ? SpanKind.CONSUMER : SpanKind.INTERNAL },
+      message ? parentOf(message) : context.active(),
       async (span) => {
         try {
           return await fn();
@@ -41,11 +38,16 @@ export const openTelemetryTracing: ITracing = {
     );
   },
 
-  withTraceContext(event) {
-    const traceContext: Record<string, string> = {};
+  traceContext() {
+    const carrier: Record<string, string> = {};
     // Without the baggage, which can hold private data.
-    propagation.inject(propagation.deleteBaggage(context.active()), traceContext);
-    if (Object.keys(traceContext).length === 0) return event;
+    propagation.inject(propagation.deleteBaggage(context.active()), carrier);
+    return Object.keys(carrier).length > 0 ? carrier : undefined;
+  },
+
+  withTraceContext(event) {
+    const traceContext = this.traceContext();
+    if (!traceContext) return event;
     // As it is stored without a trace: an event can have its own `toJSON`, which a copy loses.
     return { ...(JSON.parse(JSON.stringify(event)) as object), traceContext };
   },

@@ -1,5 +1,6 @@
 import { JobNotPublishedException, type IStandardSchemaV1, type StandardOutput } from '@jsisques/ddd-kit/application';
 
+import { traceContext } from '../shared/tracing.js';
 import type { IJobsBackend } from './backend.js';
 import type { IResolvedJobsOptions } from './options.js';
 import type { IJobRetry, IQueueJobContract, IQueueJobPublisher } from './queue-job-publisher.js';
@@ -16,8 +17,10 @@ export class JobPublisher implements IQueueJobPublisher {
     { id, data }: { readonly id: string; readonly data: StandardOutput<TSchema> },
     retry?: Partial<IJobRetry>,
   ): Promise<void> {
+    const trace = traceContext();
+    const job = { id, data, ...(trace && { traceContext: JSON.stringify(trace) }) };
     try {
-      await this.backend.publish({ prefix, queue, name }, { id, data }, { ...this.options.retry, ...retry });
+      await this.backend.publish({ prefix, queue, name }, job, { ...this.options.retry, ...retry });
     } catch (error) {
       throw new JobNotPublishedException(name, error);
     }
