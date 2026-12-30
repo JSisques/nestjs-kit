@@ -1,7 +1,7 @@
 import type { IntegrationEvent, ILogger } from '@jsisques/ddd-kit/application';
 import { ConnectionClosedError, Queue, UnrecoverableError, Worker, type IRedisClient as RedisClient, type Job, type RedisOptions } from 'bullmq';
 
-import { BrokenMessageError, type IMessageDelivery, type IMessagingBackend } from '../backend.js';
+import { BrokenMessageError, type IMessageDelivery, type IMessagingBackend } from './backend.js';
 import { watch } from './watch.js';
 
 // A job is delivered again for as long as its handler rejects: a billion attempts, 5 s apart. Failed ones are kept.
