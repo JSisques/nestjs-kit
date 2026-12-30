@@ -87,7 +87,7 @@ export class MessagingModule implements OnModuleInit, OnApplicationBootstrap, On
           provide: BACKEND,
           useFactory: async (moduleRef: ModuleRef): Promise<IMessagingBackend> => {
             // Only here: an application needs only the libraries of the backend that it chooses.
-            const { RedisMessagingBackend } = await import('./bullmq/redis-backend.js');
+            const { RedisMessagingBackend } = await import('./redis-backend.js');
             return new RedisMessagingBackend(backend, toLogger(moduleRef));
           },
           inject: [ModuleRef],
