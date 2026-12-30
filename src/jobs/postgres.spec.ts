@@ -236,6 +236,28 @@ describe('an outage of PostgreSQL', () => {
       await waitFor(() => expect(logger.of('Job completed')).toHaveLength(1), 3_000);
     }, 20_000);
 
+    it('should find a job that nothing announced, also after BullMQ could not ask for it', async () => {
+      const proxy = await Proxy.start();
+      const job = jobOf({});
+      const queue = openQueue(job.queue, 'jobs');
+      closers.push(() => queue.close());
+      await queue.waitUntilReady();
+      // What BullMQ sends to wait for a job: to listen, and then whether there is one and when the next one is due.
+      const texts = ['LISTEN bullmq_jobs', 'claimable job right now', 'next_delay'];
+      proxy.onSend = (data) => {
+        if (texts.length === 0 || !data.includes(texts[0]!)) return undefined;
+        // It is not listening yet, so it does not hear of this one.
+        if (texts.length === 3) void queue.add('note', {});
+        texts.shift();
+        return ended;
+      };
+
+      const { logger } = await startApp([job.provider], { backend: proxy.connection });
+      await waitFor(() => expect(texts).toHaveLength(0));
+
+      await waitFor(() => expect(logger.of('Job completed')).toHaveLength(1), 15_000);
+    }, 30_000);
+
     it('should not crash if the application was closing it', async () => {
       const proxy = await Proxy.start();
       const job = jobOf({});

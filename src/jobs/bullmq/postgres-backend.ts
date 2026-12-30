@@ -22,6 +22,9 @@ const RECONNECT_MS = 500;
 /** The wait before BullMQ asks again for jobs, or to finish one, after an outage. */
 const RUN_RETRY_MS = 1_000;
 
+/** The longest wait of a worker without asking for jobs, in seconds: the one that BullMQ has with Redis. */
+const MAX_WAIT_S = 10;
+
 type BackendOptions = ConstructorParameters<typeof PostgresQueueBackend>[2];
 
 /** Unless it is stored already. */
@@ -31,8 +34,18 @@ const storeFirstSeen = (connection: PostgresConnection, queue: string) =>
     String(Date.now()),
   ]);
 
+/**
+ * BullMQ waits for up to an hour here, and trusts that PostgreSQL announces each job. After an outage it may not hear of
+ * one, nor of the next run of a schedule.
+ */
+class WorkerQueueBackend extends PostgresQueueBackend {
+  override get maximumBlockTimeout(): number {
+    return MAX_WAIT_S;
+  }
+}
+
 /** Stores when the run finished before the job, so there is never a completion without its date. */
-class ScheduledQueueBackend extends PostgresQueueBackend {
+class ScheduledQueueBackend extends WorkerQueueBackend {
   override async moveToCompleted(...args: Parameters<PostgresQueueBackend['moveToCompleted']>) {
     // Both are tried again after an outage.
     await this.setQueueMeta({ 'kit:finished': Date.now() });
@@ -44,7 +57,7 @@ class ScheduledQueueBackend extends PostgresQueueBackend {
 function jobLink(options: PostgresJobsBackendOptions, schema: string, scheduled: boolean, reporter: Reporter) {
   let link: IPostgresLink | undefined;
   const connection = () => link!.connection;
-  const Backend = scheduled ? ScheduledQueueBackend : PostgresQueueBackend;
+  const Backend = scheduled ? ScheduledQueueBackend : WorkerQueueBackend;
   return {
     cut: () => link?.cut(),
     ready: async () => {

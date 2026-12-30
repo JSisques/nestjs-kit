@@ -107,6 +107,7 @@ sequenceDiagram
 - **A connection that failed to be ready is thrown away**, because BullMQ remembers the failure for ever.
 - **`pool.query` is wrapped**, and gives `ECONNREFUSED` to every error of a lost connection. It is the only one after which BullMQ tries again: with another, a job that finished well would fail, and a schedule would lose its next run. `isLost` says which ones they are.
 - **The errors of the LISTEN client arrive a moment later**, through a private field of BullMQ. Without it, a server that ended the connection as it opened or closed would end the process, and one that ended it with the answer to `LISTEN` would leave the job waiting for up to an hour.
+- **A worker asks for jobs every 10 seconds at least**, as with Redis. BullMQ would wait for up to an hour for PostgreSQL to announce one, and an outage can make it miss that.
 - **To cut, the sockets are destroyed and new ones refused**, so the queries in progress reject and BullMQ ends by itself. Closing the connection first would leave them waiting for ever.
 - **The dates are the fields `kit:since` and `kit:finished` of the table `meta`** of BullMQ, for each queue. The second one is stored in `moveToCompleted`, before the completion, so an outage repeats both.
 
