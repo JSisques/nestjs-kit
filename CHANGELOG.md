@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.0](https://github.com/JSisques/nestjs-kit/compare/v0.4.1...v0.5.0) (2026-12-30)
+
+
+### Features
+
+* **health:** add the health indicator of the database to the persistence modules ([#109](https://github.com/JSisques/nestjs-kit/issues/109)) ([36928d7](https://github.com/JSisques/nestjs-kit/commit/36928d7fbfc1ca4b8820c2a53e5d1c4f7ab448a0))
+* **jobs:** run the jobs on PostgreSQL, or on a backend of the application ([#111](https://github.com/JSisques/nestjs-kit/issues/111)) ([3a57c5f](https://github.com/JSisques/nestjs-kit/commit/3a57c5f707691473f5579c80c460f8f204fa9c06))
+* **jobs:** run, schedule and publish background jobs with BullMQ ([#106](https://github.com/JSisques/nestjs-kit/issues/106)) ([e98f9a4](https://github.com/JSisques/nestjs-kit/commit/e98f9a469f4e597b0407c36fa8a65719a2ad2f88))
+* **messaging:** choose the technology with backend ([#110](https://github.com/JSisques/nestjs-kit/issues/110)) ([a608393](https://github.com/JSisques/nestjs-kit/commit/a6083937264a7144517c5f19ee322ee2e27886c8))
+
+
+### Bug Fixes
+
+* **tracing:** keep the private data of the queries out of the traces ([#104](https://github.com/JSisques/nestjs-kit/issues/104)) ([5357739](https://github.com/JSisques/nestjs-kit/commit/5357739668334bc3f02e0503aa8ec3484b02aa23))
+
 ## [0.4.1](https://github.com/JSisques/nestjs-kit/compare/v0.4.0...v0.4.1) (2026-12-27)
 
 
