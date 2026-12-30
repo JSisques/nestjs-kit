@@ -71,12 +71,15 @@ const correlationId = () => currentExecutionContext()?.correlationId ?? 'none';
 
 class Keep extends Command<string> {}
 class Ask extends Query<string> {}
-class Noted extends DomainEvent {
+class Noted extends DomainEvent<undefined> {
   static readonly EVENT_NAME = 'note.noted';
-  constructor() {
-    super(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'note-1', aggregateType: 'Note', aggregateVersion: 1, correlationId: correlationId() }));
-  }
 }
+
+const noted = () =>
+  new Noted(
+    generateEventMetadata({ occurredAt: new Date(), aggregateId: 'note-1', aggregateType: 'Note', aggregateVersion: 1, correlationId: correlationId() }),
+    undefined,
+  );
 
 @CommandHandler(Keep)
 class KeepHandler implements ICommandHandler<Keep> {
@@ -164,7 +167,7 @@ class NotesController {
     if (note.kind !== 'buses') return seen(note);
     const command = await this.commands.dispatch(new Keep());
     const query = await this.queries.ask(new Ask());
-    await this.events.publish([new Noted()]);
+    await this.events.publish([noted()]);
     return { ...seen(note), inner: [command, query] };
   }
 

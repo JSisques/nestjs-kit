@@ -2,7 +2,6 @@ import type { IEventBus } from '@jsisques/ddd-kit/application';
 import {
   AggregateRoot,
   VersionConflictException,
-  type IDeleteRepository,
   type IWriteRepository,
   type ValueObject,
 } from '@jsisques/ddd-kit/domain';
@@ -26,7 +25,7 @@ export interface ITypeOrmWriteRepositoryOptions<TAggregate, TModel extends IVers
 }
 
 /**
- * `IWriteRepository` and `IDeleteRepository` over a TypeORM entity, with the behavior of
+ * `IWriteRepository` over a TypeORM entity, with the behavior of
  * `InMemoryWriteRepository`: `save` and `delete` reject with `VersionConflictException` an aggregate
  * whose `version` is not the stored one, and the recorded events are published once it is committed.
  *
@@ -39,9 +38,7 @@ export class TypeOrmWriteRepository<
   TId extends ValueObject<unknown, unknown>,
   TAggregate extends AggregateRoot<TId>,
   TModel extends IVersionedModel,
->
-  implements IWriteRepository<TId, TAggregate>, IDeleteRepository<TId, TAggregate>
-{
+> implements IWriteRepository<TId, TAggregate> {
   constructor(private readonly options: ITypeOrmWriteRepositoryOptions<TAggregate, TModel>) {}
 
   async findById(id: TId): Promise<TAggregate | null> {

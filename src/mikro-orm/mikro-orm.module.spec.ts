@@ -50,13 +50,12 @@ class Ask extends Query<unknown> {
   }
 }
 
-class Happened extends DomainEvent {
+class Happened extends DomainEvent<{ readonly work: () => Promise<void> }> {
   static readonly EVENT_NAME = 'happened';
-
-  constructor(readonly work: () => Promise<void>) {
-    super(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'i-1', aggregateType: 'Item', aggregateVersion: 1 }));
-  }
 }
+
+const happened = (work: () => Promise<void>) =>
+  new Happened(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'i-1', aggregateType: 'Item', aggregateVersion: 1 }), { work });
 
 @CommandHandler(Work)
 class WorkHandler implements ICommandHandler<Work> {
@@ -70,7 +69,7 @@ class AskHandler implements IQueryHandler<Ask> {
 
 @EventHandler(Happened)
 class HappenedHandler implements IEventHandler<Happened> {
-  readonly handle = async (event: Happened) => event.work();
+  readonly handle = async (event: Happened) => event.data.work();
 }
 
 const deferred = () => {
@@ -541,7 +540,7 @@ describe('ENTITY_MANAGER_MIDDLEWARE', () => {
 
     const first = await queries.ask(new Ask(load));
     const second = await queries.ask(new Ask(load));
-    await events.publish([new Happened(async () => void (handled = await load()))]);
+    await events.publish([happened(async () => void (handled = await load()))]);
 
     expect(first).toMatchObject({ name: 'a' });
     expect(handled).toMatchObject({ name: 'a' });
@@ -553,7 +552,7 @@ describe('ENTITY_MANAGER_MIDDLEWARE', () => {
     const load = async () => void (await em.find(Item, {}));
 
     await expect(queries.ask(new Ask(load))).rejects.toThrow(/global EntityManager/);
-    await expect(events.publish([new Happened(load)])).rejects.toThrow(/global EntityManager/);
+    await expect(events.publish([happened(load)])).rejects.toThrow(/global EntityManager/);
   });
 
   it('should leave the transaction of a command in charge', async () => {

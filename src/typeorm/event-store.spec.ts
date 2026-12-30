@@ -6,7 +6,6 @@ import {
   generateEventMetadata,
   UuidValueObject,
   VersionConflictException,
-  type IEventMetadata,
   type IEventStore,
 } from '@jsisques/ddd-kit/domain';
 import { EventSourcedRepository, UnitOfWorkNotActiveException } from '@jsisques/ddd-kit/infrastructure';
@@ -28,27 +27,16 @@ import {
   type EventFactories,
 } from './index.js';
 
-class NoteAdded extends DomainEvent {
+class NoteAdded extends DomainEvent<{ readonly note: unknown }> {
   static readonly EVENT_NAME = 'NOTE_ADDED';
-
-  constructor(
-    metadata: IEventMetadata,
-    readonly note: unknown,
-  ) {
-    super(metadata);
-  }
 }
 
-class NoteForgotten extends DomainEvent {
+class NoteForgotten extends DomainEvent<undefined> {
   static readonly EVENT_NAME = 'NOTE_FORGOTTEN';
-
-  constructor(metadata: IEventMetadata) {
-    super(metadata);
-  }
 }
 
 const eventsOfTheApplication: EventFactories = {
-  NOTE_ADDED: (stored) => new NoteAdded(stored, stored.note),
+  NOTE_ADDED: (stored) => new NoteAdded(stored, stored.data as NoteAdded['data']),
 };
 
 interface IItem {
@@ -131,12 +119,12 @@ const createSchema = async (name: string, overrides: IOverrides): Promise<void> 
 const added = (version: number, note: unknown = version) =>
   new NoteAdded(
     generateEventMetadata({ occurredAt: new Date(1_000 * version), aggregateId: 'a', aggregateType: 'Note', aggregateVersion: version }),
-    note,
+    { note },
   );
 
 const versions = (events: readonly DomainEvent[]) => events.map(({ aggregateVersion }) => aggregateVersion);
 
-const notes = async (store: IEventStore) => (await store.readAll(0)).map(({ event }) => (event as NoteAdded).note);
+const notes = async (store: IEventStore) => (await store.readAll(0)).map(({ event }) => (event as NoteAdded).data.note);
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, n) => from + n);
 
@@ -191,7 +179,7 @@ describe('append and read', () => {
   it('should reject an event that the application did not declare, and name the module', async () => {
     const { store } = await start();
     const { aggregateId, aggregateType, occurredAt } = added(2);
-    const forgotten = new NoteForgotten(generateEventMetadata({ occurredAt, aggregateId, aggregateType, aggregateVersion: 2 }));
+    const forgotten = new NoteForgotten(generateEventMetadata({ occurredAt, aggregateId, aggregateType, aggregateVersion: 2 }), undefined);
 
     await expect(store.append('s', [added(1), forgotten], 0)).rejects.toThrow(
       'Event NOTE_FORGOTTEN is not in the events of TypeOrmPersistenceModule',
@@ -219,13 +207,11 @@ describe('append and read', () => {
       readonly notes: unknown[] = [];
 
       add(note: string): void {
-        const aggregateId = this.id.toPrimitives();
-        const metadata = { occurredAt: new Date(), aggregateId, aggregateType: 'Notes', aggregateVersion: this.version + 1 };
-        this.apply(new NoteAdded(generateEventMetadata(metadata), note));
+        this.apply(NoteAdded, { note });
       }
 
       protected handleChange(event: DomainEvent): void {
-        if (event instanceof NoteAdded) this.notes.push(event.note);
+        if (event instanceof NoteAdded) this.notes.push(event.data.note);
       }
     }
     const { store } = await start();
@@ -376,7 +362,7 @@ describe('concurrent appends', () => {
     let position = 0;
     const poll = async () => {
       for (const stored of await reader.readAll(position)) {
-        seen.push((stored.event as NoteAdded).note as number);
+        seen.push((stored.event as NoteAdded).data.note as number);
         position = stored.position;
       }
     };

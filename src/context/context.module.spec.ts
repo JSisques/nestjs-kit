@@ -58,13 +58,13 @@ class PrincipalGuard implements CanActivate {
   }
 }
 
-class Placed extends DomainEvent {
+class Placed extends DomainEvent<undefined> {
   static readonly EVENT_NAME = 'placed';
-
-  constructor() {
-    super(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'o-1', aggregateType: 'Order', aggregateVersion: 1 }));
-  }
 }
+
+const placed = () =>
+  new Placed(generateEventMetadata({ occurredAt: new Date(), aggregateId: 'o-1', aggregateType: 'Order', aggregateVersion: 1 }), undefined);
+
 class Place extends Command<unknown> {}
 class WhoAmI extends Query<unknown> {}
 class Impersonate extends Command<void> {}
@@ -83,7 +83,7 @@ class PlaceHandler implements ICommandHandler<Place> {
   constructor(@Inject(EVENT_BUS) private readonly events: IEventBus) {}
 
   readonly execute = async () => {
-    await this.events.publish([new Placed()]);
+    await this.events.publish([placed()]);
     return currentExecutionContext();
   };
 }
