@@ -14,7 +14,7 @@ NestJS modules for the parts every application repeats: logging, CQRS, HTTP erro
 npm install @jsisques/nestjs-kit @jsisques/ddd-kit
 ```
 
-`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, the `redis` backends of `/messaging` and `/jobs` need `bullmq` and `ioredis`, `/rate-limit` needs `ioredis` only with its `redis` option, `/tracing` needs `@opentelemetry/api`, `/trpc` needs `@trpc/server`, and `/grpc` needs `@nestjs/microservices`, `@grpc/grpc-js` and `@grpc/proto-loader`. See the [requirements](#requirements).
+`/logging` also needs `pino`, `/mikro-orm` needs `@mikro-orm/core` and `@mikro-orm/postgresql`, `/typeorm` needs `typeorm`, `/mcp` needs `@modelcontextprotocol/sdk`, `/graphql` needs `@nestjs/graphql`, `@nestjs/apollo`, `@apollo/server`, `graphql`, `graphql-query-complexity` and the Apollo integration of your adapter, `/metrics` needs `@opentelemetry/api`, `@opentelemetry/sdk-metrics` and `@opentelemetry/exporter-prometheus`, the `redis` backends of `/messaging` and `/jobs` need `bullmq` and `ioredis`, the `postgres` one of `/jobs` needs `bullmq` and `pg`, `/rate-limit` needs `ioredis` only with its `redis` option, `/tracing` needs `@opentelemetry/api`, `/trpc` needs `@trpc/server`, and `/grpc` needs `@nestjs/microservices`, `@grpc/grpc-js` and `@grpc/proto-loader`. See the [requirements](#requirements).
 
 ## Which kit does a piece belong to?
 
@@ -42,7 +42,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
 | `/metrics` | Records the `IMetrics` of ddd-kit and serves it to Prometheus, behind a token | Next |
 | `/messaging` | Sends the outbox to a queue for each subscriber and handles the events of one, with the backend that you choose: BullMQ on Redis | Next |
-| `/jobs` | Runs background jobs, on request or on a schedule, and publishes them, with the backend that the application chooses: BullMQ on Redis | Next |
+| `/jobs` | Runs background jobs, on request or on a schedule, and publishes them, with the backend that the application chooses: BullMQ on Redis or PostgreSQL, or its own | Next |
 | `/auth` | Asks each route, GraphQL resolver and gRPC method for a credential and its permissions, and tells which credential was used | Next |
 | `/rate-limit` | Limits the requests of each client over REST, GraphQL, tRPC, MCP and gRPC, in memory or Redis | Next |
 | `/tracing` | Adds the handlers of commands, queries and events to the OpenTelemetry traces, across the outbox, and their ids to the logs | Next |
@@ -758,8 +758,11 @@ It runs background jobs, on request or on a schedule, and asks other application
 | `backend.type` | What it is | It needs |
 |---|---|---|
 | `redis` | [BullMQ](https://bullmq.io) on Redis | `bullmq` and `ioredis` |
+| `postgres` | BullMQ on [PostgreSQL](#jobs-on-postgresql) | `bullmq` and `pg` |
 
-The next one is PostgreSQL ([#108](https://github.com/JSisques/nestjs-kit/issues/108)), and with it, a backend of your own.
+- **Choose `postgres`** when the application already has PostgreSQL and its jobs are reports, emails or nightly tasks: there is no other service to run, protect and watch.
+- **Choose `redis`** when you already have it, or when there are many jobs: each one is several writes, which in PostgreSQL share the disk and the connections with your data.
+- With another technology, give `backend` [one of your own](#a-backend-of-your-own).
 
 ```ts
 import { JobsModule } from '@jsisques/nestjs-kit/jobs';
@@ -783,7 +786,7 @@ Call `app.enableShutdownHooks()`, so the module closes when the process is told 
 |---|---|---|
 | What it is | An order: "build this report" | A fact: "the order was placed" |
 | Who gets it | One worker | Every subscriber |
-| When Redis is down | The caller gets an error, and decides | It waits in the outbox, and is sent later |
+| When the backend is down | The caller gets an error, and decides | It waits in the outbox, and is sent later |
 
 **A command that saves data must not publish a job too**: one of the two could fail alone. Publish an integration event, whose outbox shares the transaction of the data.
 
@@ -840,7 +843,7 @@ export class ReportBuildJob implements IJobHandler {
 
 With several replicas, each run is enqueued once, and a run never overlaps with the next one: a run that is due while another one is active waits for it. A run that was due while no replica was running is skipped: the next one is the following in the pattern.
 
-The schedule stays in Redis, and is stored when the application starts: if Redis loses its data, restart the application. If you delete it from the code, remove it from there too, with `removeJobScheduler(queue)` and `removeGlobalConcurrency()` of a `Queue` of BullMQ.
+The schedule stays in the backend, and is stored when the application starts: if the backend loses its data, restart the application. If you delete it from the code, remove it from there too, with `removeJobScheduler(queue)` and `removeGlobalConcurrency()` of a `Queue` of BullMQ.
 
 ### Publish jobs
 
@@ -860,16 +863,16 @@ export class NoteReports {
 ```
 
 - `prefix` of the contract is that of the application that runs the job. Without it, the job is for this application.
-- `id` is a UUID. While Redis keeps a job with that id, another one is not added.
-- **It never waits for Redis to be back.** Without a connection it fails at once, and with a Redis that does not answer, after 2 seconds. It throws the `JobNotPublishedException` of ddd-kit, which `HttpErrorsModule` answers as 503. The job may have arrived anyway, so try again with the same `id`.
-- The application starts with Redis down, and publishes again when it is back. Until the first connection opens, right after the start, it fails too.
+- `id` is a UUID. While the queue keeps a job with that id, another one is not added.
+- **It never waits for the backend to be back.** Without a connection it fails at once, and with a server that does not answer, after 2 seconds. It throws the `JobNotPublishedException` of ddd-kit, which `HttpErrorsModule` answers as 503. The job may have arrived anyway, so try again with the same `id`.
+- The application starts with the backend down, and publishes again when it is back. Until the first connection opens, right after the start, it fails too.
 - To change the retries of one job, inject it as `IQueueJobPublisher` and pass them last: `publish(noteReport, job, { attempts: 5 })`.
 
 In tests, replace `JOB_PUBLISHER` with the `InMemoryJobPublisher` of ddd-kit.
 
 ### Health and shutdown
 
-The application listens without waiting for Redis, and the jobs start when it is ready. To make [readiness](#health) fail without Redis, add the indicator, called `jobs`. An application that only publishes does not want it, because the rest of it works without Redis:
+The application listens without waiting for the backend, and the jobs start when it is ready. To make [readiness](#health) fail without the backend, add the indicator, called `jobs`. An application that only publishes does not want it, because the rest of it works without the backend:
 
 ```ts
 import { JobsHealthIndicator } from '@jsisques/nestjs-kit/jobs';
@@ -878,7 +881,7 @@ import { JobsHealthIndicator } from '@jsisques/nestjs-kit/jobs';
 export class WorkerModule {}
 ```
 
-`app.close()` takes no more jobs and waits for the running ones, without a limit: keep them shorter than the time your platform gives the process to stop. Then it waits for Redis up to `shutdownTimeoutMs`, and not at all without a connection. A job whose end Redis did not hear is delivered again.
+`app.close()` takes no more jobs and waits for the running ones, without a limit: keep them shorter than the time your platform gives the process to stop. Then it waits for the backend up to `shutdownTimeoutMs`, and hardly at all without a connection. A job whose end the backend did not hear is delivered again.
 
 ### A schedule that stopped running
 
@@ -893,19 +896,90 @@ A worker can be healthy while its daily report has not been built for three days
 
 - An indicator called `schedules` fails when the last run that finished well is older than that. The log entry `Health check failed` names the queue and the date of that run.
 - `maxSilenceMs` has to be longer than the interval plus what a run takes.
-- The date is in Redis, so every replica gives the same answer and a restart does not lose it. A schedule that has never finished well counts from the first time that it was stored.
-- The indicator also fails without a connection to Redis, because it cannot read the date.
+- The date is in the backend, so every replica gives the same answer and a restart does not lose it. A schedule that has never finished well counts from the first time that it was stored.
+- The indicator also fails without a connection to the backend, because it cannot read the date.
 - **It is part of readiness**, which decides on traffic and on deployments: a failing task takes the instance out of service and can stop a deployment, also the one that fixes it. Leave it out of a schedule for which that is worse than the silence. Liveness never includes it, because a restart does not fix a task that fails.
+
+### Jobs on Redis
 
 Set `maxmemory-policy` of Redis to `noeviction`: with another one Redis may delete jobs.
 
+`backend` takes the `RedisOptions` of BullMQ, such as `url`, `host`, `port`, `password` or `tls`. A client instance is rejected, so there is no Redis Cluster.
+
+### Jobs on PostgreSQL
+
+```ts
+JobsModule.forRoot({
+  backend: { type: 'postgres', url: 'postgres://localhost:5432/app' },
+  prefix: 'worker', // the schema of the queues
+});
+```
+
+It takes `url`, or `host`, `port`, `user`, `password` and `database`, and also `ssl` and `max`, the connections of each pool. It does not take a pool of the application. PostgreSQL 13 is the minimum, and BullMQ recommends 14 or later.
+
+**Run the migrations in your deployment**, before the application starts. The module does not run them, so its user needs no permission to change the schema. This creates the schema and its tables, and does nothing when they are up to date:
+
+```ts
+import { runMigrations } from 'bullmq';
+import pg from 'pg';
+
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await client.connect();
+await runMigrations(client, 'worker'); // the prefix
+await client.end();
+```
+
+Run them again when you update `bullmq`. Without them the application starts, but its jobs do not, and the log says so. They begin on their own once the migrations have run.
+
+- **Several applications share a database** with a `prefix` each, which is a schema: letters, digits, `_` and `$`, without starting with a digit, and 63 characters at most. To publish to another application, the user of the database needs `USAGE` on its schema and on its sequences, and to read and write its tables.
+- The data of a job is `jsonb`, which cannot have the character `\u0000`: publishing it always fails.
+- An application that only publishes to others does not need a schema of its own. The log says once that it is missing.
+- **Count the connections**, of all the replicas. Each job keeps one open, on which it waits for work, and has a pool that opens up to `max`, 10 by default. Without work that is about 3 for each job, and PostgreSQL has 100 by default: when they run out, some jobs do not run. With many jobs set `max: 1`, which leaves 2 for each. Publishing has another pool for each schema.
+- **Connect to PostgreSQL directly**, or through a pooler in session mode. `LISTEN` and the schema of the connection do not work with one in transaction mode, such as PgBouncer has it.
+- A job is not part of the transaction of your data, although it is the same database: see [a job or an integration event](#a-job-or-an-integration-event).
+
+### A backend of your own
+
+`backend` also takes an object that implements `IJobsBackend`, with any technology. The handlers, the callers, the ids, the schemas, the logs and the health stay the same:
+
+```ts
+import type { IJobsBackend, IJobsSettings, IRunnableJob } from '@jsisques/nestjs-kit/jobs';
+
+export class MyBackend implements IJobsBackend {
+  assertJob({ schedule }: IRunnableJob): void {
+    if (schedule) throw new Error('this backend has no schedules'); // the application does not start
+  }
+
+  start(jobs: readonly IRunnableJob[], { prefix, retry }: IJobsSettings): void {
+    // For each job, take the ones of its queue and call job.run({ id, name, data, attempt })
+  }
+
+  // publish, check, scheduleDates, stop and close
+}
+
+JobsModule.forRoot({ backend: new MyBackend(), prefix: 'worker' });
+```
+
+The comments of `IJobsBackend` say what each method has to guarantee. The ones that the rest depends on:
+
+- **One replica runs each job**, and the job of a process that died runs again.
+- **A run of a schedule never overlaps with another one**, in any replica.
+- **A run that rejects with `InvalidJobDataException` is not tried again.** Any other one is, as `retry` says.
+- **`publish` does not hang**: it fails at once without a connection, and in a limited time without an answer.
+- **`stop` waits for the running jobs**, and `close` waits for nothing.
+- **What it cannot do stops the start**, in `assertJob`. It must not be ignored.
+
+[A backend in memory](src/jobs/own-backend.spec.ts) is one of the tests of the kit.
+
+### Options of `/jobs`
+
 | Option of `forRoot` | Default | What it does |
 |---|---|---|
-| `backend` | Required | `type: 'redis'`, with the `RedisOptions` of BullMQ, such as `url`, `host`, `port`, `password` or `tls`. A client instance is rejected, so there is no Redis Cluster |
-| `prefix` | Required | The namespace of the queues of this application: the first part of its keys in Redis |
+| `backend` | Required | What runs the jobs: `type: 'redis'` or `type: 'postgres'` with the options of its connection, or an `IJobsBackend` |
+| `prefix` | Required | The namespace of the queues of this application: the first part of its keys in Redis, or its schema in PostgreSQL |
 | `retry` | `{ attempts: 3, backoff: { type: 'exponential', delay: 1_000 } }` | The retries of the jobs that it schedules or publishes. `type` can be `fixed` |
 | `keep` | `{ completed: 100, failed: 1_000 }` | The finished jobs that each queue keeps |
-| `shutdownTimeoutMs` | `5_000` | How long the shutdown waits for Redis |
+| `shutdownTimeoutMs` | `5_000` | How long the shutdown waits for the backend once the running jobs have finished |
 
 ## `/mcp`
 
@@ -2092,6 +2166,7 @@ There is no gRPC client module.
 - For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
 - For `/typeorm`: TypeORM 1.0 or later, within 1.x, its `pg` driver and PostgreSQL. TypeORM 1.1.4 asks for Node.js 24.11 or later within 24.x
 - For the `redis` backends of `/messaging` and `/jobs`: `bullmq` 6.9.0 or later within 6.x, `ioredis` 6.2.0 or later within 6.x, and Redis 6.2 or later with `maxmemory-policy noeviction`
+- For the `postgres` backend of `/jobs`: `bullmq` 6.9.0 or later within 6.x, `pg` 8.23.1 or later within 8.x, and PostgreSQL 13 or later
 - For `/rate-limit` with `redis`: `ioredis` 6.2.0 or later within 6.x, and Redis
 - For `/mcp`: `@modelcontextprotocol/sdk` 1.32.3 or later, within 1.x
 - For `/graphql`: `@nestjs/graphql` and `@nestjs/apollo` 14.3 or later, `@apollo/server` 5.5.5 or later, `graphql` 16.11 or later, within 16.x, `graphql-query-complexity` 2.x and, depending on the adapter, `@as-integrations/express5` or `@as-integrations/fastify`

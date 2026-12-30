@@ -2,12 +2,7 @@ import type { ILogger } from '@jsisques/ddd-kit/application';
 import type { RedisOptions } from 'bullmq';
 import { Redis, type RedisOptions as ClientOptions } from 'ioredis';
 
-/** An error of Redis without the command that ioredis adds to it, which can hold the password or the data of a job. */
-export const withoutCommand = (error: unknown): Error => {
-  const { message, code } = error as { message?: string; code?: string };
-  // The error of a host with several addresses has no message.
-  return new Error(message || code || String(error));
-};
+import { withoutCommand } from './without-command.js';
 
 /**
  * Opens a connection, and gives it with the function that logs its errors. An outage is logged once:

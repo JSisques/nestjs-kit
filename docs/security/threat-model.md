@@ -32,7 +32,7 @@ sources:
   - .github/workflows/publish.yml
   - .github/workflows/release-please.yml
   - renovate.json
-verified: 88e4191
+verified: c55a88c
 status: current
 ---
 
@@ -165,7 +165,7 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Elevation of privilege | `@RequirePermissions` without an `IAuthorizer`, or on a `@Public()` route | 500 and 401: the route stays closed | None |
 | Elevation of privilege | A user reads the order of another user | None: permissions do not know about resources | Check the owner in the handler |
 
-## 9. Application ↔ Redis
+## 9. Application ↔ Redis, or the PostgreSQL of `/jobs`
 
 | Threat | Example | Mitigation in place | Gap / action |
 |---|---|---|---|
@@ -181,6 +181,9 @@ The connection, its credentials and TLS belong to the MikroORM or TypeORM config
 | Denial of service | Redis deletes jobs when its memory is full | None in the kit: BullMQ only warns | Set `maxmemory-policy noeviction` |
 | Denial of service | A subscriber is down and its queue grows | None | Watch the length of the queues |
 | Denial of service | Requests pile up while Redis is down or silent | `/jobs` refuses to publish at once, or after 2 seconds | None |
+| Information disclosure | An error of `/jobs` shows the URL of PostgreSQL, its password or the data of a job | The same: only the message is kept, and an invalid `url` is refused without showing it | The message can have the user, the host and the schema |
+| Tampering | With the `postgres` backend, whoever writes to the schema of a `prefix` asks for its jobs | The same as with Redis: the `schema` of the job | Give each application its own user, and to the schema of another one only what publishing needs |
+| Elevation of privilege | The user of the application changes the tables of BullMQ | The module never runs the migrations | Run them in the deployment, with another user |
 | Denial of service | A job that can never be processed comes back every 5 seconds | A failing handler makes a dead letter instead. A broken envelope fails at once | Watch the log for `Integration event will be delivered again` |
 
 ## 10. Client → rate limit of `/rate-limit`
