@@ -25,6 +25,8 @@ const MAX_CONCURRENT_STREAMS = 100;
 
 /** The gRPC transport of NestJS with the context, the health and the shutdown of the kit. */
 export class KitGrpcServer extends ServerGrpc {
+  /** The paths of the methods of the application that answer with a stream. */
+  readonly streamPaths = new Set<string>();
   private readonly reflection: boolean;
   private readonly modules: ICallModules;
   private drained = false;
@@ -75,6 +77,8 @@ export class KitGrpcServer extends ServerGrpc {
   }
 
   override createServiceMethod(...args: Parameters<ServerGrpc['createServiceMethod']>): ReturnType<ServerGrpc['createServiceMethod']> {
+    const { path, responseStream } = args[1] as { path: string; responseStream: boolean };
+    if (responseStream) this.streamPaths.add(path);
     const serviceMethod = super.createServiceMethod(...args);
     return (call: ICall, callback: unknown) => {
       // A paused call emits what it holds where it is resumed, which can be outside of it: a @GrpcStreamCall can pipe

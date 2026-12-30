@@ -2019,6 +2019,7 @@ The `schema` of `@Payload` is checked by the pipe of [`HttpErrorsModule.forRoot`
 | `reflection` | `false` | Lets any client list the services and their messages ([reflection](#reflection)) |
 | `gracePeriod` | `10000` | Milliseconds that the calls in progress have to finish at shutdown. `0` cuts them at once |
 | `credentials` | none, so no TLS | `ServerCredentials` of grpc-js |
+| `maxStreams` | no limit | The streams that each user, or each IP address without one, can have open in one instance ([streams](#streams)) |
 | `channelOptions` | up to 100 streams per connection | The options of grpc-js ([streams](#streams)) |
 | Any other option of the gRPC transport of NestJS | that of NestJS | Passed as it is, such as `loader`, `packageDefinition`, `maxReceiveMessageLength`, `keepalive` or `maxPendingResponses` |
 
@@ -2091,7 +2092,11 @@ With [`HealthModule`](#health), the port serves `grpc.health.v1.Health`, from th
 
 ### Streams
 
-- A connection can have 100 calls open at once, streams or not; the client holds the next ones until one ends. Change it with `channelOptions: { 'grpc.max_concurrent_streams': 500 }`. A client can open more connections.
+- A connection can have 100 calls open at once, streams or not; the client holds the next ones until one ends. Change it with `channelOptions: { 'grpc.max_concurrent_streams': 500 }`. A client can open more connections, so this does not limit its streams.
+- **Set `maxStreams` to limit the streams of each client**, over all of its connections: `connectGrpc(app, { ..., maxStreams: 5 })`. It counts by the user and tenant that a guard set, such as that of `/auth`, and else by IP address. Over it, a new stream ends in `RESOURCE_EXHAUSTED` before its handler runs, and the open ones go on.
+  - Its place is free again when the stream ends, the client cancels it, its deadline passes or its connection closes. A client that vanishes without closing it keeps its place until the server notices: set `keepalive`.
+  - Only the methods that answer with a stream count. A stream of the client with one answer does not, nor do the health and the reflection.
+  - The limit is of each instance and of each `connectGrpc`. Behind a proxy, every client without a user has its address and shares one count.
 - When the client cancels a call or its deadline passes, the `Observable` that the handler returned is unsubscribed. Release what it holds in its teardown.
 - A handler that returns a `Promise` runs to its end. In a long one, check `cancelled` of the call, the third argument of a `@GrpcMethod`.
 - **The requests of a cancelled stream complete, they do not fail.** A handler that acts on completion, such as with `toArray()`, gets only part of them: check `cancelled` before you change anything.
