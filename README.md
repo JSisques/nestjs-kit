@@ -374,11 +374,11 @@ Run `node dist/migrate.js` once in each deployment, before the new version start
 - If a migration fails or the database does not answer, `runMigrations` rejects and the process exits with an error. The deployment stops there, and the old version keeps running.
 - The application does not need permission to change the tables.
 
-The old version runs on the new tables until the new one replaces it, so a migration must not break it.
+The old version runs on the new tables until the new one replaces it, so a migration must not break it. A migration that waits for a lock does not fail, and blocks the queries that come after it: set `driverOptions: { lock_timeout: 5000 }` in the options of `migrate.ts` to make it reject instead.
 
 Applications that share a database each need their own history, in `tableName`, and can then migrate in any order. Give each one its own `snapshotName` too, and set `snapshotOnMigrate: false`: otherwise MikroORM writes the tables of the others in the snapshot after a migration, and the next `migration:create` drops them.
 
-`EntityNamingStrategy` takes the table from the name of the entity without its `Entity` suffix, so `OrderLineEntity` gives `order_line`. A written `tableName` wins, as in the entities of the kit. Columns are named as MikroORM does by default. In an application that already has tables, it renames those of the entities with the suffix and no `tableName`.
+`EntityNamingStrategy` takes the table from the name of the entity without its `Entity` suffix, so `OrderLineEntity` gives `order_line`. A written `tableName` wins, as in the entities of the kit. The suffix also goes from the names that MikroORM derives from the entity: the table and the columns of a many-to-many relation, and the default discriminator values of an inheritance. The other columns are named as with `UnderscoreNamingStrategy`. In an application that already has tables, all those names change, so review the next migration.
 
 ### Repositories
 

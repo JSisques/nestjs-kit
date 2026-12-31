@@ -16,3 +16,15 @@ it.each([
 
   expect(orm.getMetadata().getByClassName(entity.meta.className).tableName).toBe(table);
 });
+
+it('should also remove the suffix from the names of a many-to-many relation', () => {
+  const Tag = defineEntity({ name: 'TagEntity', properties });
+  const Order = defineEntity({ name: 'OrderEntity', properties: { ...properties, tags: () => p.manyToMany(Tag) } });
+  const orm = new MikroORM({ clientUrl: 'postgres://localhost/unused', namingStrategy: EntityNamingStrategy, entities: [Order, Tag] });
+
+  expect(orm.getMetadata().getByClassName('OrderEntity').properties.tags).toMatchObject({
+    pivotTable: 'order_tags',
+    joinColumns: ['order_id'],
+    inverseJoinColumns: ['tag_id'],
+  });
+});
