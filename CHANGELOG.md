@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/JSisques/nestjs-kit/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* **mikro-orm:** export runMigrations and EntityNamingStrategy ([#123](https://github.com/JSisques/nestjs-kit/issues/123)) ([f4dd921](https://github.com/JSisques/nestjs-kit/commit/f4dd921bb4de01b75b09b5de2b67a3823a7f7f80))
+
 ## [0.7.0](https://github.com/JSisques/nestjs-kit/compare/v0.6.0...v0.7.0) (2026-12-30)
 
 
