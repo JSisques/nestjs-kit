@@ -72,11 +72,11 @@ it('should load TypeORM only from /typeorm, without pino, MikroORM nor @nestjs/t
   expect(own.filter((name) => /^(pino|@mikro-orm|@nestjs\/typeorm)/.test(name))).toStrictEqual([]);
 });
 
-it('should load neither pino nor @mikro-orm/nestjs from /mikro-orm', () => {
+it('should load neither pino, @mikro-orm/nestjs nor @mikro-orm/migrations from /mikro-orm', () => {
   const packages = packagesImportedBy([new URL('mikro-orm/index.ts', src)]);
 
   expect(packages).toContain('@mikro-orm/core');
-  expect(packages.filter((name) => name.startsWith('pino') || name === '@mikro-orm/nestjs')).toStrictEqual([]);
+  expect(packages.filter((name) => name.startsWith('pino') || name === '@mikro-orm/nestjs' || name === '@mikro-orm/migrations')).toStrictEqual([]);
 });
 
 it.each(['index.ts', 'auth/index.ts', 'context/index.ts', 'logging/index.ts', 'cqrs/index.ts', 'http/index.ts', 'health/index.ts', 'mikro-orm/index.ts', 'metrics/index.ts', 'messaging/index.ts', 'rate-limit/index.ts', 'tracing/index.ts'])(

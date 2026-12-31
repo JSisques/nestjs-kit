@@ -36,7 +36,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
-| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue | `0.2.0`; the event store and the dead letter queue, next |
+| `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue. Also applies the migrations | `0.2.0`; the event store and the dead letter queue, next |
 | `/typeorm` | Runs each command in a TypeORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue | Next |
 | `/mcp` | Serves commands and queries as MCP tools, with the token of each request authenticated | Next |
 | `/graphql` | Runs `@nestjs/graphql` on Apollo with criteria inputs, the errors of the kit and a complexity limit | Next |
@@ -341,6 +341,45 @@ For another database, provide `MikroOrmHealthIndicator` over its `MikroORM`, wit
 export class AuditModule {}
 ```
 
+### Migrations
+
+`runMigrations(options)` applies the pending migrations of the application and closes the connection. Install `@mikro-orm/migrations`, which only an application that calls it needs, and share the options with the application and the MikroORM CLI:
+
+```ts
+// mikro-orm.options.ts
+import { EntityNamingStrategy } from '@jsisques/nestjs-kit/mikro-orm';
+import { Migrator } from '@mikro-orm/migrations';
+import { defineConfig } from '@mikro-orm/postgresql';
+
+export const mikroOrmOptions = (clientUrl: string) =>
+  defineConfig({
+    clientUrl,
+    entities,
+    extensions: [Migrator],
+    namingStrategy: EntityNamingStrategy,
+    migrations: { path: 'dist/migrations', pathTs: 'src/migrations', tableName: 'api_migrations' },
+  });
+```
+
+```ts
+// migrate.ts
+import { runMigrations } from '@jsisques/nestjs-kit/mikro-orm';
+
+void runMigrations(mikroOrmOptions(databaseUrl));
+```
+
+Run `node dist/migrate.js` once in each deployment, before the new version starts, and not when the application starts:
+
+- Several instances that start at once would apply the same migration at the same time: MikroORM does not lock its history.
+- If a migration fails or the database does not answer, `runMigrations` rejects and the process exits with an error. The deployment stops there, and the old version keeps running.
+- The application does not need permission to change the tables.
+
+The old version runs on the new tables until the new one replaces it, so a migration must not break it.
+
+Applications that share a database each need their own history, in `tableName`, and can then migrate in any order. Give each one its own `snapshotName` too, and set `snapshotOnMigrate: false`: otherwise MikroORM writes the tables of the others in the snapshot after a migration, and the next `migration:create` drops them.
+
+`EntityNamingStrategy` takes the table from the name of the entity without its `Entity` suffix, so `OrderLineEntity` gives `order_line`. A written `tableName` wins, as in the entities of the kit. Columns are named as MikroORM does by default. In an application that already has tables, it renames those of the entities with the suffix and no `tableName`.
+
 ### Repositories
 
 Extend `MikroOrmWriteRepository` for each aggregate. The mapper is the `IPersistenceMapper` of ddd-kit, and its model is a plain object: collections are arrays, and references are ids.
@@ -489,11 +528,10 @@ import { StoredEventEntity } from '@jsisques/nestjs-kit/mikro-orm';
 MikroOrmModule.forRoot({ driver: PostgreSqlDriver, clientUrl, entities: [...entities, StoredEventEntity] });
 ```
 
-Then create the `stored_events` table with a migration of your application, with `@mikro-orm/migrations` and `@mikro-orm/cli` installed and configured:
+Then create the `stored_events` table with a [migration](#migrations) of your application, with `@mikro-orm/migrations` and `@mikro-orm/cli` installed and configured:
 
 ```sh
 npx mikro-orm migration:create
-npx mikro-orm migration:up
 ```
 
 The table uses the same schema as the outbox and the inbox. An application without an event store does not register the entity.
@@ -2197,7 +2235,7 @@ There is no gRPC client module.
 - `@jsisques/ddd-kit` 0.10.0 or later, within 0.10.x
 - Node.js `^20.19.0 || ^22.13.0 || >=24`
 - An ESM project
-- For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`
+- For `/mikro-orm`: MikroORM 7.2.6 or later, PostgreSQL and Node.js `>=22.17`. `runMigrations` also needs `@mikro-orm/migrations`, in the same version as `@mikro-orm/core`
 - For `/typeorm`: TypeORM 1.0 or later, within 1.x, its `pg` driver and PostgreSQL. TypeORM 1.1.4 asks for Node.js 24.11 or later within 24.x
 - For the `redis` backends of `/messaging` and `/jobs`: `bullmq` 6.9.0 or later within 6.x, `ioredis` 6.2.0 or later within 6.x, and Redis 6.2 or later with `maxmemory-policy noeviction`
 - For the `postgres` backend of `/jobs`: `bullmq` 6.9.0 or later within 6.x, `pg` 8.23.1 or later within 8.x, and PostgreSQL 13 or later

@@ -75,10 +75,13 @@ flowchart TB
 | `MikroOrmDeadLetterQueue` | Keeps the events that were given up, with their last error | `src/mikro-orm/mikro-orm-dead-letter-queue.ts`, `src/shared/sql-dead-letter-queue.ts` (shared with `/typeorm`) |
 | `MikroOrmHealthIndicator` | Runs `select 1` for the readiness of [health](../health/README.md), when the `health` option is on | `src/mikro-orm/mikro-orm.health-indicator.ts`, `src/shared/sql-health-indicator.ts` (shared with `/typeorm`) |
 | `OutboxMessageEntity`, `InboxMessageEntity`, `StoredEventEntity`, `DeadLetterMessageEntity` | The four tables, for the migrations of the application | `src/mikro-orm/outbox-message.entity.ts`, `src/mikro-orm/inbox-message.entity.ts`, `src/mikro-orm/stored-event.entity.ts`, `src/mikro-orm/dead-letter-message.entity.ts` |
+| `runMigrations` | Applies the pending migrations of the application, and always closes the connection | `src/mikro-orm/run-migrations.ts` |
+| `EntityNamingStrategy` | Takes the table from the name of the entity, without its `Entity` suffix | `src/mikro-orm/entity-naming-strategy.ts` |
 
 ## Design notes
 
-- **The application configures MikroORM.** The module only injects `MikroORM`.
+- **The application configures MikroORM.** The module only injects `MikroORM`. `runMigrations` starts its own, with the options of the application.
+- **Migrations run in their own process**, before the application starts. The kit does not import `@mikro-orm/migrations`: the application registers its `Migrator`.
 - **One connection per caller.** Every operation joins the running transaction, or commits on its own. A second connection would hang when the pool is full.
 - **Repositories see the database.** Each operation flushes what the application changed, then works in a clean fork.
 - **A nested run must be awaited.** A second one at the same time is rejected, because both would share a connection.
@@ -90,7 +93,7 @@ flowchart TB
 
 ## Depends on / used by
 
-- Uses: ddd-kit (`application`, `domain`, `infrastructure`), `@mikro-orm/core`, `@mikro-orm/postgresql`, `@nestjs/common` and PostgreSQL. It loads neither pino nor `@mikro-orm/nestjs` (`src/cqrs/imports.spec.ts`).
+- Uses: ddd-kit (`application`, `domain`, `infrastructure`), `@mikro-orm/core`, `@mikro-orm/postgresql`, `@nestjs/common` and PostgreSQL. It loads neither pino, `@mikro-orm/nestjs` nor `@mikro-orm/migrations` (`src/cqrs/imports.spec.ts`).
 - Used by: the application. Its middlewares plug into [cqrs](../cqrs/README.md), and [messaging](../messaging/README.md) takes its port tokens.
 
 ## See also
