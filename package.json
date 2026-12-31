@@ -228,6 +228,7 @@
     "@jsisques/ddd-kit": "^0.10.0",
     "@jsisques/eslint-config": "^3.0.0",
     "@mikro-orm/core": "^7.2.16",
+    "@mikro-orm/migrations": "^7.2.16",
     "@mikro-orm/nestjs": "^7.1.0",
     "@mikro-orm/postgresql": "^7.2.16",
     "@modelcontextprotocol/sdk": "^1.32.3",
