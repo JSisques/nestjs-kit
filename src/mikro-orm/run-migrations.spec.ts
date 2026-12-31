@@ -1,3 +1,5 @@
+import { createServer, type AddressInfo, type Socket } from 'node:net';
+
 import { Migration, Migrator } from '@mikro-orm/migrations';
 import { defineConfig, MikroORM } from '@mikro-orm/postgresql';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
@@ -90,9 +92,28 @@ it('should reject when a migration fails, and close the connection', async () =>
   await expectNoConnections();
 });
 
-it('should reject when the database does not answer', async () => {
+it('should reject when nothing listens', async () => {
   // Nothing listens on port 1.
   await expect(runMigrations({ ...options('api_migrations', CreateOrders), clientUrl: 'postgres://127.0.0.1:1/orders' })).rejects.toThrow(/ECONNREFUSED/);
+});
+
+it.each([
+  ['by default', {}, 15_000],
+  ['within the timeout of the application', { connectionTimeoutMillis: 100 }, 4_000],
+])('should reject when the database accepts the connection and never answers, %s', { timeout: 20_000 }, async (_name, driverOptions, limit) => {
+  const sockets: Socket[] = [];
+  const silent = createServer((socket) => sockets.push(socket));
+  await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+  const clientUrl = `postgres://127.0.0.1:${(silent.address() as AddressInfo).port}/orders`;
+  const hangs = new Promise((resolve) => setTimeout(resolve, limit, 'still waiting').unref());
+
+  try {
+    const run = runMigrations({ ...options('api_migrations', CreateOrders), clientUrl, driverOptions });
+    await expect(Promise.race([run, hangs])).rejects.toThrow(/timeout/i);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    silent.close();
+  }
 });
 
 it.each(['api first', 'worker first'])('should migrate one database for two applications with their own history, %s', async (order) => {
