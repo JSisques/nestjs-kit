@@ -34,6 +34,7 @@ Each module is a subpath, so an application installs only the libraries of the m
 | `/context` | Opens the execution context of each request, with its correlation id | `0.1.0` |
 | `/logging` | Binds the `ILogger` port and adds the correlation id of the request to each entry | `0.1.0` |
 | `/cqrs` | Registers the command, query and event buses of ddd-kit, finds their handlers and applies the middlewares | `0.1.0` |
+| `/clock` | Binds the `IClock` port to the clock of the system, which a test can replace | Next |
 | `/http` | Turns exceptions into Problem Details (RFC 9457) and validates input with Standard Schema | `0.1.0` |
 | `/health` | Serves liveness and readiness from the health indicators of the application | `0.1.0` |
 | `/mikro-orm` | Runs each command in a MikroORM transaction on PostgreSQL, stores aggregates and views, and provides the outbox, the inbox, the event store and the dead letter queue. Also applies the migrations | `0.2.0`; the event store and the dead letter queue, next |
@@ -165,6 +166,36 @@ The handlers are registered when the application starts and can be used from `on
 | `eventMiddlewares` | none | The same for every `publish`, around the whole batch |
 
 Observability wraps the middlewares of the application. It writes one `info` entry per message, or `error` for any failure, with the message name, correlation id, outcome and duration, and never the content of the message. It writes through the `ILogger` under `LOGGER`, which `LoggingModule` provides; an application with its own logger provides that token, also exported by `/cqrs`. Without one it uses the `ConsoleLogger` of ddd-kit, so pino is not needed. To record metrics, import [`MetricsModule`](#metrics) or provide your own `IMetrics` under `METRICS`; without it none are recorded.
+
+## `/clock`
+
+It provides the `IClock` of ddd-kit, so the code that needs the time does not read it from the system. Import `ClockModule` once, in the root module:
+
+```ts
+import { ClockModule } from '@jsisques/nestjs-kit/clock';
+
+@Module({ imports: [ClockModule] })
+export class AppModule {}
+```
+
+The module is global and has no options. Any provider injects the port with the `CLOCK` token:
+
+```ts
+constructor(@Inject(CLOCK) private readonly clock: IClock) {}
+```
+
+To use a fixed time in a test, replace it with the `FixedClock` of ddd-kit:
+
+```ts
+import { FixedClock } from '@jsisques/ddd-kit/infrastructure';
+
+const module = await Test.createTestingModule({ imports: [AppModule] })
+  .overrideProvider(CLOCK)
+  .useValue(new FixedClock(new Date('2026-01-01T00:00:00Z')))
+  .compile();
+```
+
+It changes only what injects `CLOCK`: the durations that [`/cqrs`](#cqrs) records are still real.
 
 ## `/http`
 

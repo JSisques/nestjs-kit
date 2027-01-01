@@ -15,6 +15,7 @@
 | [context](features/context/README.md) | Opens the execution context of each request | [Request](features/context/flows.md) |
 | [logging](features/logging/README.md) | Binds `ILogger` and the logger of NestJS to pino | None |
 | [cqrs](features/cqrs/README.md) | Provides the buses and registers their handlers | [Startup, dispatch, publish](features/cqrs/flows.md) |
+| [clock](features/clock/README.md) | Binds `IClock` to the clock of the system | None |
 | [http](features/http/README.md) | Answers errors with Problem Details and validates input | [Errors, validation](features/http/flows.md) |
 | [health](features/health/README.md) | Serves liveness and readiness | [Readiness, shutdown](features/health/flows.md) |
 | [mikro-orm](features/mikro-orm/README.md) | Unit of work, repositories, outbox, inbox, event store and dead letter queue on PostgreSQL | [Save, relay, inbox, append](features/mikro-orm/flows.md) |

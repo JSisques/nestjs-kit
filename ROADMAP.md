@@ -26,6 +26,7 @@ When a piece is planned, add it to a release with its issue. When its release is
 | `/trpc` | tRPC routers that are providers, with the context, errors, authentication and limits of the kit. Everything is done; only the release is pending | [#83](https://github.com/JSisques/nestjs-kit/issues/83) |
 | `/grpc` | gRPC methods of controllers, with the context, errors and health of the kit, and its authentication, limits, metrics and traces. Everything is done; only the release is pending | [#84](https://github.com/JSisques/nestjs-kit/issues/84), [#85](https://github.com/JSisques/nestjs-kit/issues/85) |
 | `/typeorm` | Repositories, `Criteria` to query builder, `IUnitOfWork`, `IOutbox` and `IInbox`, `IDeadLetterQueue` and `IEventStore`, on PostgreSQL. Everything is done; only the release is pending | [#5](https://github.com/JSisques/nestjs-kit/issues/5) |
+| `/clock` | `IClock` to the clock of the system, which a test can replace. Everything is done; only the release is pending | [#125](https://github.com/JSisques/nestjs-kit/issues/125) |
 
 ## Later
 

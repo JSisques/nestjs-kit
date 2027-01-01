@@ -28,6 +28,12 @@ it('should not load pino from /cqrs', () => {
   expect(packages.filter((name) => name.startsWith('pino'))).toStrictEqual([]);
 });
 
+it('should load only NestJS and ddd-kit from /clock', () => {
+  const packages = packagesImportedBy([new URL('clock/index.ts', src)]);
+
+  expect(packages.sort()).toStrictEqual(['@jsisques/ddd-kit/infrastructure', '@nestjs/common']);
+});
+
 it('should not load pino from /http', () => {
   const packages = packagesImportedBy([new URL('http/index.ts', src)]);
 

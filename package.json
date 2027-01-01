@@ -57,6 +57,10 @@
       "types": "./dist/cqrs/index.d.ts",
       "default": "./dist/cqrs/index.js"
     },
+    "./clock": {
+      "types": "./dist/clock/index.d.ts",
+      "default": "./dist/clock/index.js"
+    },
     "./http": {
       "types": "./dist/http/index.d.ts",
       "default": "./dist/http/index.js"
